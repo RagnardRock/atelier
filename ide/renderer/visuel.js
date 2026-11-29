@@ -4,8 +4,11 @@
 // - Curseur dans le code de la page affichée : l'élément s'éclaire dans l'aperçu.
 // - Double-clic sur un texte de l'aperçu : modifié sur place, puis réécrit dans le code.
 // - Image lâchée sur une image de l'aperçu : copiée à côté de l'ancienne, src changé.
-// - Poignée ▲ ▼ ⠿ sur les sections : le code de la section est déplacé (un seul Ctrl+Z pour annuler).
-// - Un bloc du panneau Bifrost glissé dans l'aperçu s'insère à l'endroit montré par la ligne violette.
+// - Poignée ▲ ▼ ⠿ ⬑ ⧉ ✕ sur l'élément choisi (ou la section survolée) : monter, descendre, glisser
+//   ailleurs (dans une autre section aussi), choisir le parent, dupliquer, supprimer. Un seul Ctrl+Z annule.
+// - Un bloc du panneau Bifrost glissé dans l'aperçu s'insère à l'endroit montré par la ligne violette,
+//   y compris dans une section ; une image lâchée dans un vide y est ajoutée.
+// - L'inspecteur (inspecteur.js) se sert d'ici pour choisir un élément et retoucher la page.
 // Les positions viennent du serveur de l'aperçu (data-rune, voir visuel-page.js et visuel-texte.js) ;
 // elles valent pour le texte servi, qui est celui de l'éditeur (brouillon) ou du disque.
 // Si le texte a changé entre-temps, Rune le dit au lieu de retoucher au mauvais endroit.
@@ -28,6 +31,12 @@ const visuelPanel = (() => {
 
   const aChange = () => notify.info("La page a changé depuis son affichage : attends qu'elle se recharge, puis recommence.");
 
+  // Choisir un élément depuis Rune (arbre de la page, bouton Parent de l'inspecteur).
+  async function choisirPosition(fichier, debut) {
+    await choisir({ fichier, choix: debut, depuisRune: true });
+    previewPanel.envoyer({ runeMontrer: debut });
+  }
+
   async function choisir(m) {
     // ouvrir l'onglet peut donner le clavier à l'éditeur : il doit rester à la page (double-clic
     // pour modifier un texte, qui commence par un clic)
@@ -45,11 +54,23 @@ const visuelPanel = (() => {
     o.editor.setSelection(sel);
     o.editor.revealRangeInCenterIfOutsideViewport(sel);
     dernier = { fichier: m.fichier, debut: e.debut, tag: e.tag };
-    document.dispatchEvent(new CustomEvent('visuel-choix', { detail: { fichier: m.fichier, element: e } }));
+    document.dispatchEvent(new CustomEvent('visuel-choix', { detail: { fichier: m.fichier, element: e, depuisArbre: !!m.depuisRune } }));
+  }
+
+  // Où est passé un élément après des retouches (null s'il a été retiré).
+  function decaler(pos, retouches) {
+    let p = pos;
+    for (const r of [...retouches].sort((x, y) => x.debut - y.debut)) {
+      if (r.fin <= pos) p += r.texte.length - (r.fin - r.debut);
+      else if (r.debut === pos && r.texte.startsWith('<')) continue; // sa balise ouvrante réécrite
+      else if (r.debut < pos) return null;
+    }
+    return p;
   }
 
   // Applique des retouches { debut, fin, texte } au fichier, en une seule étape d'annulation.
-  function retoucher(o, retouches, message) {
+  // L'élément choisi suit (l'inspecteur et le panneau Bifrost restent sur lui).
+  function retoucher(o, retouches, message, nouveauChoix) {
     const model = o.file.model;
     const ops = retouches.map((r) => {
       const a = model.getPositionAt(r.debut);
@@ -59,6 +80,12 @@ const visuelPanel = (() => {
     o.editor.pushUndoStop();
     o.editor.executeEdits('visuel', ops);
     o.editor.pushUndoStop();
+    if (dernier && dernier.fichier === o.file.path) {
+      const p = nouveauChoix ?? decaler(dernier.debut, retouches);
+      const e = p === null ? null : VisuelTexte.trouver(model.getValue(), p, dernier.tag);
+      dernier = e ? { ...dernier, debut: e.debut } : null;
+      document.dispatchEvent(new CustomEvent('visuel-choix', { detail: e ? { fichier: o.file.path, element: e, depuisArbre: true } : null }));
+    }
     if (message) flash(message);
     if (state.config.previewLive === false) notify.info("Enregistre (Ctrl+S) pour voir le changement dans l'aperçu.");
   }
@@ -67,16 +94,16 @@ const visuelPanel = (() => {
     const o = await ouvrir(m.fichier);
     if (!o) return;
     const texte = o.file.model.getValue();
-    const { de, vers, apres } = m.deplacer;
+    const { de, vers, apres, dedans } = m.deplacer;
     if (!VisuelTexte.trouver(texte, de) || !VisuelTexte.trouver(texte, vers)) return aChange();
-    const r = VisuelTexte.deplacer(texte, de, vers, !!apres);
+    const r = VisuelTexte.deplacer(texte, de, vers, !!apres, !!dedans);
     if (!r) return;
-    retoucher(o, r, 'Section déplacée (Ctrl+Z pour annuler)');
-    // le curseur va sur la section déplacée, à sa nouvelle place
+    // le curseur (et le choix) va sur l'élément déplacé, à sa nouvelle place
     const nouveau = VisuelTexte.appliquer(texte, r);
     const inseree = r.find((x) => x.texte);
     const decalage = r.filter((x) => x.debut < inseree.debut).reduce((s, x) => s + x.texte.length - (x.fin - x.debut), 0);
     const pos = inseree.debut + decalage + inseree.texte.search(/</);
+    retoucher(o, r, 'Élément déplacé (Ctrl+Z pour annuler)', dernier && dernier.debut === Number(de) ? pos : undefined);
     if (pos >= 0 && pos < nouveau.length) {
       const p = o.file.model.getPositionAt(pos);
       o.editor.setPosition(p);
@@ -87,15 +114,50 @@ const visuelPanel = (() => {
   async function deposer(m) {
     const o = await ouvrir(m.fichier);
     if (!o) return;
-    const { bloc, vers, apres } = m.deposer;
+    const { bloc, vers, apres, dedans } = m.deposer;
     const texte = o.file.model.getValue();
     let place = null;
     if (vers !== null && vers !== undefined) {
-      const e = VisuelTexte.trouver(texte, vers);
-      if (!e) return aChange();
-      place = VisuelTexte.place(texte, e, !!apres);
+      if (!VisuelTexte.trouver(texte, vers)) return aChange();
+      place = VisuelTexte.placeCible(texte, vers, apres, dedans);
+      if (!place) return;
     }
     await bifrostPanel.insererBloc(bloc, place);
+  }
+
+  // Dupliquer ou supprimer l'élément (poignée de l'aperçu, inspecteur, Suppr / Ctrl+D dans la page).
+  async function dupliquer(m) {
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const t = o.file.model.getValue();
+    if (!VisuelTexte.trouver(t, m.dupliquer, m.tag)) return aChange();
+    const r = VisuelTexte.dupliquer(t, m.dupliquer);
+    if (r) retoucher(o, r, 'Élément dupliqué (Ctrl+Z pour annuler)');
+  }
+  async function supprimer(m) {
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const t = o.file.model.getValue();
+    if (!VisuelTexte.trouver(t, m.supprimer, m.tag)) return aChange();
+    const r = VisuelTexte.supprimer(t, m.supprimer);
+    if (!r) return;
+    retoucher(o, r, 'Élément supprimé (Ctrl+Z pour annuler)');
+  }
+
+  // Ctrl+Z / Ctrl+Y tapés dans l'aperçu : annuler / refaire dans le code de la page.
+  async function annuler(m) {
+    const o = await ouvrir(m.fichier);
+    if (o) o.editor.trigger('visuel', m.annuler === 'refaire' ? 'redo' : 'undo', null);
+  }
+
+  // Retouche une page depuis Rune (inspecteur) : calcul(texte) → retouches. Renvoie true si fait.
+  async function retoucherPage(fichier, calcul, message) {
+    const o = await ouvrir(fichier);
+    if (!o) return false;
+    const r = calcul(o.file.model.getValue());
+    if (!r) return false;
+    retoucher(o, r, message);
+    return true;
   }
 
   // Texte modifié sur place dans l'aperçu.
@@ -127,12 +189,40 @@ const visuelPanel = (() => {
     retoucher(o, r, `Image remplacée : ${versSite(ecrit)}`);
   }
 
+  // Image lâchée dans un vide de l'aperçu : copiée dans assets/img, puis ajoutée à cet endroit.
+  async function imageNouvelle(m) {
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const { vers, apres, dedans, nom, donnees } = m.imageNouvelle;
+    if (!VisuelTexte.trouver(o.file.model.getValue(), vers)) return aChange();
+    const sep = state.root.includes('\\') ? '\\' : '/';
+    const versSite = (p) => p.slice(state.root.length + 1).split(sep).join('/');
+    const page = versSite(m.fichier);
+    const cible = VisuelTexte.cheminImage(page, '', String(nom || 'image.png'));
+    const ecrit = await window.atelier.writeImage(state.root + sep + cible.split('/').join(sep), new Uint8Array(donnees));
+    const t = o.file.model.getValue();
+    const place = VisuelTexte.placeCible(t, vers, apres, dedans);
+    if (!place) return aChange();
+    const alt = String(nom || '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/[<>"&]/g, '').trim();
+    const balise = `<img src="${VisuelTexte.relatif(page, versSite(ecrit)).replace(/"/g, '&quot;')}" alt="${alt}">`;
+    retoucher(o, [VisuelTexte.inserer(place, balise)], `Image ajoutée : ${versSite(ecrit)}`);
+  }
+
   window.addEventListener('message', (e) => {
     const m = e.data?.runeVisuel;
     if (!m || !previewPanel.vientDeLaPage(e) || !previewPanel.visuel) return;
-    if (m.pret) { pageAffichee = m.fichier; return; }
+    if (m.pret) {
+      pageAffichee = m.fichier;
+      // la page s'est rechargée : l'élément choisi reste choisi s'il est toujours au même endroit
+      const f = dernier && dernier.fichier === m.fichier ? state.files.get(m.fichier) : null;
+      if (f && VisuelTexte.trouver(f.model.getValue(), dernier.debut, dernier.tag)) previewPanel.envoyer({ runeMontrer: dernier.debut });
+      document.dispatchEvent(new CustomEvent('visuel-pret', { detail: m.fichier }));
+      return;
+    }
     if (m.refus) return notify.info(String(m.refus));
-    const faire = m.choix !== undefined ? choisir : m.deplacer ? deplacer : m.deposer ? deposer : m.texte ? texte : m.image ? image : null;
+    if (m.styles) { document.dispatchEvent(new CustomEvent('visuel-styles', { detail: { fichier: m.fichier, ...m.styles } })); return; }
+    const faire = m.choix !== undefined ? choisir : m.deplacer ? deplacer : m.deposer ? deposer : m.texte ? texte : m.image ? image
+      : m.imageNouvelle ? imageNouvelle : m.dupliquer !== undefined ? dupliquer : m.supprimer !== undefined ? supprimer : m.annuler ? annuler : null;
     faire?.(m).catch((err) => notify.error(cleanError(err)));
   });
 
@@ -172,5 +262,9 @@ const visuelPanel = (() => {
   else pageReady.then(() => { const attendre = () => (window.monaco?.editor ? demarrer() : setTimeout(attendre, 100)); attendre(); });
   document.addEventListener('visuel-bascule', () => { pageAffichee = null; });
 
-  return { get dernier() { return dernier; } };
+  return {
+    choisirPosition, retoucherPage, dupliquer: (fichier, debut, tag) => dupliquer({ fichier, dupliquer: debut, tag }),
+    supprimer: (fichier, debut, tag) => supprimer({ fichier, supprimer: debut, tag }),
+    get dernier() { return dernier; }, get pageAffichee() { return pageAffichee; },
+  };
 })();

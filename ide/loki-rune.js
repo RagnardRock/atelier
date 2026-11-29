@@ -13,7 +13,8 @@ const FONCTIONS = [
   '- Ctrl+clic sur un lien du HTML (href, src) : ouvre le fichier ; le chemin part du dossier du fichier, « /… » du dossier ouvert.',
   '- Aperçu (bouton œil, Ctrl+Alt+P) : la page HTML active, rechargée à chaque changement, même pendant la frappe ; largeurs tablette (820 px) et téléphone (390 px).',
   '- Go Live (barre du bas, « Live · 5500 ») : la page dans le navigateur habituel, sur http://127.0.0.1:5500 (port réglable dans Réglages › Aperçu).',
-  '- Mode visuel de l\'aperçu (bouton loupe) : clic sur un élément = son code sélectionné, et « Élément choisi » dans le panneau Bifrost ; poignées ▲ ▼ ⠿ pour monter, descendre ou glisser une section (enfants de <main>) ou un élément de liste ; double-clic sur un texte pour le modifier dans la page ; image lâchée depuis l\'Explorateur sur une image = remplacée ; le curseur dans le code éclaire l\'élément dans la page.',
+  '- Mode visuel de l\'aperçu (bouton loupe) : clic sur un élément = son code sélectionné et l\'Inspecteur ouvert ; poignée ▲ ▼ ⠿ ↥ ⧉ ✕ sur l\'élément choisi (monter, descendre, glisser n\'importe où, dans une autre section aussi, parent, dupliquer Ctrl+D, supprimer Suppr ; Ctrl+Z dans l\'aperçu annule) ; un bloc Bifrost se glisse aussi dans une section ; double-clic sur un texte pour le modifier dans la page ; image lâchée depuis l\'Explorateur sur une image = remplacée, ailleurs = ajoutée (copiée dans assets/img) ; le curseur dans le code éclaire l\'élément dans la page.',
+  '- Inspecteur (icône pinceau) : propriétés de l\'élément choisi (lien, nouvel onglet, texte alternatif, id, classes) ; Style par appareil (Ordinateur, Tablette @media (max-width: 1024px), Téléphone @media (max-width: 640px)) : marges, espacements, tailles, texte, couleurs, arrondi, affichage, essayés en direct puis écrits en règle par classe dans la feuille du site (jamais de style="") ; Structure de la page (arbre : clic = choisir, glisser = déplacer).',
   '- Terminal (Ctrl+J), scripts npm (icône ▶▶), Git (icône branche : indexer, commit, push, pull), serveurs SSH favoris, Nouveau projet (Ctrl+Alt+N, dont « Site Bifrost » depuis un modèle).',
   '- Panneau Bifrost (icône globe) : flags de la page et « Vérifier tout le site », clic droit sur une balise › « Bifrost : … » (rendre modifiable, texte riche, liste, élément de liste, formulaire, insérer un bloc), Insérer un bloc (sections toutes faites du mode dev de Bifrost, feuille assets/bifrost-blocs.css), Pages (créer d\'après une autre page, renommer en suivant les liens, supprimer), Thème (variables :root et --bf-… dans assets/bf-theme.css, essayées en direct dans l\'aperçu), connexion au compte dev (double authentification), lien du dossier, Côté client, Rapatrier, Envoyer sur Bifrost.',
 ];
@@ -52,7 +53,7 @@ const CONSIGNES = [
 ].join('\n');
 
 const CONSIGNES_COURTES = [
-  'Rune : Monaco, aperçu (œil, Ctrl+Alt+P, mode visuel loupe), Go Live (port 5500), terminal, Git, panneau Bifrost (icône globe : flags, blocs, pages, thème, rapatrier, envoyer).',
+  'Rune : Monaco, aperçu (œil, Ctrl+Alt+P, mode visuel loupe + Inspecteur pinceau : propriétés, style par appareil, structure), Go Live (port 5500), terminal, Git, panneau Bifrost (icône globe : flags, blocs, pages, thème, rapatrier, envoyer).',
   'Bifrost : data-bf="cle" = zone modifiable (une clé = un contenu), data-bf-type="riche", data-bf-liste="nom" + data-bf-element, data-bf-page, data-bf-formulaire. .bifrost.json relie le dossier : n\'y touche pas. L\'envoi en ligne, seul Ragna le fait.',
   'Actions Rune : etat_rune, verifier_flags, ouvrir_fichier, montrer_page, modifications_client, fichier_client, rapatrier_client.',
 ].join('\n');

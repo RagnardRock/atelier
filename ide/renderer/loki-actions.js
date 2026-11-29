@@ -52,6 +52,8 @@ const lokiActions = (() => {
       if (choisi) {
         const flags = Object.entries(choisi.attrs).filter(([n]) => n.startsWith('data-bf')).map(([n, v]) => `${n}="${v}"`);
         l.push(`Élément choisi dans l'aperçu : <${choisi.tag}> dans ${rel(choisi.fichier)}, ligne ${choisi.ligne}${flags.length ? ` (${flags.join(' ')})` : ', sans flag'}`);
+        const insp = inspecteurPanel.etat;
+        if (insp && insp.selecteur) l.push(`Inspecteur : style de ${insp.selecteur} (${insp.appareil}) dans ${insp.feuille || 'css/style.css (à créer)'}${insp.essais ? `, ${insp.essais} changement(s) essayé(s) pas encore enregistré(s)` : ''}`);
       }
       try {
         const etat = await bifrost('etat');

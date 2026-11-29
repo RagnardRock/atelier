@@ -29,7 +29,6 @@ const bifrostPanel = (() => {
   let renommage = null;     // page en cours de renommage
   let theme = null;         // variables CSS du site et des sections Bifrost (section Thème)
   let choisi = null;        // { fichier, debut, tag } : élément cliqué dans l'aperçu (mode visuel)
-  let vueOuverteParVisuel = false;
   let essaisTheme = {};     // valeurs essayées dans l'aperçu, pas encore enregistrées (« fichier|nom » → valeur)
   const ouverts = new Set(JSON.parse(localStorage.getItem('rune.bifrost.sections') || '["flags","envoi","client"]'));
 
@@ -830,16 +829,15 @@ const bifrostPanel = (() => {
     if (change && !view.hidden && !occupe && (ouverts.has('pages') || ouverts.has('theme'))) render();
   });
   // Mode visuel de l'aperçu : l'élément cliqué apparaît en tête du panneau (ouvert la première fois).
+  // (Depuis Rune 1.7, c'est l'inspecteur qui s'ouvre au premier clic ; ce panneau garde les flags.)
   document.addEventListener('visuel-choix', (e) => {
+    if (!e.detail) { choisi = null; render(); return; }
     choisi = { fichier: e.detail.fichier, debut: e.detail.element.debut, tag: e.detail.element.tag };
     ouverts.add('choisi');
-    if (view.hidden && !vueOuverteParVisuel) {
-      vueOuverteParVisuel = true;
-      document.querySelector('#activitybar [data-view="bifrost"]').click();
-    } else render();
-    body.scrollTop = 0;
+    render();
+    if (!view.hidden) body.scrollTop = 0;
   });
-  document.addEventListener('visuel-bascule', (e) => { if (!e.detail) { choisi = null; vueOuverteParVisuel = false; render(); } });
+  document.addEventListener('visuel-bascule', (e) => { if (!e.detail) { choisi = null; render(); } });
   $('#bifrost-refresh').onclick = () => { sites = null; analyseSite = null; pages = null; theme = null; charger(); };
   $('#bifrost-open').onclick = () => {
     if (etat?.serveur && etat.lien?.site) window.atelier.openLink(`${etat.serveur}/edition/${encodeURIComponent(etat.lien.site.slug || etat.lien.site.id)}`);

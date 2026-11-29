@@ -14,12 +14,12 @@ const VisuelTexte = (() => {
   function elements(html) {
     return BF.balises(html).map((b) => {
       let finEl = b.fin;
-      if (b.ferme !== undefined && b.ferme > b.fin) {
-        const fermante = `</${b.tag}`;
-        finEl = html.slice(b.ferme, b.ferme + fermante.length).toLowerCase() === fermante ? html.indexOf('>', b.ferme) + 1 || html.length : b.ferme;
-      } else if (b.ferme === undefined) finEl = b.fin; // jamais fermée : on s'en tient à la balise ouvrante
+      // une balise fermante juste après l'ouvrante (« <div></div> ») : élément vide, mais fermé
+      const aFermante = b.ferme !== undefined && b.ferme >= b.fin && html.slice(b.ferme, b.ferme + 2 + b.tag.length).toLowerCase() === `</${b.tag}`;
+      if (aFermante) finEl = html.indexOf('>', b.ferme) + 1 || html.length;
+      else if (b.ferme !== undefined && b.ferme > b.fin) finEl = b.ferme;
       // fermante : début de la balise fermante (fin du contenu), si l'élément en a une
-      const fermante = b.ferme !== undefined && b.ferme > b.fin && html.slice(b.ferme, b.ferme + 2 + b.tag.length).toLowerCase() === `</${b.tag}` ? b.ferme : null;
+      const fermante = aFermante ? b.ferme : null;
       return { tag: b.tag, attrs: b.attrs, debut: b.debut, fin: b.fin, finEl, fermante, ligne: b.ligne, col: b.col };
     });
   }
@@ -77,23 +77,175 @@ const VisuelTexte = (() => {
     return { offset: debutLigne(html, e.debut), avant: indent, apres: '\n', indent };
   }
 
-  // Déplace l'élément qui commence à « de » avant (ou après) celui qui commence à « vers ».
+  // Unité d'indentation du fichier : une tabulation, ou 2 / 4 espaces (2 si on ne sait pas).
+  function unite(html) {
+    const tailles = [];
+    for (const l of html.split('\n')) {
+      if (l.startsWith('\t')) return '\t';
+      const n = /^ */.exec(l)[0].length;
+      if (n && n < l.length) tailles.push(n);
+    }
+    if (!tailles.length) return '  ';
+    return tailles.every((n) => n % 4 === 0) ? '    ' : '  ';
+  }
+
+  // Balises qui peuvent recevoir d'autres éléments quand on dépose « dedans ».
+  const CONTENEURS = /^(div|section|main|article|header|footer|nav|aside|ul|ol|li|form|figure|fieldset|td|th|body|blockquote|details|dl|dd)$/;
+  const conteneur = (tag) => CONTENEURS.test(String(tag).toLowerCase());
+
+  // Où insérer un morceau à la fin du contenu de l'élément e (dernier enfant). null si impossible.
+  function placeDedans(html, e) {
+    if (e.fermante === null || !conteneur(e.tag)) return null;
+    const indent = indentation(html, e.debut);
+    const enfants = elements(html).filter((x) => x.debut >= e.fin && x.finEl <= e.fermante);
+    const premier = enfants.find((x) => seul(html, x));
+    const pas = premier ? indentation(html, premier.debut) : indent + unite(html);
+    const ligneFermante = debutLigne(html, e.fermante);
+    if (ligneFermante > e.debut && blanc(html.slice(ligneFermante, e.fermante))) {
+      return { offset: ligneFermante, avant: pas, apres: '\n', indent: pas };
+    }
+    if (blanc(html.slice(e.fin, e.fermante))) {
+      return { offset: e.fin, avant: `\n${pas}`, apres: `\n${indent}`, indent: pas, remplace: e.fermante };
+    }
+    return { offset: e.fermante, avant: '', apres: '', indent: pas };
+  }
+
+  // La place pour une cible { vers, apres, dedans } envoyée par la page de l'aperçu.
+  function placeCible(html, vers, apres, dedans) {
+    const e = elements(html).find((x) => x.debut === Number(vers));
+    if (!e) return null;
+    return dedans ? placeDedans(html, e) : place(html, e, !!apres);
+  }
+
+  // Retouche qui insère un morceau de HTML à une place (indenté comme elle).
+  function inserer(place, morceau, indentMorceau = '') {
+    const texte = place.avant + reindenter(morceau, indentMorceau, place.indent) + place.apres;
+    return { debut: place.offset, fin: place.remplace ?? place.offset, texte };
+  }
+
+  // Les éléments qui contiennent e, du plus proche au plus lointain.
+  function ancetres(html, debut) {
+    const els = elements(html);
+    const e = els.find((x) => x.debut === Number(debut));
+    if (!e) return [];
+    return els.filter((x) => x.debut < e.debut && x.finEl >= e.finEl && x.fermante !== null).reverse();
+  }
+
+  // Déplace l'élément qui commence à « de » avant (ou après) celui qui commence à « vers »,
+  // ou à la fin de son contenu si « dedans ».
   // → liste de retouches { debut, fin, texte } (sans chevauchement), ou null si rien à faire / impossible.
-  function deplacer(html, de, vers, apres) {
+  function deplacer(html, de, vers, apres, dedans = false) {
     const els = elements(html);
     const a = els.find((x) => x.debut === Number(de));
     const b = els.find((x) => x.debut === Number(vers));
     if (!a || !b || a === b) return null;
     if (b.debut >= a.debut && b.debut < a.finEl) return null; // dans lui-même
-    const p = place(html, b, apres);
+    const p = dedans ? placeDedans(html, b) : place(html, b, apres);
+    if (!p) return null;
     const r = plage(html, a);
     if (p.offset >= r.debut && p.offset <= r.fin) return null; // il est déjà là
+    if (p.remplace !== undefined && r.debut < p.remplace && r.fin > p.offset) return null;
     const morceau = reindenter(html.slice(a.debut, a.finEl), indentation(html, a.debut), p.indent);
     const retouches = [
       { debut: r.debut, fin: r.fin, texte: '' },
-      { debut: p.offset, fin: p.offset, texte: p.avant + morceau + p.apres },
+      { debut: p.offset, fin: p.remplace ?? p.offset, texte: p.avant + morceau + p.apres },
     ].sort((x, y) => x.debut - y.debut);
     return appliquer(html, retouches) === html ? null : retouches;
+  }
+
+  // Retire l'élément (ses lignes entières s'il est seul dessus).
+  function supprimer(html, debut) {
+    const e = trouver(html, debut);
+    if (!e || /^(html|head|body)$/.test(e.tag)) return null;
+    const r = plage(html, e);
+    return [{ debut: r.debut, fin: r.fin, texte: '' }];
+  }
+
+  // Les clés Bifrost déjà utilisées dans la page.
+  const ATTRS_CLES = ['data-bf', 'data-bf-liste', 'data-bf-formulaire'];
+  function cles(html) {
+    const s = new Set();
+    for (const e of elements(html)) for (const n of ATTRS_CLES) if (typeof e.attrs[n] === 'string' && e.attrs[n]) s.add(e.attrs[n]);
+    return s;
+  }
+
+  // Copie de l'élément, juste après lui. Ses clés Bifrost sont renommées (« titre » → « titre-2 »)
+  // pour que le client ait deux contenus distincts, sauf dans une liste, où chaque élément a les mêmes.
+  function dupliquer(html, debut) {
+    const e = trouver(html, debut);
+    if (!e || /^(html|head|body|main)$/.test(e.tag)) return null;
+    let copie = html.slice(e.debut, e.finEl);
+    const dansListe = 'data-bf-element' in e.attrs || ancetres(html, e.debut).some((x) => 'data-bf-element' in x.attrs);
+    if (!dansListe) {
+      const prises = cles(html);
+      const renomme = new Map();
+      copie = copie.replace(/(\sdata-bf(?:-liste|-formulaire)?\s*=\s*)(["'])([^"']*)\2/g, (t, debutAttr, q, cle) => {
+        if (!cle) return t;
+        if (!renomme.has(cle)) {
+          const base = cle.replace(/-\d+$/, '');
+          let i = 2;
+          while (prises.has(`${base}-${i}`)) i++;
+          prises.add(`${base}-${i}`);
+          renomme.set(cle, `${base}-${i}`);
+        }
+        return `${debutAttr}${q}${renomme.get(cle)}${q}`;
+      });
+    }
+    const p = place(html, e, true);
+    return [inserer(p, copie, indentation(html, e.debut))];
+  }
+
+  const ATTR = (nom) => new RegExp(`(\\s)${nom}(?:\\s*=\\s*("[^"]*"|'[^']*'|[^\\s"'=<>\x60]+))?(?=[\\s/>])`, 'i');
+  const echapper = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
+  // Change (ou ajoute) un attribut de la balise ouvrante ; valeur null = le retirer,
+  // valeur true = attribut sans valeur (« hidden »). → retouches, ou null si rien ne change.
+  function attribut(html, debut, nom, valeur) {
+    const e = trouver(html, debut);
+    if (!e || !/^[a-z][\w:-]*$/i.test(nom)) return null;
+    const ouvrante = html.slice(e.debut, e.fin);
+    const re = ATTR(nom.replace(/[-:]/g, '\\$&'));
+    const a = valeur === true ? nom : `${nom}="${echapper(valeur)}"`;
+    let nouvelle;
+    if (re.test(ouvrante)) nouvelle = valeur === null ? ouvrante.replace(new RegExp(`\\s+${re.source.slice(4)}`, 'i'), '') : ouvrante.replace(re, (_t, esp) => `${esp}${a}`);
+    else if (valeur === null) return null;
+    else nouvelle = ouvrante.replace(/\s*(\/?>)$/, (_t, fin) => ` ${a}${fin}`);
+    return nouvelle === ouvrante ? null : [{ debut: e.debut, fin: e.fin, texte: nouvelle }];
+  }
+
+  // Ajoute une classe à l'élément (rien si elle y est déjà).
+  function ajouterClasse(html, debut, classe) {
+    const e = trouver(html, debut);
+    if (!e) return null;
+    const actuelles = String(e.attrs.class || '').split(/\s+/).filter(Boolean);
+    if (actuelles.includes(classe)) return null;
+    return attribut(html, debut, 'class', [...actuelles, classe].join(' '));
+  }
+
+  // L'arbre de la page (contenu de <body>, sans scripts ni styles) : [{ e, enfants }].
+  const CACHES = /^(script|style|link|meta|template|noscript|base|title|head)$/;
+  function arbre(html) {
+    const els = elements(html);
+    const body = els.find((x) => x.tag === 'body');
+    const racine = { e: body || { debut: -1, finEl: Infinity, fermante: Infinity }, enfants: [] };
+    const pile = [racine];
+    for (const e of els) {
+      if (body ? e.debut <= body.debut || e.finEl > body.finEl : false) continue;
+      if (CACHES.test(e.tag)) continue;
+      while (pile.length > 1 && !(e.debut >= pile[pile.length - 1].e.fin && e.finEl <= pile[pile.length - 1].e.finEl)) pile.pop();
+      const n = { e, enfants: [] };
+      pile[pile.length - 1].enfants.push(n);
+      if (e.fermante !== null) pile.push(n);
+    }
+    return racine.enfants;
+  }
+
+  // Un petit extrait du texte d'un élément (pour l'arbre de la page).
+  function extrait(html, e, n = 32) {
+    if (e.fermante === null) return '';
+    const t = html.slice(e.fin, e.fermante).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ')
+      .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+    return t.length > n ? `${t.slice(0, n - 1)}…` : t;
   }
 
   // Nouveau contenu d'un élément (texte modifié dans l'aperçu) → retouche, ou null.
@@ -157,7 +309,10 @@ const VisuelTexte = (() => {
     return res;
   }
 
-  return { elements, annoter, trouver, remplacerContenu, changerSrc, cheminImage, relatif, indentation, seul, plage, place, deplacer, appliquer, reindenter };
+  return {
+    elements, annoter, trouver, remplacerContenu, changerSrc, cheminImage, relatif, normaliser, dossierDe, indentation, seul, plage, place, deplacer, appliquer, reindenter,
+    unite, conteneur, placeDedans, placeCible, inserer, ancetres, supprimer, dupliquer, cles, attribut, ajouterClasse, arbre, extrait,
+  };
 })();
 
 if (typeof module !== 'undefined') module.exports = { VisuelTexte };
