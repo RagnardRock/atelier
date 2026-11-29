@@ -1583,3 +1583,6 @@ em.bf-modifie, .bf-fichier.bf-modifie > span { color: var(--warning); }
 #inspecteur-body .in-large > button { white-space: normal; }
 .in-champ > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .in-champ select.in-vide { color: var(--muted); }
+/* calque posé sur l'aperçu pendant qu'on y glisse un bloc ou une image (visuel.js) */
+#preview-stage { position: relative; }
+#preview-depot { position: absolute; inset: 0; z-index: 5; cursor: copy; }

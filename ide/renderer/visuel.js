@@ -226,16 +226,100 @@ const visuelPanel = (() => {
     faire?.(m).catch((err) => notify.error(cleanError(err)));
   });
 
-  // Bloc du panneau Bifrost glissé : la page de l'aperçu montre où il tomberait.
+  // Bloc du panneau Bifrost, ou image de l'Explorateur, glissé vers l'aperçu.
+  // Le glisser natif d'une fenêtre vers le cadre de l'aperçu (autre origine, autre processus) n'est
+  // pas fiable : pendant le glisser, un calque transparent couvre l'aperçu et reçoit le glisser ici ;
+  // la page reçoit juste la position de la souris (runeViser) et calcule elle-même où ça tombe.
+  const scene = $('#preview-stage');
+  const cadre = $('#preview-frame');
+  const calque = document.createElement('div');
+  calque.id = 'preview-depot';
+  calque.hidden = true;
+  scene.appendChild(calque);
+  let glisse = null; // { bloc } ou { fichier: true }
+  const actif = () => previewPanel.visuel && previewPanel.ouvert;
+  const BLOC = 'application/x-rune-bloc';
+  function point(e) {
+    const r = cadre.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    return x >= 0 && y >= 0 && x <= r.width && y <= r.height ? { x, y } : null;
+  }
+  function finir() {
+    glisse = null;
+    calque.hidden = true;
+    if (previewPanel.ouvert) previewPanel.envoyer({ runeViser: null });
+  }
   document.addEventListener('dragstart', (e) => {
     const b = e.target.closest?.('.bf-bloc[data-bloc]');
     if (!b) return;
-    e.dataTransfer.setData('text/plain', `bifrost-bloc:${b.dataset.bloc}`);
+    // pas de text/plain : lâché dans le code, il s'écrirait tel quel (« bifrost-bloc:entete »)
+    e.dataTransfer.setData(BLOC, b.dataset.bloc);
     e.dataTransfer.effectAllowed = 'copy';
-    if (previewPanel.visuel && previewPanel.ouvert) previewPanel.envoyer({ runeGlisse: b.dataset.bloc });
+    if (previewPanel.ouvert && !previewPanel.visuel) notify.info('Allume la loupe de l\'aperçu (mode visuel) pour déposer le bloc dans la page.');
+    if (!actif()) return;
+    glisse = { bloc: b.dataset.bloc };
+    calque.hidden = false;
   });
-  document.addEventListener('dragend', (e) => {
-    if (e.target.closest?.('.bf-bloc[data-bloc]')) previewPanel.envoyer({ runeGlisse: null });
+  document.addEventListener('dragend', (e) => { if (e.target.closest?.('.bf-bloc[data-bloc]')) finir(); });
+  // une image venue de l'Explorateur : le calque apparaît dès qu'elle entre dans la fenêtre
+  window.addEventListener('dragenter', (e) => {
+    if (glisse || !actif() || ![...(e.dataTransfer?.types || [])].includes('Files')) return;
+    glisse = { fichier: true };
+    calque.hidden = false;
+  });
+  window.addEventListener('dragleave', (e) => { if (glisse?.fichier && !e.relatedTarget) finir(); });
+  window.addEventListener('drop', () => { if (glisse?.fichier) setTimeout(finir, 0); });
+  // Bloc lâché dans le code : il s'insère sous la ligne visée (le curseur suit la souris pendant le glisser).
+  const enCode = (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes(BLOC)) return null;
+    const zone = e.target.closest?.('.editor-area');
+    const group = zone && state.groups.find((g) => g.el.contains(zone));
+    if (!group?.editor || !group.active || !/\.html?$/i.test(group.active.file.path)) return null;
+    const cible = group.editor.getTargetAtClientPoint(e.clientX, e.clientY);
+    return cible?.position ? { group, ligne: cible.position.lineNumber } : null;
+  };
+  document.addEventListener('dragover', (e) => {
+    const c = enCode(e);
+    if (!c) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    const ed = c.group.editor;
+    ed.setPosition({ lineNumber: c.ligne, column: ed.getModel().getLineMaxColumn(c.ligne) });
+  }, true);
+  document.addEventListener('drop', (e) => {
+    const c = enCode(e);
+    if (!c) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.dataTransfer.getData(BLOC);
+    const ed = c.group.editor;
+    ed.setPosition({ lineNumber: c.ligne, column: ed.getModel().getLineMaxColumn(c.ligne) });
+    ed.focus(); // cette colonne devient la colonne active : le bloc va dans son fichier
+    if (id) bifrostPanel.insererBloc(id).catch((err) => notify.error(cleanError(err)));
+  }, true);
+
+  calque.addEventListener('dragover', (e) => {
+    if (!glisse) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const p = point(e);
+    previewPanel.envoyer({ runeViser: p ? { ...p, quoi: glisse.bloc ? 'bloc' : 'fichier' } : null });
+  });
+  calque.addEventListener('dragleave', (e) => { if (e.relatedTarget && !calque.contains(e.relatedTarget)) previewPanel.envoyer({ runeViser: null }); });
+  calque.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const g = glisse;
+    const p = point(e);
+    finir();
+    if (!g || !p) return;
+    if (g.bloc) return previewPanel.envoyer({ runeDeposer: { ...p, bloc: g.bloc } });
+    const f = e.dataTransfer.files[0];
+    if (!f) return;
+    if (!/^image\//.test(f.type) || f.size > 20 * 1024 * 1024) return notify.info('Lâche une image (20 Mo au plus).');
+    previewPanel.envoyer({ runeImage: { ...p, nom: f.name, donnees: await f.arrayBuffer() } });
   });
 
   // Curseur dans le code de la page affichée → l'élément s'éclaire dans l'aperçu.
