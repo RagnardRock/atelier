@@ -5,13 +5,18 @@
 // - Survol : un cadre montre l'élément sous la souris, avec son nom (balise, data-bf…).
 // - Clic : l'élément est choisi ; Rune sélectionne son code et montre ses flags (panneau Bifrost).
 //   Les liens et boutons ne réagissent pas pendant ce mode (le couper pour naviguer).
-// - Sections de la page (enfants directs de <main>, ou de <body> s'il n'y en a pas) et éléments
-//   de liste Bifrost : une poignée pour les monter, descendre, ou les glisser ailleurs.
-// - Un bloc glissé depuis le panneau Bifrost se dépose entre deux sections.
+// - Poignée ▲ ▼ ⠿ ↥ ⧉ ✕ sur l'élément choisi (sinon sur la section survolée) : monter, descendre,
+//   glisser, choisir le parent, dupliquer (Ctrl+D), supprimer (Suppr). Ctrl+Z / Ctrl+Y : Rune annule
+//   ou refait dans le code.
+// - Glisser : une section (enfant de <main>) ou un élément de liste Bifrost reste parmi ses voisins ;
+//   tout autre élément va n'importe où (avant, après, ou dans un conteneur vide), la ligne violette
+//   (verticale dans une ligne flex ou une grille) montre où.
+// - Un bloc glissé depuis le panneau Bifrost se dépose de la même façon, dans une section aussi.
+// - L'inspecteur de Rune reçoit les styles calculés de l'élément choisi, et envoie du CSS d'essai.
 // - Double-clic sur un texte : il se modifie sur place (Entrée ou clic ailleurs pour valider,
 //   Échap pour annuler) ; Rune réécrit le contenu de la balise dans le code.
 // - Une image lâchée (depuis l'Explorateur) sur une image de la page la remplace : Rune copie le
-//   fichier à côté de l'ancienne image et change son src.
+//   fichier à côté de l'ancienne image et change son src. Lâchée ailleurs, elle est ajoutée là.
 // - Le curseur placé dans le code éclaire l'élément correspondant dans la page.
 // Rien n'est modifié ici : la page envoie à Rune ce qu'il faut faire, Rune retouche le code (Ctrl+Z
 // pour annuler) et l'aperçu se recharge.
@@ -25,12 +30,13 @@ function pageVisuelle(fichier) {
 .rune-v-survol{outline:1px dashed #8b5cf6;outline-offset:-1px;background:rgba(139,92,246,.06)}
 .rune-v-choix{outline:2px solid #8b5cf6;outline-offset:-2px}
 .rune-v-nom{background:#8b5cf6;color:#fff;padding:2px 6px;border-radius:4px 4px 0 0;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
-.rune-v-ligne{height:3px;background:#8b5cf6;border-radius:2px;box-shadow:0 0 0 2px rgba(139,92,246,.25)}
+.rune-v-ligne{background:#8b5cf6;border-radius:2px;box-shadow:0 0 0 2px rgba(139,92,246,.25)}
 .rune-v-poignee{pointer-events:auto;display:flex;gap:2px;background:rgba(24,24,32,.88);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:2px}
 .rune-v-poignee button{all:unset;cursor:pointer;color:#eee;width:22px;height:22px;display:grid;place-items:center;border-radius:4px;font-size:13px}
 .rune-v-poignee button:hover{background:rgba(139,92,246,.6)}
 .rune-v-poignee [draggable]{cursor:grab}
-html.rune-v-glisse *{cursor:copy!important}`;
+html.rune-v-glisse *{cursor:copy!important}
+.rune-v-dedans{outline:2px dashed #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.12)}`;
   const style = document.createElement('style');
   style.textContent = css;
   const ui = document.createElement('div');
@@ -40,8 +46,12 @@ html.rune-v-glisse *{cursor:copy!important}`;
   const choix = boite('rune-v-choix');
   const nom = boite('rune-v-nom');
   const ligne = boite('rune-v-ligne');
+  const dedans = boite('rune-v-dedans');
   const poignee = boite('rune-v-poignee');
-  poignee.innerHTML = '<button data-a="monter" title="Monter">▲</button><button data-a="descendre" title="Descendre">▼</button><button data-a="glisser" draggable="true" title="Glisser pour déplacer">⠿</button>';
+  poignee.innerHTML = '<button data-a="monter" title="Monter">▲</button><button data-a="descendre" title="Descendre">▼</button>'
+    + '<button data-a="glisser" draggable="true" title="Glisser pour déplacer (dans une autre section aussi)">⠿</button>'
+    + '<button data-a="parent" title="Choisir l\'élément qui le contient">↥</button>'
+    + '<button data-a="dupliquer" title="Dupliquer (Ctrl+D)">⧉</button><button data-a="supprimer" title="Supprimer (Suppr)">✕</button>';
   const monter = () => { document.documentElement.appendChild(style); document.documentElement.appendChild(ui); };
   if (document.body) monter(); else addEventListener('DOMContentLoaded', monter);
 
@@ -56,7 +66,10 @@ html.rune-v-glisse *{cursor:copy!important}`;
   const bougeable = (el) => el && el.hasAttribute('data-rune') && (el.parentElement === conteneur() || el.hasAttribute('data-bf-element'))
     && !/^(script|style|link|template)$/i.test(el.tagName);
   const blocDe = (el) => { while (el && el !== document.body) { if (bougeable(el)) return el; el = el.parentElement; } return null; };
-  const freres = (el) => [...el.parentElement.children].filter((x) => bougeable(x) && x.getClientRects().length);
+  const CACHE = /^(script|style|link|template|meta|base|noscript)$/i;
+  const visible = (x) => x.getClientRects().length > 0;
+  const enfants = (el, sauf) => [...el.children].filter((x) => x.hasAttribute('data-rune') && x !== sauf && !CACHE.test(x.tagName) && visible(x));
+  const freres = (el) => enfants(el.parentElement);
   const libelle = (el) => {
     let t = el.tagName.toLowerCase();
     if (el.id) t += `#${el.id}`;
@@ -72,10 +85,11 @@ html.rune-v-glisse *{cursor:copy!important}`;
     return r;
   };
 
+
   let choisi = null;
-  let bloc = null;        // section sous la souris (celle de la poignée)
-  let glisse = null;      // { de: élément } pendant un glisser de section, { bloc: id } pour un bloc du panneau
-  let cible = null;       // { el, apres } : où le glisser déposerait
+  let bloc = null;        // élément de la poignée : l'élément choisi, sinon la section sous la souris
+  let glisse = null;      // { de: élément, libre } pendant un glisser, { bloc: id } pour un bloc du panneau
+  let cible = null;       // { el, apres, dedans } : où le glisser déposerait
 
   function montrer(el) {
     if (!el) { survol.hidden = nom.hidden = true; return; }
@@ -88,16 +102,60 @@ html.rune-v-glisse *{cursor:copy!important}`;
     bloc = el;
     if (!el) { poignee.hidden = true; return; }
     const r = el.getBoundingClientRect();
-    const f = freres(el);
-    poignee.querySelector('[data-a="monter"]').style.display = f[0] === el ? 'none' : '';
-    poignee.querySelector('[data-a="descendre"]').style.display = f[f.length - 1] === el ? 'none' : '';
-    Object.assign(poignee.style, { left: `${Math.max(Math.min(r.right, innerWidth) - 84, 4)}px`, top: `${Math.max(r.top, 0) + 4}px` });
+    const f = el.parentElement ? freres(el) : [el];
+    const racine = el === document.body || el === conteneur();
+    const montre = (a, oui) => { poignee.querySelector(`[data-a="${a}"]`).style.display = oui ? '' : 'none'; };
+    montre('monter', !racine && f[0] !== el);
+    montre('descendre', !racine && f[f.length - 1] !== el);
+    montre('glisser', !racine);
+    montre('dupliquer', !racine);
+    montre('supprimer', !racine);
+    montre('parent', el === choisi && !!el.parentElement?.closest('[data-rune]') && el.parentElement !== document.documentElement);
     poignee.hidden = false;
+    const l = poignee.offsetWidth || 150;
+    // un petit élément : la poignée au-dessus de lui ; une section : dans son coin
+    const dessus = r.height < 80 && r.top > 30;
+    Object.assign(poignee.style, { left: `${Math.max(Math.min(r.right, innerWidth) - l - 4, 4)}px`, top: `${dessus ? r.top - 30 : Math.max(r.top, 0) + 4}px` });
   }
+  const choisiVisible = () => (choisi && choisi.isConnected && visible(choisi) ? choisi : null);
   function suivre() {
-    if (choisi && choisi.isConnected) placer(choix, choisi); else choix.hidden = true;
+    if (choisiVisible()) placer(choix, choisi); else choix.hidden = true;
     if (bloc && bloc.isConnected) montrerPoignee(bloc);
     survol.hidden = nom.hidden = true;
+  }
+
+  // Ce que l'inspecteur de Rune montre : styles calculés et variables du thème (couleurs).
+  const PROPS = ['margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+    'width', 'max-width', 'height', 'display', 'gap', 'font-size', 'font-weight', 'line-height', 'text-align', 'color', 'background-color', 'border-radius', 'font-family'];
+  let variables = null;
+  function lireVariables() {
+    if (variables) return variables;
+    const vu = new Map();
+    const parcourir = (regles) => {
+      for (const r of regles) {
+        try {
+          if (r.cssRules) parcourir(r.cssRules);
+          if (r.style && /(^|,)\s*(:root|html)\s*(,|$)/.test(r.selectorText || '')) for (const n of r.style) if (n.startsWith('--')) vu.set(n, r.style.getPropertyValue(n).trim());
+        } catch { /* feuille d'un autre site */ }
+      }
+    };
+    for (const f of document.styleSheets) { try { parcourir(f.cssRules); } catch { /* feuille d'un autre site */ } }
+    variables = [...vu].map(([n, v]) => ({ nom: n, valeur: v }));
+    return variables;
+  }
+  function decrire(el) {
+    const c = getComputedStyle(el);
+    const calcul = {};
+    for (const p of PROPS) calcul[p] = c.getPropertyValue(p);
+    envoyer({ styles: { debut: position(el), tag: el.tagName.toLowerCase(), calcul, variables: lireVariables(), largeur: innerWidth } });
+  }
+  function choisirEl(el, dire = true) {
+    choisi = el;
+    if (!el) { choix.hidden = true; montrerPoignee(null); return; }
+    placer(choix, el);
+    montrerPoignee(el);
+    if (dire) envoyer({ choix: position(el), tag: el.tagName.toLowerCase() });
+    decrire(el);
   }
 
   addEventListener('mousemove', (e) => {
@@ -105,11 +163,22 @@ html.rune-v-glisse *{cursor:copy!important}`;
     if (poignee.contains(e.target)) return;
     const el = elDe(e.target);
     montrer(el);
-    montrerPoignee(blocDe(el));
+    montrerPoignee(choisiVisible() || blocDe(el));
   }, true);
   document.addEventListener('mouseleave', () => { montrer(null); });
   addEventListener('scroll', suivre, true);
-  addEventListener('resize', suivre);
+  addEventListener('resize', () => { variables = null; suivre(); if (choisiVisible()) decrire(choisi); });
+
+  function agir(a, el) {
+    if (!el) return;
+    if (a === 'parent') { const p = el.parentElement && el.parentElement.closest('[data-rune]'); if (p && p !== document.documentElement) choisirEl(p); return; }
+    if (a === 'dupliquer') return envoyer({ dupliquer: position(el), tag: el.tagName.toLowerCase() });
+    if (a === 'supprimer') return envoyer({ supprimer: position(el), tag: el.tagName.toLowerCase() });
+    const f = freres(el);
+    const i = f.indexOf(el);
+    if (a === 'monter' && i > 0) envoyer({ deplacer: { de: position(el), vers: position(f[i - 1]), apres: false } });
+    if (a === 'descendre' && i >= 0 && i < f.length - 1) envoyer({ deplacer: { de: position(el), vers: position(f[i + 1]), apres: true } });
+  }
 
   // Pendant le mode visuel, un clic choisit : les liens, boutons et formulaires ne réagissent pas.
   const bloquer = (e) => { if (!ui.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } };
@@ -118,23 +187,25 @@ html.rune-v-glisse *{cursor:copy!important}`;
     if (b) {
       e.preventDefault();
       e.stopPropagation();
-      if (!bloc) return;
-      const f = freres(bloc);
-      const i = f.indexOf(bloc);
-      if (b.dataset.a === 'monter' && i > 0) envoyer({ deplacer: { de: position(bloc), vers: position(f[i - 1]), apres: false } });
-      if (b.dataset.a === 'descendre' && i < f.length - 1) envoyer({ deplacer: { de: position(bloc), vers: position(f[i + 1]), apres: true } });
+      agir(b.dataset.a, bloc);
       return;
     }
     if (edition && edition.el.contains(e.target)) return; // placer le curseur dans le texte
     bloquer(e);
     const el = elDe(e.target);
-    if (!el) return;
-    choisi = el;
-    placer(choix, el);
-    envoyer({ choix: position(el), tag: el.tagName.toLowerCase() });
+    if (el) choisirEl(el);
   }, true);
   for (const t of ['submit', 'auxclick']) addEventListener(t, bloquer, true);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && !edition) { choisi = null; choix.hidden = true; } });
+  addEventListener('keydown', (e) => {
+    if (edition) return;
+    if (e.key === 'Escape') { choisirEl(null); return; }
+    // Ctrl+Z / Ctrl+Y : annuler / refaire dans le code de la page (Rune)
+    if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); envoyer({ annuler: e.key.toLowerCase() === 'y' || e.shiftKey ? 'refaire' : 'annuler' }); return; }
+    const el = choisiVisible();
+    if (!el || el === document.body) return;
+    if (e.key === 'Delete') { e.preventDefault(); agir('supprimer', el); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); agir('dupliquer', el); }
+  });
 
   // --- Double-clic : modifier un texte sur place ---
   const EN_LIGNE = /^(B|I|EM|STRONG|BR|SPAN|A|SMALL|SUP|SUB|U|S|MARK|ABBR|CODE|Q|TIME)$/;
@@ -166,6 +237,7 @@ html.rune-v-glisse *{cursor:copy!important}`;
     getSelection().addRange(r);
     choisi = el;
     placer(choix, el);
+    montrerPoignee(el);
   }, true);
   addEventListener('keydown', (e) => {
     if (!edition) return;
@@ -175,74 +247,122 @@ html.rune-v-glisse *{cursor:copy!important}`;
   // clic ailleurs dans la page : on valide ; la fenêtre de Rune qui prend le clavier : on attend
   addEventListener('focusout', (e) => { if (edition && e.target === edition.el && document.hasFocus()) finEdition(true); }, true);
 
-  // --- Glisser : une section de la page, ou un bloc venu du panneau Bifrost ---
+
+  // --- Glisser : un élément de la page, ou un bloc venu du panneau Bifrost ---
+  // Sections (enfants de <main>) et éléments de liste Bifrost restent parmi leurs voisins ;
+  // tout autre élément (et les blocs) peut aller n'importe où : avant, après, ou dans un conteneur vide.
   poignee.querySelector('[data-a="glisser"]').addEventListener('dragstart', (e) => {
     if (!bloc) return e.preventDefault();
-    glisse = { de: bloc };
+    glisse = { de: bloc, libre: !bougeable(bloc) };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', 'rune-section');
     try { e.dataTransfer.setDragImage(bloc, 20, 20); } catch { /* image par défaut */ }
   });
-  const candidats = () => (glisse && glisse.de ? freres(glisse.de) : [...conteneur().children].filter((x) => bougeable(x) && x.getClientRects().length));
-  function viser(y) {
-    const c = candidats();
-    if (!c.length) return null;
-    let meilleur = null;
-    for (const el of c) {
-      const r = el.getBoundingClientRect();
-      const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
-      if (!meilleur || d < meilleur.d) meilleur = { el, r, d };
-    }
-    const apres = y > meilleur.r.top + meilleur.r.height / 2;
-    const r = meilleur.r;
-    Object.assign(ligne.style, { left: `${r.left}px`, width: `${r.width}px`, top: `${(apres ? r.bottom : r.top) - 1}px`, height: '' });
-    ligne.hidden = false;
-    return { el: meilleur.el, apres };
+  const CONTIENT = /^(DIV|SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|UL|OL|LI|FORM|FIGURE|FIELDSET|TD|TH|BODY|BLOCKQUOTE|DETAILS|DL|DD)$/;
+  const enLigne = (p) => { const c = getComputedStyle(p); return (/flex/.test(c.display) && !/column/.test(c.flexDirection)) || /grid/.test(c.display); };
+  function autour(el, x, y) {
+    const r = el.getBoundingClientRect();
+    const p = el.parentElement;
+    const h = !!p && p !== document.documentElement && enLigne(p) && r.width < p.getBoundingClientRect().width * 0.9;
+    return { el, apres: h ? x > r.left + r.width / 2 : y > r.top + r.height / 2, h };
   }
-  const finGlisse = () => { glisse = null; cible = null; ligne.hidden = true; document.documentElement.classList.remove('rune-v-glisse'); };
-  // --- Image lâchée depuis l'Explorateur : remplace l'image visée ---
+  const distance = (r, x, y) => Math.hypot(x < r.left ? r.left - x : x > r.right ? x - r.right : 0, y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0);
+  function plusProche(liste, x, y) {
+    let m = null;
+    for (const el of liste) { const d = distance(el.getBoundingClientRect(), x, y); if (!m || d < m.d) m = { el, d }; }
+    return m && m.el;
+  }
+  // Parmi les voisins seulement (sections, éléments de liste).
+  function viserVoisins(x, y) {
+    const c = glisse && glisse.de ? freres(glisse.de) : enfants(conteneur());
+    const el = plusProche(c, x, y);
+    return el ? autour(el, x, y) : null;
+  }
+  // N'importe où : l'élément sous la souris, ou l'enfant le plus proche du conteneur visé.
+  function viserLibre(x, y) {
+    const de = glisse && glisse.de;
+    let t = document.elementsFromPoint(x, y).find((n) => n.nodeType === 1 && n.hasAttribute('data-rune') && !ui.contains(n)
+      && n !== document.documentElement && (!de || (n !== de && !de.contains(n))));
+    if (!t || t === document.body) t = conteneur();
+    // un mot en gras dans un paragraphe : on vise le paragraphe
+    while (t !== conteneur() && !CONTIENT.test(t.tagName) && t.parentElement && t.parentElement.hasAttribute('data-rune')
+      && !CONTIENT.test(t.parentElement.tagName) && getComputedStyle(t).display.startsWith('inline')) t = t.parentElement;
+    if (CONTIENT.test(t.tagName)) {
+      const r = t.getBoundingClientRect();
+      const bord = Math.min(10, r.height / 4);
+      // tout près du bord haut ou bas d'un conteneur : avant ou après lui
+      if (t !== conteneur() && t !== document.body && t.parentElement?.hasAttribute('data-rune') && (y - r.top < bord || r.bottom - y < bord)) return autour(t, x, y);
+      const k = enfants(t, de);
+      if (!k.length) return { el: t, dedans: true };
+      return autour(plusProche(k, x, y), x, y);
+    }
+    return autour(t, x, y);
+  }
+  function montrerCible(c) {
+    if (!c) { ligne.hidden = dedans.hidden = true; return; }
+    if (c.dedans) { ligne.hidden = true; placer(dedans, c.el); return; }
+    dedans.hidden = true;
+    const r = c.el.getBoundingClientRect();
+    if (c.h) Object.assign(ligne.style, { left: `${(c.apres ? r.right : r.left) - 1}px`, top: `${r.top}px`, width: '3px', height: `${r.height}px` });
+    else Object.assign(ligne.style, { left: `${r.left}px`, width: `${r.width}px`, top: `${(c.apres ? r.bottom : r.top) - 1}px`, height: '3px' });
+    ligne.hidden = false;
+  }
+  const viser = (x, y) => (glisse && glisse.de && !glisse.libre ? viserVoisins(x, y) : viserLibre(x, y));
+  const versCible = (c) => ({ vers: position(c.el), apres: !!c.apres, dedans: !!c.dedans });
+  const finGlisse = () => { glisse = null; cible = null; ligne.hidden = dedans.hidden = true; document.documentElement.classList.remove('rune-v-glisse'); };
+
+  // --- Image lâchée depuis l'Explorateur : remplace l'image visée, ou s'ajoute à l'endroit montré ---
   const avecFichier = (e) => !glisse && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   // l'image sous la souris, même si un texte est posé dessus (photo de fond d'un bandeau)
   const imageSous = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.tagName === 'IMG' && x.hasAttribute('data-rune') && !ui.contains(x)) || null;
   addEventListener('dragover', (e) => {
     if (!avecFichier(e)) return;
     e.preventDefault(); // sinon le cadre ouvrirait le fichier à la place de la page
+    e.dataTransfer.dropEffect = 'copy';
     const img = imageSous(e);
-    e.dataTransfer.dropEffect = img ? 'copy' : 'none';
     montrer(img);
-    if (img) nom.textContent = 'Remplacer cette image';
+    if (img) { nom.textContent = 'Remplacer cette image'; montrerCible(null); } else montrerCible(viserLibre(e.clientX, e.clientY));
   }, true);
   addEventListener('drop', async (e) => {
     if (!avecFichier(e)) return;
     e.preventDefault();
     e.stopPropagation();
     montrer(null);
+    montrerCible(null);
     const img = imageSous(e);
+    const c = img ? null : viserLibre(e.clientX, e.clientY);
     const f = e.dataTransfer.files[0];
-    if (!img || !f) return;
+    if (!f || (!img && !c)) return;
     if (!/^image\//.test(f.type) || f.size > 20 * 1024 * 1024) return envoyer({ refus: 'Lâche une image (20 Mo au plus).' });
     const donnees = await f.arrayBuffer();
-    envoyer({ image: { debut: position(img), nom: f.name, donnees } }, [donnees]);
+    if (img) envoyer({ image: { debut: position(img), nom: f.name, donnees } }, [donnees]);
+    else envoyer({ imageNouvelle: { ...versCible(c), nom: f.name, donnees } }, [donnees]);
   }, true);
 
   addEventListener('dragover', (e) => {
     if (!glisse) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = glisse.de ? 'move' : 'copy';
-    cible = viser(e.clientY);
+    cible = viser(e.clientX, e.clientY);
+    montrerCible(cible);
   }, true);
   addEventListener('dragenter', (e) => { if (glisse) e.preventDefault(); }, true);
   addEventListener('drop', (e) => {
     if (!glisse) return;
     e.preventDefault();
     e.stopPropagation();
-    const c = cible || viser(e.clientY);
-    if (c && glisse.de && c.el !== glisse.de) envoyer({ deplacer: { de: position(glisse.de), vers: position(c.el), apres: c.apres } });
-    else if (c && glisse.bloc) envoyer({ deposer: { bloc: glisse.bloc, vers: position(c.el), apres: c.apres } });
+    const c = cible || viser(e.clientX, e.clientY);
+    if (c && glisse.de && c.el !== glisse.de) envoyer({ deplacer: { de: position(glisse.de), ...versCible(c) } });
+    else if (c && glisse.bloc) envoyer({ deposer: { bloc: glisse.bloc, ...versCible(c) } });
     else if (!c && glisse.bloc) envoyer({ deposer: { bloc: glisse.bloc, vers: null, apres: true } });
     finGlisse();
   }, true);
   addEventListener('dragend', finGlisse, true);
+
+  // CSS essayé depuis l'inspecteur de Rune (rien n'est écrit tant qu'on n'enregistre pas)
+  const essai = document.createElement('style');
+  essai.setAttribute('data-rune-ui', '');
+  const poserEssai = (t) => { essai.textContent = t; if (t && !essai.isConnected) document.documentElement.appendChild(essai); if (choisiVisible()) { suivre(); decrire(choisi); } };
 
   envoyer({ pret: true });
   addEventListener('message', (e) => {
@@ -252,12 +372,17 @@ html.rune-v-glisse *{cursor:copy!important}`;
       if (e.data.runeGlisse) { glisse = { bloc: String(e.data.runeGlisse) }; document.documentElement.classList.add('rune-v-glisse'); }
       else finGlisse();
     }
-    // Rune a sélectionné un autre élément dans le code : on le montre dans la page
+    if ('runeEssai' in e.data) poserEssai(String(e.data.runeEssai || ''));
+    // survol d'une ligne de l'arbre de la page, dans l'inspecteur
+    if ('runeSurvol' in e.data) {
+      const el = e.data.runeSurvol === null ? null : document.querySelector(`[data-rune="${Number(e.data.runeSurvol)}"]`);
+      montrer(el && visible(el) ? el : null);
+    }
+    // Rune a sélectionné un autre élément (code, arbre, inspecteur) : on le montre dans la page
     if ('runeMontrer' in e.data && !edition) {
       const el = document.querySelector(`[data-rune="${Number(e.data.runeMontrer)}"]`);
       if (el === choisi && !choix.hidden) return;
-      choisi = el && el.getClientRects().length ? el : null;
-      if (choisi) { placer(choix, choisi); choisi.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else choix.hidden = true;
+      if (el && visible(el)) { choisirEl(el, false); el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } else choisirEl(null);
     }
   });
 }

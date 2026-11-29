@@ -2,6 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { charger } = require('../charger');
+// les objets viennent d'un autre contexte (charger) : on compare leur contenu
+const egal = (a, b) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b);
 
 const { VisuelTexte: V } = charger('ide/renderer', ['bifrost-flags.js', 'visuel-texte.js']);
 
@@ -86,4 +88,77 @@ test('Rune visuel : image remplacée (src, srcset retiré) et chemins', () => {
   assert.equal(V.relatif('services/eau.html', 'assets/img/a.png'), '../assets/img/a.png');
   assert.equal(V.relatif('index.html', 'assets/img/a.png'), 'assets/img/a.png');
   assert.equal(V.relatif('a/b/p.html', 'a/c/x.png'), '../c/x.png');
+});
+
+// --- Rune 1.7 : glisser n'importe où, dupliquer, supprimer, propriétés, arbre ---
+
+const SITE = `<body>
+  <main>
+    <section id="a">
+      <h1 data-bf="accueil.titre">A</h1>
+      <p>Texte <strong>gras</strong></p>
+    </section>
+    <div id="vide"></div>
+    <ul data-bf-liste="actus">
+      <li data-bf-element><h3 data-bf="titre">Un</h3></li>
+    </ul>
+  </main>
+</body>
+`;
+const at = (s) => SITE.indexOf(s);
+
+test('Rune visuel : déposer dans une section ou dans un conteneur vide', () => {
+  // le titre va à la fin de la liste…
+  let r = V.deplacer(SITE, at('<h1'), at('<div id="vide"'), false, true);
+  assert.equal(V.appliquer(SITE, r).includes('<div id="vide">\n      <h1 data-bf="accueil.titre">A</h1>\n    </div>'), true);
+  // … et dans une section : à la fin de son contenu, avec l'indentation de ses enfants
+  r = V.deplacer(SITE, at('<div id="vide"'), at('<section id="a"'), false, true);
+  assert.match(V.appliquer(SITE, r), /<p>Texte <strong>gras<\/strong><\/p>\n {6}<div id="vide"><\/div>\n {4}<\/section>/);
+  // pas dans lui-même, ni dans un paragraphe
+  assert.equal(V.deplacer(SITE, at('<section id="a"'), at('<h1'), false, true), null);
+  assert.equal(V.placeDedans(SITE, V.trouver(SITE, at('<p>'))), null);
+  // placeCible : la même chose pour un bloc ou une image
+  const p = V.placeCible(SITE, at('<div id="vide"'), false, true);
+  assert.equal(V.appliquer(SITE, [V.inserer(p, '<img src="a.png" alt="">')]).includes('<div id="vide">\n      <img src="a.png" alt="">\n    </div>'), true);
+  assert.equal(V.unite(SITE), '  ');
+  assert.equal(V.unite('<div>\n    <p>x</p>\n</div>'), '    ');
+});
+
+test('Rune visuel : dupliquer renomme les clés Bifrost, sauf dans une liste', () => {
+  let t = V.appliquer(SITE, V.dupliquer(SITE, at('<h1')));
+  assert.match(t, /<h1 data-bf="accueil.titre">A<\/h1>\n {6}<h1 data-bf="accueil.titre-2">A<\/h1>/);
+  t = V.appliquer(t, V.dupliquer(t, t.indexOf('<h1')));
+  assert.match(t, /accueil\.titre-3/); // titre-2 est déjà pris
+  // un élément de liste garde ses clés (chaque élément a les mêmes)
+  t = V.appliquer(SITE, V.dupliquer(SITE, at('<li')));
+  assert.equal(t.split('data-bf="titre"').length - 1, 2);
+  assert.equal(V.dupliquer(SITE, at('<body')), null);
+});
+
+test('Rune visuel : supprimer retire les lignes de l’élément', () => {
+  const t = V.appliquer(SITE, V.supprimer(SITE, at('<div id="vide"')));
+  assert.equal(t.includes('vide'), false);
+  assert.equal(t.includes('    </section>\n    <ul'), true);
+  assert.equal(V.supprimer(SITE, at('<body')), null);
+});
+
+test('Rune visuel : attributs, classes, parents et arbre de la page', () => {
+  const h1 = at('<h1');
+  let t = V.appliquer(SITE, V.attribut(SITE, h1, 'class', 'titre grand'));
+  assert.match(t, /<h1 data-bf="accueil.titre" class="titre grand">/);
+  t = V.appliquer(t, V.ajouterClasse(t, h1, 'rouge'));
+  assert.match(t, /class="titre grand rouge"/);
+  assert.equal(V.ajouterClasse(t, h1, 'rouge'), null);
+  t = V.appliquer(t, V.attribut(t, h1, 'class', null));
+  assert.equal(t, SITE);
+  assert.match(V.appliquer(SITE, V.attribut(SITE, h1, 'title', 'Il a dit "oui"')), /title="Il a dit &quot;oui&quot;"/);
+  assert.match(V.appliquer(SITE, V.attribut(SITE, at('<div id'), 'hidden', true)), /<div id="vide" hidden>/);
+  egal(V.ancetres(SITE, at('<strong')).map((e) => e.tag), ['p', 'section', 'main', 'body']);
+  const arbre = V.arbre(SITE);
+  assert.equal(arbre[0].e.tag, 'main');
+  egal(arbre[0].enfants.map((n) => n.e.tag), ['section', 'div', 'ul']);
+  assert.equal(V.extrait(SITE, V.trouver(SITE, at('<p>'))), 'Texte gras');
+  // un élément vide (<div></div>) a bien sa balise fermante
+  const vide = V.trouver(SITE, at('<div id="vide"'));
+  assert.equal(SITE.slice(vide.debut, vide.finEl), '<div id="vide"></div>');
 });

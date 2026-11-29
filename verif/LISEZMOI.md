@@ -23,6 +23,11 @@ l'interface d'un outil dans un bac à sable Node, comme le fait la page.
 - `rune-bifrost.test.js` : panneau Bifrost de Rune. Zones `data-bf` d'une page (type, ligne, listes,
   formulaires), erreurs signalées (noms en double, liste sans élément, formulaire sans nom…), balise sous
   le curseur et attribut ajouté au bon endroit.
+- `rune-visuel.test.js` et `rune-visuel-css.test.js` : mode visuel et Inspecteur de Rune. Élément
+  cliqué retrouvé dans le code, déplacé avant / après / dans un conteneur avec son indentation,
+  dupliqué (clés Bifrost renommées hors des listes), supprimé, attributs et classes, arbre de la page ;
+  règle CSS d'une classe lue et écrite par appareil (ordinateur, tablette, téléphone) sans toucher
+  au reste de la feuille.
 - `edda-formats.test.js` : un document enregistré puis rouvert en Word, OpenDocument, RTF, Markdown
   et HTML garde son texte, gras, italique, titres, listes et tableau (dans Chromium, car les formats
   ont besoin d'une vraie page).

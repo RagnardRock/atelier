@@ -35,6 +35,7 @@
       <button data-view="scripts" title="Scripts npm : dev, build, preview… en un clic"><i class="codicon codicon-run-all"></i><span id="scripts-badge" class="badge" hidden></span></button>
       <button data-view="servers" title="Serveurs"><i class="codicon codicon-server"></i></button>
       <button data-view="bifrost" title="Bifrost : zones modifiables, modifications du client, envoi du site"><i class="codicon codicon-globe"></i></button>
+      <button data-view="inspecteur" title="Inspecteur : propriétés, style et structure de l'élément choisi dans l'aperçu (mode visuel)"><i class="codicon codicon-paintcan"></i></button>
       <span class="spacer"></span>
       <button id="btn-update" title="Chercher et installer la dernière version de Rune"><i class="codicon codicon-cloud-download"></i></button>
       <button id="btn-config" title="Réglages"><i class="codicon codicon-gear"></i></button>
@@ -140,6 +141,14 @@
         </div>
         <div id="bifrost-body"></div>
       </div>
+
+      <!-- Inspecteur du mode visuel (inspecteur.js) -->
+      <div id="inspecteur" class="side-view" hidden>
+        <div class="view-header">
+          <span class="view-title">Inspecteur</span>
+        </div>
+        <div id="inspecteur-body"></div>
+      </div>
     </aside>
 
     <!-- Menu clic droit de l'arborescence -->
@@ -224,7 +233,7 @@
         <button id="preview-back" class="icon-button" title="Page précédente"><i class="codicon codicon-arrow-left"></i></button>
         <button id="preview-reload" class="icon-button" title="Recharger"><i class="codicon codicon-refresh"></i></button>
         <form id="preview-form"><input id="preview-address" spellcheck="false" title="Adresse de la page dans ton projet (Entrée pour y aller)"></form>
-        <button id="preview-visuel" class="icon-button" title="Mode visuel : clique un élément pour voir son code, déplace les sections, dépose des blocs Bifrost"><i class="codicon codicon-inspect"></i></button>
+        <button id="preview-visuel" class="icon-button" title="Mode visuel : clique un élément pour le régler (Inspecteur), glisse-le ailleurs, dépose des blocs Bifrost ou des images"><i class="codicon codicon-inspect"></i></button>
         <button id="preview-tablette" class="icon-button" title="Largeur tablette (820 px)"><i class="codicon codicon-browser"></i></button>
         <button id="preview-device" class="icon-button" title="Largeur téléphone (390 px)"><i class="codicon codicon-device-mobile"></i></button>
         <button id="preview-external" class="icon-button" title="Ouvrir dans ton navigateur"><i class="codicon codicon-link-external"></i></button>
@@ -308,6 +317,8 @@
   <script src="bifrost.js"></script>
   <script src="visuel-texte.js"></script>
   <script src="visuel.js"></script>
+  <script src="visuel-css.js"></script>
+  <script src="inspecteur.js"></script>
   <script src="loki-actions.js"></script>
   <script src="commands.js"></script>
 </body>
