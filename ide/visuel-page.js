@@ -314,7 +314,8 @@ html.rune-v-glisse *{cursor:copy!important}
   // --- Image lâchée depuis l'Explorateur : remplace l'image visée, ou s'ajoute à l'endroit montré ---
   const avecFichier = (e) => !glisse && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   // l'image sous la souris, même si un texte est posé dessus (photo de fond d'un bandeau)
-  const imageSous = (e) => document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.tagName === 'IMG' && x.hasAttribute('data-rune') && !ui.contains(x)) || null;
+  const imageA = (x, y) => document.elementsFromPoint(x, y).find((n) => n.tagName === 'IMG' && n.hasAttribute('data-rune') && !ui.contains(n)) || null;
+  const imageSous = (e) => imageA(e.clientX, e.clientY);
   addEventListener('dragover', (e) => {
     if (!avecFichier(e)) return;
     e.preventDefault(); // sinon le cadre ouvrirait le fichier à la place de la page
@@ -366,13 +367,33 @@ html.rune-v-glisse *{cursor:copy!important}
 
   envoyer({ pret: true });
   addEventListener('message', (e) => {
-    if (e.source !== parent || !e.data) return;
-    // un bloc du panneau Bifrost commence (id) ou arrête (null) d'être glissé
-    if ('runeGlisse' in e.data) {
-      if (e.data.runeGlisse) { glisse = { bloc: String(e.data.runeGlisse) }; document.documentElement.classList.add('rune-v-glisse'); }
-      else finGlisse();
-    }
+    if (e.source !== parent || !e.data || typeof e.data !== 'object') return;
     if ('runeEssai' in e.data) poserEssai(String(e.data.runeEssai || ''));
+    // glisser venu de Rune (bloc du panneau Bifrost, image de l'Explorateur) : Rune donne la
+    // position de la souris, la page montre où ça tombe, puis dit à Rune quoi faire au lâcher
+    if ('runeViser' in e.data) {
+      const v = e.data.runeViser;
+      if (!v) { montrer(null); montrerCible(null); return; }
+      const img = v.quoi === 'fichier' ? imageA(v.x, v.y) : null;
+      if (img) { montrerCible(null); montrer(img); nom.textContent = 'Remplacer cette image'; return; }
+      montrer(null);
+      montrerCible(viserLibre(v.x, v.y));
+    }
+    if (e.data.runeDeposer) {
+      const d = e.data.runeDeposer;
+      montrerCible(null);
+      const c = viserLibre(d.x, d.y);
+      envoyer({ deposer: c ? { bloc: String(d.bloc), ...versCible(c) } : { bloc: String(d.bloc), vers: null, apres: true } });
+    }
+    if (e.data.runeImage) {
+      const d = e.data.runeImage;
+      montrer(null);
+      montrerCible(null);
+      const img = imageA(d.x, d.y);
+      const c = img ? null : viserLibre(d.x, d.y);
+      if (img) envoyer({ image: { debut: position(img), nom: d.nom, donnees: d.donnees } });
+      else if (c) envoyer({ imageNouvelle: { ...versCible(c), nom: d.nom, donnees: d.donnees } });
+    }
     // survol d'une ligne de l'arbre de la page, dans l'inspecteur
     if ('runeSurvol' in e.data) {
       const el = e.data.runeSurvol === null ? null : document.querySelector(`[data-rune="${Number(e.data.runeSurvol)}"]`);

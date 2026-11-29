@@ -570,7 +570,12 @@ const inspecteurPanel = (() => {
   document.addEventListener('file-edited', bientot);
   document.addEventListener('file-saved', bientot);
   document.addEventListener('files-changed', bientot);
-  bouton.addEventListener('click', () => setTimeout(actualiser, 0));
+  // Ouvrir l'inspecteur allume l'aperçu et son mode visuel : c'est en cliquant dans la page qu'on choisit.
+  bouton.addEventListener('click', () => setTimeout(async () => {
+    if (state.root && !previewPanel.ouvert) await previewPanel.toggle(true);
+    if (previewPanel.ouvert && !previewPanel.visuel) await previewPanel.basculerVisuel(true);
+    actualiser();
+  }, 0));
 
   return {
     refresh: actualiser,
