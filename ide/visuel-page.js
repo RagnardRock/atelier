@@ -34,8 +34,13 @@ function pageVisuelle(fichier) {
 .rune-v-poignee{pointer-events:auto;display:flex;gap:2px;background:rgba(24,24,32,.88);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.15);border-radius:6px;padding:2px}
 .rune-v-poignee button{all:unset;cursor:pointer;color:#eee;width:22px;height:22px;display:grid;place-items:center;border-radius:4px;font-size:13px}
 .rune-v-poignee button:hover{background:rgba(139,92,246,.6)}
-.rune-v-poignee [draggable]{cursor:grab}
+.rune-v-poignee [data-a="glisser"]{cursor:grab}
 html.rune-v-glisse *{cursor:copy!important}
+html.rune-v-souris,html.rune-v-souris *{cursor:grabbing!important}
+html.rune-v-souris .rune-v-poignee{display:none!important}
+html.rune-v-actif,html.rune-v-actif *{-webkit-user-select:none;user-select:none}
+html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webkit-user-select:text;user-select:text}
+.rune-v-fantome{background:rgba(24,24,32,.88);color:#fff;padding:4px 8px;border-radius:6px;border:1px solid rgba(139,92,246,.8);opacity:.9;white-space:nowrap}
 .rune-v-dedans{outline:2px dashed #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.12)}`;
   const style = document.createElement('style');
   style.textContent = css;
@@ -49,10 +54,12 @@ html.rune-v-glisse *{cursor:copy!important}
   const dedans = boite('rune-v-dedans');
   const poignee = boite('rune-v-poignee');
   poignee.innerHTML = '<button data-a="monter" title="Monter">▲</button><button data-a="descendre" title="Descendre">▼</button>'
-    + '<button data-a="glisser" draggable="true" title="Glisser pour déplacer (dans une autre section aussi)">⠿</button>'
+    + '<button data-a="glisser" title="Glisser pour déplacer (dans une autre section aussi)">⠿</button>'
     + '<button data-a="parent" title="Choisir l\'élément qui le contient">↥</button>'
     + '<button data-a="dupliquer" title="Dupliquer (Ctrl+D)">⧉</button><button data-a="supprimer" title="Supprimer (Suppr)">✕</button>';
-  const monter = () => { document.documentElement.appendChild(style); document.documentElement.appendChild(ui); };
+  const fantome = boite('rune-v-fantome');
+  // pas de sélection de texte pendant le mode visuel (elle gênait le glisser) ; sauf dans un texte en cours de modification
+  const monter = () => { document.documentElement.appendChild(style); document.documentElement.appendChild(ui); document.documentElement.classList.add('rune-v-actif'); };
   if (document.body) monter(); else addEventListener('DOMContentLoaded', monter);
 
   const envoyer = (m, transfert) => parent.postMessage({ runeVisuel: { fichier, ...m } }, '*', transfert || []);
@@ -183,6 +190,7 @@ html.rune-v-glisse *{cursor:copy!important}
   // Pendant le mode visuel, un clic choisit : les liens, boutons et formulaires ne réagissent pas.
   const bloquer = (e) => { if (!ui.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } };
   addEventListener('click', (e) => {
+    if (ignorerClic) { ignorerClic = false; e.preventDefault(); e.stopPropagation(); return; }
     const b = e.target.closest && e.target.closest('[data-rune-ui] button');
     if (b) {
       e.preventDefault();
@@ -251,13 +259,45 @@ html.rune-v-glisse *{cursor:copy!important}
   // --- Glisser : un élément de la page, ou un bloc venu du panneau Bifrost ---
   // Sections (enfants de <main>) et éléments de liste Bifrost restent parmi leurs voisins ;
   // tout autre élément (et les blocs) peut aller n'importe où : avant, après, ou dans un conteneur vide.
-  poignee.querySelector('[data-a="glisser"]').addEventListener('dragstart', (e) => {
-    if (!bloc) return e.preventDefault();
-    glisse = { de: bloc, libre: !bougeable(bloc) };
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', 'rune-section');
-    try { e.dataTransfer.setDragImage(bloc, 20, 20); } catch { /* image par défaut */ }
-  });
+  // Glisser à la souris (pas le glisser natif du navigateur, qui emportait la sélection de texte) :
+  // appuyer sur ⠿, déplacer, relâcher. Échap annule.
+  let depart = null;
+  let ignorerClic = false;
+  poignee.querySelector('[data-a="glisser"]').addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || !bloc) return;
+    e.preventDefault();
+    e.stopPropagation();
+    getSelection().removeAllRanges();
+    glisse = { de: bloc, libre: !bougeable(bloc), souris: true };
+    depart = { x: e.clientX, y: e.clientY, bouge: false };
+    fantome.textContent = libelle(bloc);
+    document.documentElement.classList.add('rune-v-souris');
+  }, true);
+  addEventListener('mousemove', (e) => {
+    if (!glisse || !glisse.souris) return;
+    e.preventDefault();
+    if (!depart.bouge && Math.hypot(e.clientX - depart.x, e.clientY - depart.y) < 4) return;
+    depart.bouge = true;
+    poignee.hidden = survol.hidden = nom.hidden = true;
+    Object.assign(fantome.style, { left: `${e.clientX + 12}px`, top: `${e.clientY + 12}px`, width: '', height: '' });
+    fantome.hidden = false;
+    cible = viser(e.clientX, e.clientY);
+    montrerCible(cible);
+  }, true);
+  addEventListener('mouseup', (e) => {
+    if (!glisse || !glisse.souris) return;
+    e.preventDefault();
+    e.stopPropagation();
+    // après un glisser, le navigateur envoie un clic au parent commun : il ne doit rien choisir
+    if (depart.bouge) { ignorerClic = true; setTimeout(() => { ignorerClic = false; }, 0); }
+    const c = depart.bouge ? viser(e.clientX, e.clientY) : null;
+    const de = glisse.de;
+    finGlisse();
+    if (c && c.el !== de) envoyer({ deplacer: { de: position(de), ...versCible(c) } });
+  }, true);
+  addEventListener('keydown', (e) => { if (e.key === 'Escape' && glisse && glisse.souris) { e.stopPropagation(); finGlisse(); } }, true);
+  // rien d'autre ne se glisse nativement dans la page (texte, liens, images) pendant le mode visuel
+  addEventListener('dragstart', (e) => { if (!ui.contains(e.target)) e.preventDefault(); }, true);
   const CONTIENT = /^(DIV|SECTION|MAIN|ARTICLE|HEADER|FOOTER|NAV|ASIDE|UL|OL|LI|FORM|FIGURE|FIELDSET|TD|TH|BODY|BLOCKQUOTE|DETAILS|DL|DD)$/;
   const enLigne = (p) => { const c = getComputedStyle(p); return (/flex/.test(c.display) && !/column/.test(c.flexDirection)) || /grid/.test(c.display); };
   function autour(el, x, y) {
@@ -309,7 +349,12 @@ html.rune-v-glisse *{cursor:copy!important}
   }
   const viser = (x, y) => (glisse && glisse.de && !glisse.libre ? viserVoisins(x, y) : viserLibre(x, y));
   const versCible = (c) => ({ vers: position(c.el), apres: !!c.apres, dedans: !!c.dedans });
-  const finGlisse = () => { glisse = null; cible = null; ligne.hidden = dedans.hidden = true; document.documentElement.classList.remove('rune-v-glisse'); };
+  const finGlisse = () => {
+    glisse = null; cible = null; depart = null;
+    ligne.hidden = dedans.hidden = fantome.hidden = true;
+    document.documentElement.classList.remove('rune-v-glisse', 'rune-v-souris');
+    if (choisiVisible()) montrerPoignee(choisi);
+  };
 
   // --- Image lâchée depuis l'Explorateur : remplace l'image visée, ou s'ajoute à l'endroit montré ---
   const avecFichier = (e) => !glisse && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
