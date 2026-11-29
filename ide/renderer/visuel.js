@@ -270,6 +270,36 @@ const visuelPanel = (() => {
   });
   window.addEventListener('dragleave', (e) => { if (glisse?.fichier && !e.relatedTarget) finir(); });
   window.addEventListener('drop', () => { if (glisse?.fichier) setTimeout(finir, 0); });
+  // Bloc lâché dans le code : il s'insère sous la ligne visée (le curseur suit la souris pendant le glisser).
+  const enCode = (e) => {
+    if (![...(e.dataTransfer?.types || [])].includes(BLOC)) return null;
+    const zone = e.target.closest?.('.editor-area');
+    const group = zone && state.groups.find((g) => g.el.contains(zone));
+    if (!group?.editor || !group.active || !/\.html?$/i.test(group.active.file.path)) return null;
+    const cible = group.editor.getTargetAtClientPoint(e.clientX, e.clientY);
+    return cible?.position ? { group, ligne: cible.position.lineNumber } : null;
+  };
+  document.addEventListener('dragover', (e) => {
+    const c = enCode(e);
+    if (!c) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    const ed = c.group.editor;
+    ed.setPosition({ lineNumber: c.ligne, column: ed.getModel().getLineMaxColumn(c.ligne) });
+  }, true);
+  document.addEventListener('drop', (e) => {
+    const c = enCode(e);
+    if (!c) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.dataTransfer.getData(BLOC);
+    const ed = c.group.editor;
+    ed.setPosition({ lineNumber: c.ligne, column: ed.getModel().getLineMaxColumn(c.ligne) });
+    ed.focus(); // cette colonne devient la colonne active : le bloc va dans son fichier
+    if (id) bifrostPanel.insererBloc(id).catch((err) => notify.error(cleanError(err)));
+  }, true);
+
   calque.addEventListener('dragover', (e) => {
     if (!glisse) return;
     e.preventDefault();
