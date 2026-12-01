@@ -6,6 +6,9 @@
 //   (ordinateur, tablette, téléphone). Chaque changement s'essaie tout de suite dans l'aperçu ;
 //   « Enregistrer » écrit une règle par classe dans la feuille du site (visuel-css.js), jamais de
 //   style="" dans la page. Sans classe, Rune en ajoute une (nom proposé).
+// - Au survol : le même style pour la règle .classe:hover (essayé sur l'élément choisi dans l'aperçu).
+// - Enregistrer comme bloc : l'élément rejoint « Mes blocs » de Bifrost. Plusieurs éléments choisis
+//   (Maj+clic) : dupliquer ou supprimer d'un coup.
 // - Structure : l'arbre de la page ; clic = choisir, glisser = déplacer (avant, après, dedans).
 // Tout passe par le code : Ctrl+Z annule (dans l'onglet de la page ou de la feuille).
 
@@ -23,6 +26,9 @@ const inspecteurPanel = (() => {
   let appareil = 'ordinateur';
   let appareilAuto = true; // suit les boutons tablette / téléphone de l'aperçu tant qu'on ne choisit pas soi-même
   let selecteur = null;   // « .titre », « #contact »
+  let etatStyle = 'normal'; // « normal » ou « survol » (règle .titre:hover)
+  let multi = null;       // sélection multiple de l'aperçu : { fichier, debuts } (2 éléments ou plus)
+  let formBloc = false;   // le petit formulaire « Enregistrer comme bloc » est ouvert
   let essais = {};        // { appareil: { selecteur: { prop: valeur } } } pas encore enregistrés
   let feuille = null;     // { chemin, href, texte } : la feuille du site où écrire
   let annulation = null;  // { chemin, avant } : dernier enregistrement d'une feuille fermée
@@ -87,6 +93,13 @@ const inspecteurPanel = (() => {
     return t;
   };
 
+  function sectionMulti() {
+    return `<p class="in-multi"><i class="codicon codicon-layers"></i><strong>${multi.debuts.length} éléments choisis</strong> (Maj+clic dans l'aperçu pour en ajouter ou en retirer)</p>
+      <div class="bf-actions-choix"><button class="secondary-button" data-action="dupliquer-tous"><i class="codicon codicon-copy"></i>Dupliquer</button>
+      <button class="secondary-button" data-action="supprimer-tous"><i class="codicon codicon-trash"></i>Supprimer</button></div>
+      <p class="hint">La poignée ⠿ les déplace ensemble ; Ctrl+C / Ctrl+X dans l'aperçu les copie ou les coupe.</p>`;
+  }
+
   function sectionElement(c) {
     const { e, texte } = c;
     const parents = VisuelTexte.ancetres(texte, e.debut).filter((x) => x.tag !== 'html').slice(0, 4).reverse();
@@ -100,6 +113,15 @@ const inspecteurPanel = (() => {
       ${parents.length ? `<button class="secondary-button" data-action="parent"><i class="codicon codicon-arrow-up"></i>Parent</button>` : ''}
       ${racine ? '' : `<button class="secondary-button" data-action="dupliquer" title="Ctrl+D dans la page"><i class="codicon codicon-copy"></i>Dupliquer</button>
       <button class="secondary-button" data-action="supprimer" title="Suppr dans la page"><i class="codicon codicon-trash"></i>Supprimer</button>`}</div>`;
+    // « Mes blocs » de Bifrost : la section devient un bloc réutilisable sur tous les sites
+    if (!racine && e.fermante !== null && bifrostPanel.connecte) {
+      h += formBloc
+        ? `<div class="in-form-bloc"><input class="bf-saisie" id="in-bloc-nom" placeholder="Nom du bloc (ex. Bandeau photo)" maxlength="60" spellcheck="false">
+          <input class="bf-saisie" id="in-bloc-desc" placeholder="Description (facultatif)" maxlength="160" spellcheck="false">
+          <select class="bf-saisie" id="in-bloc-cat" title="Catégorie dans la bibliothèque">${bifrostPanel.categories.map(([id, l]) => `<option value="${id}"${id === (/^(header)$/.test(e.tag) ? 'entete' : e.tag === 'footer' ? 'pied' : 'contenu') ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <div class="bf-boutons"><button class="secondary-button" data-action="bloc-annuler">Annuler</button><button class="primary-button" data-action="bloc-ok"><i class="codicon codicon-star-empty"></i>Enregistrer</button></div></div>`
+        : `<div class="bf-boutons in-large"><button class="secondary-button" data-action="bloc-form" title="Ajoute cet élément à « Mes blocs » (panneau Bifrost), pour le réutiliser sur tous tes sites"><i class="codicon codicon-star-empty"></i>Enregistrer comme bloc</button></div>`;
+    }
     return h;
   }
 
@@ -130,12 +152,14 @@ const inspecteurPanel = (() => {
   const COTES = [['top', 'haut'], ['right', 'droite'], ['bottom', 'bas'], ['left', 'gauche']];
 
   function valeur(css, prop) {
-    const essai = essais[appareil]?.[selecteur]?.[prop];
+    const essai = essais[appareil]?.[sel()]?.[prop];
     if (essai !== undefined) return essai;
     return css[prop] ?? '';
   }
   const calcule = (prop) => (styles && choisi && styles.debut === choisi.debut ? styles.calcul?.[prop] || '' : '');
-  const modifie = (prop) => essais[appareil]?.[selecteur]?.[prop] !== undefined;
+  const modifie = (prop) => essais[appareil]?.[sel()]?.[prop] !== undefined;
+  // le sélecteur où s'écrit le style : la classe choisie, avec :hover pour « Au survol »
+  function sel() { return selecteur && etatStyle === 'survol' ? `${selecteur}:hover` : selecteur; }
 
   function saisie(css, prop, label, attrs = '') {
     return `<label class="in-champ${modifie(prop) ? ' modifie' : ''}"><span>${label}</span><input class="bf-saisie" data-prop="${prop}" value="${esc(valeur(css, prop))}" placeholder="${esc(calcule(prop))}" spellcheck="false" ${attrs}></label>`;
@@ -175,7 +199,8 @@ const inspecteurPanel = (() => {
       return `${h}<p class="hint">Cet élément n'a pas de classe : Rune en ajoute une pour lui donner son style (aucun style="" dans la page).</p>
         <div class="bf-boutons in-large"><button class="secondary-button" data-action="classe"><i class="codicon codicon-add"></i>Ajouter la classe « ${esc(VisuelCss.nomClasse(e.tag, VisuelTexte.extrait(c.texte, e), VisuelCss.classes(c.texte)))} »</button></div>`;
     }
-    const css = feuille ? VisuelCss.lire(feuille.texte, selecteur, appareil) : {};
+    h += `<div class="in-etats">${[['normal', 'Normal'], ['survol', 'Au survol']].map(([id, l]) => `<button class="${id === etatStyle ? 'active' : ''}" data-etat-style="${id}" title="${id === 'survol' ? 'Style quand la souris passe dessus (:hover) ; l\'aperçu le montre sur l\'élément choisi' : 'Style normal'}">${l}</button>`).join('')}</div>`;
+    const css = feuille ? VisuelCss.lire(feuille.texte, sel(), appareil) : {};
     const options = sels.map((s) => `<option${s === selecteur ? ' selected' : ''}>${esc(s)}</option>`).join('');
     h += `<div class="in-cible"><select class="bf-saisie" data-selecteur>${options}<option value="+">Nouvelle classe…</option></select><em>${esc(feuille?.href || 'css/style.css (créée)')}</em></div>`;
     if (/^\.bf-/.test(selecteur)) h += '<p class="hint">Classe des sections Bifrost : le style change pour toutes les sections de ce type.</p>';
@@ -238,7 +263,8 @@ const inspecteurPanel = (() => {
     if (!c) {
       h += `<p class="hint">${previewPanel.visuel ? 'Clique un élément de la page dans l\'aperçu, ou une ligne de la structure ci-dessous.' : 'Allume le mode visuel (loupe de l\'aperçu), puis clique un élément de la page. Tu peux aussi choisir une ligne de la structure ci-dessous.'}</p>`;
     } else {
-      h += section('element', 'Élément choisi', () => sectionElement(c));
+      if (multi && multi.fichier === c.file.path && multi.debuts.length > 1) h += section('element', 'Éléments choisis', sectionMulti, multi.debuts.length);
+      else h += section('element', 'Élément choisi', () => sectionElement(c));
       h += section('proprietes', 'Propriétés', () => sectionProprietes(c));
       h += section('style', 'Style', () => sectionStyle(c), nbEssais() || '');
     }
@@ -304,12 +330,13 @@ const inspecteurPanel = (() => {
 
   function essayer(prop, val) {
     if (!selecteur) return;
+    const s2 = sel();
     essais[appareil] ||= {};
-    essais[appareil][selecteur] ||= {};
-    const fichier = feuille ? VisuelCss.lire(feuille.texte, selecteur, appareil)[prop] ?? '' : '';
-    if (val === fichier) delete essais[appareil][selecteur][prop];
-    else essais[appareil][selecteur][prop] = val;
-    if (!Object.keys(essais[appareil][selecteur]).length) delete essais[appareil][selecteur];
+    essais[appareil][s2] ||= {};
+    const fichier = feuille ? VisuelCss.lire(feuille.texte, s2, appareil)[prop] ?? '' : '';
+    if (val === fichier) delete essais[appareil][s2][prop];
+    else essais[appareil][s2][prop] = val;
+    if (!Object.keys(essais[appareil][s2]).length) delete essais[appareil][s2];
     envoyerEssais();
     // compteur et boutons sans tout refaire (le champ garde le clavier)
     const n = nbEssais();
@@ -378,6 +405,24 @@ const inspecteurPanel = (() => {
     actualiser();
   }
 
+  async function enregistrerBloc() {
+    const c = element();
+    const nom = body.querySelector('#in-bloc-nom')?.value.trim();
+    const description = body.querySelector('#in-bloc-desc')?.value.trim();
+    const categorie = body.querySelector('#in-bloc-cat')?.value || 'autres';
+    if (!c) return;
+    if (!nom) { body.querySelector('#in-bloc-nom')?.focus(); return notify.info('Donne un nom au bloc.'); }
+    const html = VisuelTexte.reindenter(c.texte.slice(c.e.debut, c.e.finEl), VisuelTexte.indentation(c.texte, c.e.debut), '');
+    try {
+      const b = await bifrostPanel.enregistrerBloc({ nom, description, categorie, html, page: c.file.path });
+      formBloc = false;
+      flash(`« ${b.nom} » ajouté à Mes blocs (panneau Bifrost)`);
+      render();
+    } catch (err) {
+      notify.error(cleanError(err));
+    }
+  }
+
   async function defaire() {
     if (!annulation) return;
     const { chemin, avant } = annulation;
@@ -426,6 +471,8 @@ const inspecteurPanel = (() => {
     if (t.closest('[data-bifrost]')) return document.querySelector('#activitybar [data-view="bifrost"]').click();
     const app = t.closest('[data-appareil]');
     if (app) { appareil = app.dataset.appareil; appareilAuto = false; return render(); }
+    const et = t.closest('[data-etat-style]');
+    if (et) { etatStyle = et.dataset.etatStyle; previewPanel.envoyer({ runeSurvolForce: etatStyle === 'survol' }); return render(); }
     const al = t.closest('[data-aligner]');
     if (al) {
       const v = al.classList.contains('active') ? '' : al.dataset.aligner;
@@ -443,6 +490,11 @@ const inspecteurPanel = (() => {
       case 'enregistrer': return enregistrer();
       case 'annuler-essais': essais = {}; envoyerEssais(); return render();
       case 'defaire': return defaire();
+      case 'dupliquer-tous': return multi && visuelPanel.dupliquer(multi.fichier, multi.debuts);
+      case 'supprimer-tous': return multi && visuelPanel.supprimer(multi.fichier, multi.debuts);
+      case 'bloc-form': formBloc = true; render(); body.querySelector('#in-bloc-nom')?.focus(); return;
+      case 'bloc-annuler': formBloc = false; return render();
+      case 'bloc-ok': return enregistrerBloc();
       default:
     }
   });
@@ -472,6 +524,8 @@ const inspecteurPanel = (() => {
     if (t.tagName === 'SELECT' && t.dataset.prop) render();
   });
   body.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && /^in-bloc-/.test(ev.target.id || '')) { ev.preventDefault(); enregistrerBloc(); return; }
+    if (ev.key === 'Escape' && /^in-bloc-/.test(ev.target.id || '')) { formBloc = false; render(); return; }
     if (ev.key === 'Enter' && ev.target.dataset.attr) ev.target.blur();
     if (ev.key === 'Enter' && ev.target.dataset.prop) { ev.preventDefault(); enregistrer(); }
   });
@@ -544,7 +598,7 @@ const inspecteurPanel = (() => {
   document.addEventListener('visuel-choix', (e) => {
     if (!e.detail) { choisi = null; render(); return; }
     const nouveau = { fichier: e.detail.fichier, debut: e.detail.element.debut, tag: e.detail.element.tag };
-    if (!choisi || choisi.fichier !== nouveau.fichier || choisi.debut !== nouveau.debut) selecteur = null;
+    if (!choisi || choisi.fichier !== nouveau.fichier || choisi.debut !== nouveau.debut) { selecteur = null; formBloc = false; }
     if (!e.detail.depuisArbre && (!choisi || choisi.debut !== nouveau.debut)) enHaut = true;
     choisi = nouveau;
     // la première fois, le panneau s'ouvre tout seul (sauf si tu regardes le panneau Bifrost)
@@ -562,7 +616,8 @@ const inspecteurPanel = (() => {
     }
     render();
   });
-  document.addEventListener('visuel-pret', () => { if (nbEssais()) envoyerEssais(); });
+  document.addEventListener('visuel-pret', () => { multi = null; if (nbEssais()) envoyerEssais(); if (etatStyle === 'survol') previewPanel.envoyer({ runeSurvolForce: true }); });
+  document.addEventListener('visuel-multi', (e) => { multi = e.detail.debuts.length > 1 ? e.detail : null; render(); });
   document.addEventListener('visuel-bascule', (e) => { if (!e.detail) { essais = {}; ouvertParVisuel = false; } render(); });
   let minuteur = null;
   const bientot = () => { clearTimeout(minuteur); minuteur = setTimeout(() => { if (!view.hidden && !enSaisie()) actualiser(); }, 250); };

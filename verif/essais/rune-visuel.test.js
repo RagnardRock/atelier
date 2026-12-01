@@ -162,3 +162,72 @@ test('Rune visuel : attributs, classes, parents et arbre de la page', () => {
   const vide = V.trouver(SITE, at('<div id="vide"'));
   assert.equal(SITE.slice(vide.debut, vide.finEl), '<div id="vide"></div>');
 });
+
+// --- Rune 1.9 : plusieurs éléments, copier-coller entre pages, image de fond ---
+const LISTE = `<main>
+  <section id="a">
+    <h2 data-bf="a.titre">A</h2>
+    <p>Un</p>
+    <p>Deux</p>
+  </section>
+  <section id="b">
+    <p>Trois</p>
+  </section>
+</main>`;
+const ou = (html, s) => html.indexOf(s);
+
+test('Rune visuel : sommets : ordre du texte, sans les éléments contenus dans un autre choisi', () => {
+  const r = V.sommets(LISTE, [ou(LISTE, '<p>Deux'), ou(LISTE, '<section id="a"'), ou(LISTE, '<p>Trois')]);
+  egal(r.map((e) => e.attrs.id || e.tag), ['a', 'p']);
+});
+
+test('Rune visuel : supprimer plusieurs éléments en une fois', () => {
+  const r = V.supprimerPlusieurs(LISTE, [ou(LISTE, '<p>Un'), ou(LISTE, '<p>Trois')]);
+  const t = V.appliquer(LISTE, r);
+  assert.ok(!t.includes('Un') && !t.includes('Trois') && t.includes('<p>Deux</p>'));
+});
+
+test('Rune visuel : dupliquer plusieurs : clés renommées sans collision entre les copies', () => {
+  const h = '<main>\n  <h2 data-bf="t">A</h2>\n  <h3 data-bf="t-2">B</h3>\n</main>';
+  const t = V.appliquer(h, V.dupliquerPlusieurs(h, [ou(h, '<h2'), ou(h, '<h3')]));
+  assert.equal(t, '<main>\n  <h2 data-bf="t">A</h2>\n  <h2 data-bf="t-3">A</h2>\n  <h3 data-bf="t-2">B</h3>\n  <h3 data-bf="t-4">B</h3>\n</main>');
+});
+
+test('Rune visuel : déplacer plusieurs éléments : les uns sous les autres, à la place visée', () => {
+  const r = V.deplacerPlusieurs(LISTE, [ou(LISTE, '<p>Un'), ou(LISTE, '<h2')], ou(LISTE, '<p>Trois'), true);
+  const t = V.appliquer(LISTE, r);
+  assert.equal(t, `<main>
+  <section id="a">
+    <p>Deux</p>
+  </section>
+  <section id="b">
+    <p>Trois</p>
+    <h2 data-bf="a.titre">A</h2>
+    <p>Un</p>
+  </section>
+</main>`);
+  // juste avant le premier choisi : il reste en place, le second le rejoint
+  const r2 = V.deplacerPlusieurs(LISTE, [ou(LISTE, '<h2'), ou(LISTE, '<p>Deux')], ou(LISTE, '<h2'), false);
+  assert.ok(V.appliquer(LISTE, r2).includes('<h2 data-bf="a.titre">A</h2>\n    <p>Deux</p>\n    <p>Un</p>'));
+  // dans un élément choisi : impossible
+  assert.equal(V.deplacerPlusieurs(LISTE, [ou(LISTE, '<section id="a"'), ou(LISTE, '<p>Trois')], ou(LISTE, '<p>Un'), true), null);
+});
+
+test('Rune visuel : rebaser : chemins réécrits pour une page d\'un autre dossier', () => {
+  const m = '<a href="contact.html#x"><img src="assets/a.png" style="background:url(\'img/f.jpg\')"></a><a href="https://x.fr">';
+  assert.equal(V.rebaser(m, 'index.html', 'blog/article.html'), '<a href="../contact.html#x"><img src="../assets/a.png" style="background:url(\'../img/f.jpg\')"></a><a href="https://x.fr">');
+  assert.equal(V.rebaser('<img src="../assets/a.png">', 'blog/a.html', 'index.html'), '<img src="assets/a.png">');
+  assert.equal(V.rebaser(m, 'a.html', 'b.html'), m);
+});
+
+test('Rune visuel : renommerCles : seulement les clés déjà prises, site.* gardées si demandé', () => {
+  const prises = new Set(['titre', 'site.nom']);
+  assert.equal(V.renommerCles('<h2 data-bf="titre"></h2><p data-bf="texte"></p><a data-bf="site.nom">', prises, (c) => c.startsWith('site.')),
+    '<h2 data-bf="titre-2"></h2><p data-bf="texte"></p><a data-bf="site.nom">');
+});
+
+test('Rune visuel : image de fond dans l\'attribut style, le reste gardé', () => {
+  const h = '<section style="color: red; background-image: url(a.png)"><p>x</p></section>';
+  assert.equal(V.appliquer(h, V.imageDeFond(h, 0, 'assets/img/fond.jpg')),
+    '<section style="color: red; background-image: url(\'assets/img/fond.jpg\'); background-size: cover; background-position: center"><p>x</p></section>');
+});

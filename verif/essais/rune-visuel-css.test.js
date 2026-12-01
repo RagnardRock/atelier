@@ -70,3 +70,7 @@ test('Rune inspecteur : feuille du site, nom de classe, essai et différence', (
   egal(C.difference('abcdef', 'abXYef'), { debut: 2, fin: 4, texte: 'XY' });
   assert.equal(C.difference('a', 'a'), null);
 });
+
+test('style au survol : essayé aussi sur l\'élément marqué par la page', () => {
+  assert.equal(C.texteEssai({ ordinateur: { '.bouton:hover': { color: 'red' } } }), '.bouton:hover, .bouton[data-rune-survol] { color: red; }\n');
+});
