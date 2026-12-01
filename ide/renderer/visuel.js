@@ -248,7 +248,7 @@ const visuelPanel = (() => {
   function finir() {
     glisse = null;
     calque.hidden = true;
-    if (previewPanel.ouvert) previewPanel.envoyer({ runeViser: null });
+    if (previewPanel.ouvert) previewPanel.envoyer({ runeViser: null, runeApercuBloc: null });
   }
   document.addEventListener('dragstart', (e) => {
     const b = e.target.closest?.('.bf-bloc[data-bloc]');
@@ -258,8 +258,11 @@ const visuelPanel = (() => {
     e.dataTransfer.effectAllowed = 'copy';
     if (previewPanel.ouvert && !previewPanel.visuel) notify.info('Allume la loupe de l\'aperçu (mode visuel) pour déposer le bloc dans la page.');
     if (!actif()) return;
-    glisse = { bloc: b.dataset.bloc };
+    const g = { bloc: b.dataset.bloc };
+    glisse = g;
     calque.hidden = false;
+    // le vrai bloc, transparent, à l'endroit où il tomberait (la page le place à chaque runeViser)
+    bifrostPanel.apercuBloc(g.bloc).then((a) => { if (glisse === g) previewPanel.envoyer({ runeApercuBloc: { html: a.html, css: a.css } }); }).catch(() => {});
   });
   document.addEventListener('dragend', (e) => { if (e.target.closest?.('.bf-bloc[data-bloc]')) finir(); });
   // une image venue de l'Explorateur : le calque apparaît dès qu'elle entre dans la fenêtre

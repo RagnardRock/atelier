@@ -276,13 +276,86 @@ const bifrostPanel = (() => {
       return '<p class="hint">Chargement…</p>';
     }
     if (!fichierActif()) return '<p class="hint">Ouvre une page HTML : le bloc s\'insère sous la ligne du curseur.</p>';
-    const carte = (b) => `<button class="bf-bloc" draggable="true" data-bloc="${esc(b.id)}" title="${esc(b.description || b.nom)}"><span>${esc(b.icone)}</span><strong>${esc(b.nom)}</strong></button>`;
+    const carte = (b) => `<button class="bf-bloc" draggable="true" data-bloc="${esc(b.id)}"><span>${esc(b.icone)}</span><strong>${esc(b.nom)}</strong></button>`;
     const fournis = blocs.filter((b) => !b.perso);
     const perso = blocs.filter((b) => b.perso);
     return `<p class="hint">Clic : le bloc s'insère sous la ligne du curseur. Avec le mode visuel de l'aperçu (loupe), glisse-le dans la page. Flags déjà posés (renommés s'ils existent déjà dans le site).</p>
       <div class="bf-blocs">${fournis.map(carte).join('')}</div>
       ${perso.length ? `<div class="bf-titre">Mes blocs</div><div class="bf-blocs">${perso.map(carte).join('')}</div>` : ''}`;
   }
+
+  // Aperçu d'un bloc (rien n'est écrit dans le site) : { html, css, site }, gardé par bloc et par page.
+  const apercus = new Map();
+  function apercuBloc(id) {
+    const f = fichierActif();
+    const cle = `${id}|${f?.path || ''}`;
+    if (!apercus.has(cle)) {
+      const p = api('apercuBloc', id, f?.path || '');
+      p.catch(() => apercus.delete(cle));
+      apercus.set(cle, p);
+    }
+    return apercus.get(cle);
+  }
+
+  // Vignette au survol d'une carte de bloc : le bloc rendu avec les styles de la page, en petit.
+  const vignette = document.createElement('div');
+  vignette.className = 'bf-vignette';
+  vignette.hidden = true;
+  document.body.appendChild(vignette);
+  let survole = null;
+  let attente = null;
+  const LARGEUR = 1200; // largeur « écran » du rendu, réduite à la taille de la vignette
+  function cacherVignette() { clearTimeout(attente); survole = null; vignette.hidden = true; vignette.replaceChildren(); }
+  async function montrerVignette(carte) {
+    const id = carte.dataset.bloc;
+    const b = (blocs || []).find((x) => x.id === id);
+    let a;
+    try { a = await apercuBloc(id); } catch { return; }
+    if (survole !== carte || !carte.isConnected) return;
+    const largeur = Math.min(360, window.innerWidth - 32);
+    const echelle = largeur / LARGEUR;
+    const cadre = document.createElement('iframe');
+    cadre.setAttribute('sandbox', 'allow-same-origin'); // pas de script dans la vignette
+    cadre.style.cssText = `width:${LARGEUR}px;height:800px;transform:scale(${echelle});transform-origin:0 0;border:0;pointer-events:none;background:#fff`;
+    cadre.srcdoc = `<!doctype html><meta charset="utf-8"><style>${a.site}</style><style>${a.css}</style><style>html,body{margin:0;overflow:hidden}</style><body>${a.html}</body>`;
+    const zone = document.createElement('div');
+    zone.className = 'bf-vignette-rendu';
+    zone.style.width = `${largeur}px`;
+    zone.style.height = `${Math.round(800 * echelle)}px`;
+    zone.appendChild(cadre);
+    const titre = document.createElement('div');
+    titre.className = 'bf-vignette-titre';
+    titre.textContent = b?.description || b?.nom || id;
+    vignette.replaceChildren(zone, titre);
+    cadre.addEventListener('load', () => {
+      const h = Math.min(1600, Math.max(120, Math.ceil(cadre.contentDocument?.body?.getBoundingClientRect().height || 800)));
+      cadre.style.height = `${h}px`;
+      zone.style.height = `${Math.round(h * echelle)}px`;
+      placerVignette(carte);
+    });
+    vignette.hidden = false;
+    placerVignette(carte);
+  }
+  function placerVignette(carte) {
+    const r = carte.getBoundingClientRect();
+    const v = vignette.getBoundingClientRect();
+    let x = r.right + 8;
+    if (x + v.width > window.innerWidth - 8) x = Math.max(8, r.left - v.width - 8);
+    const y = Math.max(8, Math.min(r.top, window.innerHeight - v.height - 8));
+    vignette.style.left = `${x}px`;
+    vignette.style.top = `${y}px`;
+  }
+  view.addEventListener('mouseover', (e) => {
+    const carte = e.target.closest?.('.bf-bloc[data-bloc]');
+    if (!carte || carte === survole) return;
+    cacherVignette();
+    survole = carte;
+    attente = setTimeout(() => montrerVignette(carte), 350);
+  });
+  view.addEventListener('mouseout', (e) => {
+    if (survole && !survole.contains(e.relatedTarget)) cacherVignette();
+  });
+  view.addEventListener('dragstart', cacherVignette);
 
   // place (mode visuel) : { offset, avant, apres, indent } de VisuelTexte.place ; sinon sous la ligne du curseur.
   async function insererBloc(id, place = null) {
@@ -845,9 +918,10 @@ const bifrostPanel = (() => {
   // Nouveau dossier ouvert : on oublie le site précédent.
   new MutationObserver(() => { fiche = null; sites = null; rapatriement = null; envoi = null; analyseSite = null; pages = null; theme = null; essaisTheme = {}; nouvelle = null; if (!view.hidden) charger(); else etat = null; })
     .observe($('#tree-title'), { childList: true, characterData: true, subtree: true });
+  new MutationObserver(() => apercus.clear()).observe($('#tree-title'), { childList: true, characterData: true, subtree: true });
 
   return {
-    refresh: charger, verifierSite, insererBloc, analyserSite,
+    refresh: charger, verifierSite, insererBloc, analyserSite, apercuBloc,
     // Pour Loki : l'élément cliqué dans l'aperçu en mode visuel ({ fichier, ligne, tag, attrs } ou null).
     get choisi() { const c = elementChoisi(); return c ? { fichier: c.file.path, ligne: c.e.ligne, tag: c.e.tag, attrs: c.e.attrs } : null; },
     // Après un rapatriement fait par Loki : la fiche et l'aperçu du rapatriement sont à relire.

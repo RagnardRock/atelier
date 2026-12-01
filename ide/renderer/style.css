@@ -1586,3 +1586,22 @@ em.bf-modifie, .bf-fichier.bf-modifie > span { color: var(--warning); }
 /* calque posé sur l'aperçu pendant qu'on y glisse un bloc ou une image (visuel.js) */
 #preview-stage { position: relative; }
 #preview-depot { position: absolute; inset: 0; z-index: 5; cursor: copy; }
+
+/* Poignée de la barre latérale (largeurs.js) */
+#sidebar { min-width: 180px; }
+#sidebar-resizer { width: 4px; margin-left: -2px; cursor: col-resize; flex-shrink: 0; position: relative; z-index: 2; }
+#sidebar-resizer:hover, #sidebar-resizer.dragging { background: var(--accent); }
+body.glass #sidebar-resizer { width: 8px; margin: 0 -8px 0 -4px; background: transparent; }
+body.glass #sidebar-resizer:hover, body.glass #sidebar-resizer.dragging { background: color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 4px; }
+body.redimensionne iframe { pointer-events: none; }
+body.redimensionne { cursor: col-resize; user-select: none; }
+
+/* Vignette d'un bloc Bifrost au survol de sa carte */
+.bf-vignette { position: fixed; z-index: 1000; pointer-events: none; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.bf-vignette-rendu { overflow: hidden; border-radius: 6px; background: #fff; }
+.bf-vignette-titre { max-width: 360px; padding: 6px 2px 0; font-size: 12px; color: var(--muted, var(--text)); }
+body.glass .bf-vignette { background: rgba(24,24,32,.78); backdrop-filter: blur(14px); }
+/* Poignée entre deux colonnes de code */
+.group-resizer { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; z-index: 3; cursor: col-resize; }
+.group-resizer:hover, .group-resizer.dragging { background: var(--accent); opacity: .6; }
+.group:first-child > .group-resizer { display: none; }

@@ -286,6 +286,43 @@ function register({ handle, getRoot, dataDir, safeStorage, log }) {
     return { html: BifrostFlags.cheminsRelatifs(r.html, dossierPage), feuille };
   });
 
+  // Aperçu d'un bloc (glisser vers l'aperçu, vignette au survol) : rien n'est écrit dans le site.
+  // Les fichiers du bloc (image d'attente…) deviennent des data: ; css = la feuille des blocs ;
+  // site = les feuilles de la page (pour la vignette, qui n'est pas dans la page).
+  const MIMES = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+  handle('bifrost:apercuBloc', async (_e, id, page) => {
+    const r = await api('POST', `/blocs/${encodeURIComponent(id)}/preparer`, { corps: { pris: [] } });
+    let html = String(r.html || '');
+    let css = '';
+    for (const [chemin, contenu] of Object.entries(r.fichiers || {})) {
+      const ext = (chemin.split('.').pop() || '').toLowerCase();
+      if (ext === 'css') { css += `${contenu}\n`; continue; }
+      if (!MIMES[ext]) continue;
+      const data = `data:${MIMES[ext]};charset=utf-8,${encodeURIComponent(contenu)}`;
+      html = html.split(chemin).join(data);
+      css = css.split(chemin).join(data);
+    }
+    let site = '';
+    try {
+      const root = getRoot();
+      const full = path.resolve(page);
+      if (root && estHtml(full)) {
+        const texte = await fs.readFile(full, 'utf8');
+        for (const m of texte.matchAll(/<link\b[^>]*>/gi)) {
+          if (!/\brel\s*=\s*["']?stylesheet/i.test(m[0])) continue;
+          const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(m[0])?.[1];
+          if (!href || /^(?:[a-z]+:|\/\/)/i.test(href)) continue;
+          const fichier = href.startsWith('/') ? path.join(root, href) : path.resolve(path.dirname(full), href.split(/[?#]/)[0]);
+          const t = await fs.readFile(fichier, 'utf8').catch(() => '');
+          if (/bifrost-blocs\.css$/i.test(fichier) || site.length + t.length > 800000) continue;
+          // url(…) relatifs à la feuille : en file:// pour la vignette
+          site += t.replace(/url\(\s*(["']?)(?![a-z]+:|\/\/|#)([^"')]+)\1\s*\)/gi, (_m, q, u) => `url(${q}${require('node:url').pathToFileURL(path.resolve(path.dirname(fichier), u)).href}${q})`) + '\n';
+        }
+      }
+    } catch { /* la vignette se passe des styles du site */ }
+    return { html, css, site };
+  });
+
   // --- Pages, thème, modèles : les outils du mode dev de Bifrost, sur le dossier local ---
   // Rune envoie le texte des pages (et feuilles) à Bifrost, qui renvoie les fichiers à écrire et à
   // supprimer : même moteur que le mode dev de l'éditeur web. Bifrost ne garde rien.
