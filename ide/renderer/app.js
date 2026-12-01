@@ -569,7 +569,7 @@ function releaseIfUnused(file) {
 function createGroup(afterGroup = null) {
   const el = document.createElement('div');
   el.className = 'group';
-  el.innerHTML = '<nav class="tabs"></nav><button class="group-close icon-button" title="Fermer la colonne (Ctrl+Alt+W) : ses onglets passent dans la colonne voisine"><i class="codicon codicon-close"></i></button>'
+  el.innerHTML = '<div class="group-resizer" title="Glisser pour changer la largeur des colonnes (double-clic : largeurs égales)"></div><nav class="tabs"></nav><button class="group-close icon-button" title="Fermer la colonne (Ctrl+Alt+W) : ses onglets passent dans la colonne voisine"><i class="codicon codicon-close"></i></button>'
     + '<div class="editor-area"><div class="editor"></div><div class="drop-target"></div></div>';
 
   const editor = monaco.editor.create(el.querySelector('.editor'), {

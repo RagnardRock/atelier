@@ -11,7 +11,8 @@
 // - Glisser : une section (enfant de <main>) ou un élément de liste Bifrost reste parmi ses voisins ;
 //   tout autre élément va n'importe où (avant, après, ou dans un conteneur vide), la ligne violette
 //   (verticale dans une ligne flex ou une grille) montre où.
-// - Un bloc glissé depuis le panneau Bifrost se dépose de la même façon, dans une section aussi.
+// - Un bloc glissé depuis le panneau Bifrost se dépose de la même façon, dans une section aussi ;
+//   pendant le glisser, le vrai bloc apparaît en transparence à l'endroit où il tomberait.
 // - L'inspecteur de Rune reçoit les styles calculés de l'élément choisi, et envoie du CSS d'essai.
 // - Double-clic sur un texte : il se modifie sur place (Entrée ou clic ailleurs pour valider,
 //   Échap pour annuler) ; Rune réécrit le contenu de la balise dans le code.
@@ -41,7 +42,9 @@ html.rune-v-souris .rune-v-poignee{display:none!important}
 html.rune-v-actif,html.rune-v-actif *{-webkit-user-select:none;user-select:none}
 html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webkit-user-select:text;user-select:text}
 .rune-v-fantome{background:rgba(24,24,32,.88);color:#fff;padding:4px 8px;border-radius:6px;border:1px solid rgba(139,92,246,.8);opacity:.9;white-space:nowrap}
-.rune-v-dedans{outline:2px dashed #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.12)}`;
+.rune-v-dedans{outline:2px dashed #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.12)}
+.rune-v-bloc{opacity:.55;pointer-events:none!important;outline:2px dashed #8b5cf6;outline-offset:-2px}
+.rune-v-bloc *{pointer-events:none!important}`;
   const style = document.createElement('style');
   style.textContent = css;
   const ui = document.createElement('div');
@@ -405,6 +408,35 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   }, true);
   addEventListener('dragend', finGlisse, true);
 
+  // Aperçu du bloc glissé depuis Rune : le vrai bloc, transparent, posé à l'endroit visé.
+  // Il est retiré avant chaque calcul de la cible, pour que la page ne vise jamais d'après lui.
+  let apercu = null; // { el, feuille }
+  function retirerApercu() { if (apercu && apercu.el.parentNode) apercu.el.remove(); }
+  function finApercu() { retirerApercu(); if (apercu && apercu.feuille) apercu.feuille.remove(); apercu = null; }
+  function poserApercu(c) {
+    retirerApercu();
+    if (!apercu || !c) return;
+    if (c.dedans) c.el.appendChild(apercu.el);
+    else c.el.parentNode.insertBefore(apercu.el, c.apres ? c.el.nextSibling : c.el);
+  }
+  function preparerApercu(a) {
+    finApercu();
+    if (!a || !a.html) return;
+    const el = document.createElement('div');
+    el.className = 'rune-v-bloc';
+    el.setAttribute('data-rune-ui', '');
+    el.innerHTML = String(a.html);
+    // la feuille des blocs, si la page ne l'a pas encore
+    let feuille = null;
+    if (a.css && !document.querySelector('link[href*="bifrost-blocs.css"]')) {
+      feuille = document.createElement('style');
+      feuille.setAttribute('data-rune-ui', '');
+      feuille.textContent = String(a.css);
+      document.head.appendChild(feuille);
+    }
+    apercu = { el, feuille };
+  }
+
   // CSS essayé depuis l'inspecteur de Rune (rien n'est écrit tant qu'on n'enregistre pas)
   const essai = document.createElement('style');
   essai.setAttribute('data-rune-ui', '');
@@ -413,19 +445,23 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   envoyer({ pret: true });
   addEventListener('message', (e) => {
     if (e.source !== parent || !e.data || typeof e.data !== 'object') return;
+    if ('runeApercuBloc' in e.data) preparerApercu(e.data.runeApercuBloc);
     if ('runeEssai' in e.data) poserEssai(String(e.data.runeEssai || ''));
     // glisser venu de Rune (bloc du panneau Bifrost, image de l'Explorateur) : Rune donne la
     // position de la souris, la page montre où ça tombe, puis dit à Rune quoi faire au lâcher
     if ('runeViser' in e.data) {
       const v = e.data.runeViser;
+      retirerApercu();
       if (!v) { montrer(null); montrerCible(null); return; }
       const img = v.quoi === 'fichier' ? imageA(v.x, v.y) : null;
       if (img) { montrerCible(null); montrer(img); nom.textContent = 'Remplacer cette image'; return; }
       montrer(null);
-      montrerCible(viserLibre(v.x, v.y));
+      const c = viserLibre(v.x, v.y);
+      if (apercu) { montrerCible(null); poserApercu(c); } else montrerCible(c);
     }
     if (e.data.runeDeposer) {
       const d = e.data.runeDeposer;
+      finApercu();
       montrerCible(null);
       const c = viserLibre(d.x, d.y);
       envoyer({ deposer: c ? { bloc: String(d.bloc), ...versCible(c) } : { bloc: String(d.bloc), vers: null, apres: true } });
