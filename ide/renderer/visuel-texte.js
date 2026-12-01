@@ -169,30 +169,77 @@ const VisuelTexte = (() => {
     return s;
   }
 
+  // Renomme les clés Bifrost d'un morceau de HTML déjà prises (« titre » → « titre-2 ») ; prises est
+  // complété au passage. garder(cle) : clé à laisser telle quelle (contenu partagé).
+  function renommerCles(morceau, prises, garder = () => false) {
+    const renomme = new Map();
+    return morceau.replace(/(\sdata-bf(?:-liste|-formulaire)?\s*=\s*)(["'])([^"']*)\2/g, (t, debutAttr, q, cle) => {
+      if (!cle || garder(cle) || (!prises.has(cle) && !renomme.has(cle))) return t;
+      if (!renomme.has(cle)) {
+        const base = cle.replace(/-\d+$/, '');
+        let i = 2;
+        while (prises.has(`${base}-${i}`)) i++;
+        prises.add(`${base}-${i}`);
+        renomme.set(cle, `${base}-${i}`);
+      }
+      return `${debutAttr}${q}${renomme.get(cle)}${q}`;
+    });
+  }
+
   // Copie de l'élément, juste après lui. Ses clés Bifrost sont renommées (« titre » → « titre-2 »)
   // pour que le client ait deux contenus distincts, sauf dans une liste, où chaque élément a les mêmes.
-  function dupliquer(html, debut) {
+  function dupliquer(html, debut, prises = cles(html)) {
     const e = trouver(html, debut);
     if (!e || /^(html|head|body|main)$/.test(e.tag)) return null;
     let copie = html.slice(e.debut, e.finEl);
     const dansListe = 'data-bf-element' in e.attrs || ancetres(html, e.debut).some((x) => 'data-bf-element' in x.attrs);
-    if (!dansListe) {
-      const prises = cles(html);
-      const renomme = new Map();
-      copie = copie.replace(/(\sdata-bf(?:-liste|-formulaire)?\s*=\s*)(["'])([^"']*)\2/g, (t, debutAttr, q, cle) => {
-        if (!cle) return t;
-        if (!renomme.has(cle)) {
-          const base = cle.replace(/-\d+$/, '');
-          let i = 2;
-          while (prises.has(`${base}-${i}`)) i++;
-          prises.add(`${base}-${i}`);
-          renomme.set(cle, `${base}-${i}`);
-        }
-        return `${debutAttr}${q}${renomme.get(cle)}${q}`;
-      });
-    }
+    if (!dansListe) copie = renommerCles(copie, prises);
     const p = place(html, e, true);
     return [inserer(p, copie, indentation(html, e.debut))];
+  }
+
+  // --- Plusieurs éléments à la fois (sélection multiple de l'aperçu) ---
+  // Les éléments choisis, dans l'ordre du texte, sans ceux qui sont déjà dans un autre choisi.
+  function sommets(html, debuts) {
+    const els = elements(html);
+    const choisis = [...new Set(debuts.map(Number))].map((d) => els.find((x) => x.debut === d)).filter(Boolean).sort((a, b) => a.debut - b.debut);
+    return choisis.filter((e) => !choisis.some((x) => x !== e && x.debut < e.debut && x.finEl >= e.finEl));
+  }
+  // Retouches sans chevauchement (deux plages voisines qui se touchent restent séparées).
+  const sansChevauchement = (r) => r.every((x, i) => i === 0 || r[i - 1].fin <= x.debut);
+
+  function supprimerPlusieurs(html, debuts) {
+    const els = sommets(html, debuts).filter((e) => !/^(html|head|body)$/.test(e.tag));
+    if (!els.length) return null;
+    const r = els.map((e) => plage(html, e)).map((x) => ({ debut: x.debut, fin: x.fin, texte: '' }));
+    return sansChevauchement(r) ? r : null;
+  }
+
+  function dupliquerPlusieurs(html, debuts) {
+    const prises = cles(html);
+    const r = [];
+    for (const e of sommets(html, debuts)) { const x = dupliquer(html, e.debut, prises); if (x) r.push(...x); }
+    r.sort((a, b) => a.debut - b.debut);
+    return r.length && sansChevauchement(r) ? r : null;
+  }
+
+  // Déplace les éléments (dans l'ordre du texte, les uns sous les autres) avant / après « vers », ou dedans.
+  function deplacerPlusieurs(html, debuts, vers, apres, dedans = false) {
+    const els = sommets(html, debuts);
+    if (els.length === 1) return deplacer(html, els[0].debut, vers, apres, dedans);
+    const b = elements(html).find((x) => x.debut === Number(vers));
+    if (!els.length || !b || els.some((e) => e.debut !== b.debut && b.debut >= e.debut && b.debut < e.finEl)) return null;
+    const p = dedans ? placeDedans(html, b) : place(html, b, apres);
+    if (!p) return null;
+    const plages = els.map((e) => plage(html, e));
+    if (plages.some((r) => p.offset > r.debut && p.offset < r.fin)) return null;
+    if (p.remplace !== undefined && plages.some((r) => r.debut < p.remplace && r.fin > p.offset)) return null;
+    const enLignes = p.avant !== '' || p.apres !== '';
+    const morceau = els.map((e) => reindenter(html.slice(e.debut, e.finEl), indentation(html, e.debut), p.indent)).join(enLignes ? `\n${p.indent}` : '');
+    const retouches = plages.map((r) => ({ debut: r.debut, fin: r.fin, texte: '' }));
+    retouches.push({ debut: p.offset, fin: p.remplace ?? p.offset, texte: p.avant + morceau + p.apres });
+    retouches.sort((x, y) => x.debut - y.debut || (x.texte ? -1 : 1));
+    return sansChevauchement(retouches) && appliquer(html, retouches) !== html ? retouches : null;
   }
 
   const ATTR = (nom) => new RegExp(`(\\s)${nom}(?:\\s*=\\s*("[^"]*"|'[^']*'|[^\\s"'=<>\x60]+))?(?=[\\s/>])`, 'i');
@@ -302,16 +349,44 @@ const VisuelTexte = (() => {
     return `${'../'.repeat(de.length - i)}${vers.slice(i).join('/')}`;
   }
 
+  // Chemins relatifs (src, href, url(…)) d'un morceau écrit pour la page « de », réécrits pour la
+  // page « vers » (chemins depuis la racine du site). Vers « index.html » : depuis la racine.
+  function rebaser(morceau, de, vers) {
+    if (dossierDe(de) === dossierDe(vers)) return morceau;
+    const changer = (url) => {
+      if (!url || /^([a-z][a-z0-9+.-]*:|\/\/|#|\/)/i.test(url)) return url;
+      const i = url.search(/[?#]/);
+      const chemin = i < 0 ? url : url.slice(0, i);
+      const abs = normaliser(`${dossierDe(de)}/${chemin}`);
+      return abs === null ? url : relatif(vers, abs) + (i < 0 ? '' : url.slice(i));
+    };
+    return morceau
+      .replace(/(\s(?:src|href|poster)\s*=\s*)(["'])([^"']*)\2/gi, (_t, a, q, url) => `${a}${q}${changer(url)}${q}`)
+      .replace(/url\(\s*(&quot;|["']?)([^"')&]+)\1\s*\)/gi, (_t, q, url) => `url(${q}${changer(url)}${q})`);
+  }
+
+  // Image de fond d'un élément, dans son attribut style (gardé pour le reste) : background-image,
+  // couvrant, centrée. → retouches, ou null.
+  function imageDeFond(html, debut, url) {
+    const e = trouver(html, debut);
+    if (!e || /^(html|head)$/.test(e.tag)) return null;
+    const avant = typeof e.attrs.style === 'string' ? e.attrs.style : '';
+    const reste = avant.split(';').map((x) => x.trim()).filter((x) => x && !/^background(-image|-size|-position|-repeat)?\s*:/i.test(x));
+    const val = [...reste, `background-image: url('${String(url).replace(/'/g, '%27')}')`, 'background-size: cover', 'background-position: center'].join('; ');
+    return attribut(html, debut, 'style', val);
+  }
+
   // Applique des retouches (pour les essais ; l'éditeur les applique lui-même, avec Ctrl+Z).
   function appliquer(html, retouches) {
     let res = html;
-    for (const r of [...retouches].sort((x, y) => y.debut - x.debut)) res = res.slice(0, r.debut) + r.texte + res.slice(r.fin);
+    for (const r of [...retouches].sort((x, y) => y.debut - x.debut || (y.fin - y.debut) - (x.fin - x.debut))) res = res.slice(0, r.debut) + r.texte + res.slice(r.fin);
     return res;
   }
 
   return {
     elements, annoter, trouver, remplacerContenu, changerSrc, cheminImage, relatif, normaliser, dossierDe, indentation, seul, plage, place, deplacer, appliquer, reindenter,
     unite, conteneur, placeDedans, placeCible, inserer, ancetres, supprimer, dupliquer, cles, attribut, ajouterClasse, arbre, extrait,
+    renommerCles, sommets, supprimerPlusieurs, dupliquerPlusieurs, deplacerPlusieurs, rebaser, imageDeFond,
   };
 })();
 

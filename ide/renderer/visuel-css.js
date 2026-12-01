@@ -239,7 +239,9 @@ const VisuelCss = (() => {
       let r = '';
       for (const [sel, props] of Object.entries(parSel)) {
         const d = Object.entries(props).filter(([, v]) => v !== '' && v !== null && v !== undefined).map(([p, v]) => `${p}: ${v};`).join(' ');
-        if (d) r += `${sel} { ${d} }\n`;
+        // un style « au survol » s'essaie aussi sur l'élément choisi (la page lui met data-rune-survol)
+        const cible = /:hover$/.test(sel) ? `${sel}, ${sel.replace(/:hover$/, '')}[data-rune-survol]` : sel;
+        if (d) r += `${cible} { ${d} }\n`;
       }
       if (r) res += APPAREILS[appareil] ? `@media ${APPAREILS[appareil]} {\n${r}}\n` : r;
     }

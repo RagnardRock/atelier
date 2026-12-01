@@ -3,7 +3,9 @@
 //   le panneau Bifrost montre l'élément choisi (ses flags, de quoi le rendre modifiable).
 // - Curseur dans le code de la page affichée : l'élément s'éclaire dans l'aperçu.
 // - Double-clic sur un texte de l'aperçu : modifié sur place, puis réécrit dans le code.
-// - Image lâchée sur une image de l'aperçu : copiée à côté de l'ancienne, src changé.
+// - Image lâchée sur une image de l'aperçu : copiée à côté de l'ancienne, src changé. Avec Maj sur
+//   une section : image de fond (attribut style).
+// - Maj+clic : plusieurs éléments choisis. Ctrl+C / Ctrl+X / Ctrl+V : copier-coller, d'une page à l'autre aussi.
 // - Poignée ▲ ▼ ⠿ ⬑ ⧉ ✕ sur l'élément choisi (ou la section survolée) : monter, descendre, glisser
 //   ailleurs (dans une autre section aussi), choisir le parent, dupliquer, supprimer. Un seul Ctrl+Z annule.
 // - Un bloc du panneau Bifrost glissé dans l'aperçu s'insère à l'endroit montré par la ligne violette,
@@ -95,15 +97,17 @@ const visuelPanel = (() => {
     if (!o) return;
     const texte = o.file.model.getValue();
     const { de, vers, apres, dedans } = m.deplacer;
-    if (!VisuelTexte.trouver(texte, de) || !VisuelTexte.trouver(texte, vers)) return aChange();
-    const r = VisuelTexte.deplacer(texte, de, vers, !!apres, !!dedans);
+    const des = Array.isArray(de) ? de : [de];
+    if (des.some((d) => !VisuelTexte.trouver(texte, d)) || !VisuelTexte.trouver(texte, vers)) return aChange();
+    const r = des.length > 1 ? VisuelTexte.deplacerPlusieurs(texte, des, vers, !!apres, !!dedans) : VisuelTexte.deplacer(texte, des[0], vers, !!apres, !!dedans);
     if (!r) return;
+    if (des.length > 1) return retoucher(o, r, `${des.length} éléments déplacés (Ctrl+Z pour annuler)`);
     // le curseur (et le choix) va sur l'élément déplacé, à sa nouvelle place
     const nouveau = VisuelTexte.appliquer(texte, r);
     const inseree = r.find((x) => x.texte);
     const decalage = r.filter((x) => x.debut < inseree.debut).reduce((s, x) => s + x.texte.length - (x.fin - x.debut), 0);
     const pos = inseree.debut + decalage + inseree.texte.search(/</);
-    retoucher(o, r, 'Élément déplacé (Ctrl+Z pour annuler)', dernier && dernier.debut === Number(de) ? pos : undefined);
+    retoucher(o, r, 'Élément déplacé (Ctrl+Z pour annuler)', dernier && dernier.debut === Number(des[0]) ? pos : undefined);
     if (pos >= 0 && pos < nouveau.length) {
       const p = o.file.model.getPositionAt(pos);
       o.editor.setPosition(p);
@@ -130,6 +134,12 @@ const visuelPanel = (() => {
     const o = await ouvrir(m.fichier);
     if (!o) return;
     const t = o.file.model.getValue();
+    if (Array.isArray(m.dupliquer)) {
+      if (m.dupliquer.some((d) => !VisuelTexte.trouver(t, d))) return aChange();
+      const r = VisuelTexte.dupliquerPlusieurs(t, m.dupliquer);
+      if (r) retoucher(o, r, `${m.dupliquer.length} éléments dupliqués (Ctrl+Z pour annuler)`);
+      return;
+    }
     if (!VisuelTexte.trouver(t, m.dupliquer, m.tag)) return aChange();
     const r = VisuelTexte.dupliquer(t, m.dupliquer);
     if (r) retoucher(o, r, 'Élément dupliqué (Ctrl+Z pour annuler)');
@@ -138,10 +148,78 @@ const visuelPanel = (() => {
     const o = await ouvrir(m.fichier);
     if (!o) return;
     const t = o.file.model.getValue();
+    if (Array.isArray(m.supprimer)) {
+      if (m.supprimer.some((d) => !VisuelTexte.trouver(t, d))) return aChange();
+      const r = VisuelTexte.supprimerPlusieurs(t, m.supprimer);
+      if (r) retoucher(o, r, `${m.supprimer.length} éléments supprimés (Ctrl+Z pour annuler)`);
+      return;
+    }
     if (!VisuelTexte.trouver(t, m.supprimer, m.tag)) return aChange();
     const r = VisuelTexte.supprimer(t, m.supprimer);
     if (!r) return;
     retoucher(o, r, 'Élément supprimé (Ctrl+Z pour annuler)');
+  }
+
+  // --- Copier / coller des éléments, d'une page à l'autre aussi (Ctrl+C, Ctrl+X, Ctrl+V dans l'aperçu) ---
+  let presse = null; // { page (depuis la racine du site), morceaux: [html], indent }
+  const sepRoot = () => (state.root.includes('\\') ? '\\' : '/');
+  const versSiteRoot = (p) => p.slice(state.root.length + 1).split(sepRoot()).join('/');
+  async function copier(m) {
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const t = o.file.model.getValue();
+    const debuts = Array.isArray(m.copier) ? m.copier : [m.copier];
+    const els = VisuelTexte.sommets(t, debuts).filter((e) => !/^(html|head|body)$/.test(e.tag));
+    if (!els.length) return aChange();
+    presse = { page: versSiteRoot(m.fichier), morceaux: els.map((e) => VisuelTexte.reindenter(t.slice(e.debut, e.finEl), VisuelTexte.indentation(t, e.debut), '')) };
+    try { await navigator.clipboard.writeText(presse.morceaux.join('\n')); } catch { /* le presse-papiers de Rune suffit */ }
+    if (m.couper) {
+      const r = VisuelTexte.supprimerPlusieurs(t, els.map((e) => e.debut));
+      if (r) retoucher(o, r, `${els.length > 1 ? `${els.length} éléments coupés` : 'Élément coupé'} : Ctrl+V pour le coller (Ctrl+Z pour annuler)`);
+      return;
+    }
+    flash(`${els.length > 1 ? `${els.length} éléments copiés` : 'Élément copié'} : Ctrl+V dans une page pour coller (Maj : mêmes clés Bifrost, contenu partagé)`);
+  }
+  async function coller(m) {
+    if (!presse) return notify.info('Rien à coller : choisis un élément dans l\'aperçu et fais Ctrl+C.');
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const { vers, garder } = m.coller;
+    const prises = new Set(garder ? [] : await window.atelier.bifrost('clesSite').catch(() => []));
+    const t = o.file.model.getValue();
+    for (const c of VisuelTexte.cles(t)) prises.add(c);
+    let place;
+    if (vers !== null && vers !== undefined) {
+      const e = VisuelTexte.trouver(t, vers);
+      if (!e) return aChange();
+      place = /^(html|head|body|main)$/.test(e.tag) ? VisuelTexte.placeDedans(t, e) : VisuelTexte.place(t, e, true);
+    } else {
+      const racine = VisuelTexte.elements(t).find((x) => x.tag === 'main') || VisuelTexte.elements(t).find((x) => x.tag === 'body');
+      place = racine && VisuelTexte.placeDedans(t, racine);
+    }
+    if (!place) return notify.info('Impossible de coller ici : choisis un élément de la page, le collage va juste après lui.');
+    const enLignes = place.avant !== '' || place.apres !== '';
+    let morceau = presse.morceaux.join(enLignes ? '\n' : '');
+    morceau = VisuelTexte.rebaser(morceau, presse.page, versSiteRoot(m.fichier));
+    // clés Bifrost : renommées si elles existent déjà dans le site (contenu à part), sauf site.* (partagées)
+    if (!garder) morceau = VisuelTexte.renommerCles(morceau, prises, (c) => c.startsWith('site.'));
+    const n = presse.morceaux.length;
+    retoucher(o, [VisuelTexte.inserer(place, morceau, '')], `${n > 1 ? `${n} éléments collés` : 'Élément collé'}${garder ? ' avec les mêmes clés Bifrost' : ''} (Ctrl+Z pour annuler)`);
+  }
+
+  // Image lâchée avec Maj (ou sur une section qui a déjà une image de fond) : elle devient son image de fond.
+  async function fond(m) {
+    const o = await ouvrir(m.fichier);
+    if (!o) return;
+    const { debut, nom, donnees } = m.fond;
+    if (!VisuelTexte.trouver(o.file.model.getValue(), debut)) return aChange();
+    const sep = sepRoot();
+    const page = versSiteRoot(m.fichier);
+    const cible = VisuelTexte.cheminImage(page, '', String(nom || 'image.png'));
+    const ecrit = await window.atelier.writeImage(state.root + sep + cible.split('/').join(sep), new Uint8Array(donnees));
+    const r = VisuelTexte.imageDeFond(o.file.model.getValue(), debut, VisuelTexte.relatif(page, versSiteRoot(ecrit)));
+    if (!r) return aChange();
+    retoucher(o, r, `Image de fond : ${versSiteRoot(ecrit)} (Ctrl+Z pour annuler)`);
   }
 
   // Ctrl+Z / Ctrl+Y tapés dans l'aperçu : annuler / refaire dans le code de la page.
@@ -221,8 +299,9 @@ const visuelPanel = (() => {
     }
     if (m.refus) return notify.info(String(m.refus));
     if (m.styles) { document.dispatchEvent(new CustomEvent('visuel-styles', { detail: { fichier: m.fichier, ...m.styles } })); return; }
+    if (m.multi) { document.dispatchEvent(new CustomEvent('visuel-multi', { detail: { fichier: m.fichier, debuts: m.multi } })); return; }
     const faire = m.choix !== undefined ? choisir : m.deplacer ? deplacer : m.deposer ? deposer : m.texte ? texte : m.image ? image
-      : m.imageNouvelle ? imageNouvelle : m.dupliquer !== undefined ? dupliquer : m.supprimer !== undefined ? supprimer : m.annuler ? annuler : null;
+      : m.imageNouvelle ? imageNouvelle : m.fond ? fond : m.copier !== undefined ? copier : m.coller ? coller : m.dupliquer !== undefined ? dupliquer : m.supprimer !== undefined ? supprimer : m.annuler ? annuler : null;
     faire?.(m).catch((err) => notify.error(cleanError(err)));
   });
 
@@ -308,7 +387,7 @@ const visuelPanel = (() => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     const p = point(e);
-    previewPanel.envoyer({ runeViser: p ? { ...p, quoi: glisse.bloc ? 'bloc' : 'fichier' } : null });
+    previewPanel.envoyer({ runeViser: p ? { ...p, quoi: glisse.bloc ? 'bloc' : 'fichier', fond: e.shiftKey } : null });
   });
   calque.addEventListener('dragleave', (e) => { if (e.relatedTarget && !calque.contains(e.relatedTarget)) previewPanel.envoyer({ runeViser: null }); });
   calque.addEventListener('drop', async (e) => {
@@ -322,7 +401,7 @@ const visuelPanel = (() => {
     const f = e.dataTransfer.files[0];
     if (!f) return;
     if (!/^image\//.test(f.type) || f.size > 20 * 1024 * 1024) return notify.info('Lâche une image (20 Mo au plus).');
-    previewPanel.envoyer({ runeImage: { ...p, nom: f.name, donnees: await f.arrayBuffer() } });
+    previewPanel.envoyer({ runeImage: { ...p, nom: f.name, donnees: await f.arrayBuffer(), fond: e.shiftKey } });
   });
 
   // Curseur dans le code de la page affichée → l'élément s'éclaire dans l'aperçu.

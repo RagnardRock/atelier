@@ -16,7 +16,12 @@ const bifrostPanel = (() => {
   const api = (action, ...args) => window.atelier.bifrost(action, ...args);
   let etat = null;          // { connecte, serveur, email, lien }
   let fiche = null;         // fiche du site relié (modifs en attente, publications)
-  let sites = null;         // sites du compte dev (pour relier le dossier)
+  let sites = null;
+  // Catégories de la bibliothèque de blocs (les mêmes que Bifrost)
+  const CATEGORIES_BLOCS = [['entete', 'En-tête'], ['contenu', 'Contenu'], ['images', 'Images'], ['contact', 'Contact et infos'], ['pied', 'Pied de page'], ['autres', 'Autres']];
+  let filtreBlocs = localStorage.getItem('rune.bifrost.filtreBlocs') || 'tous';
+  let rechercheBlocs = '';
+  let rangement = null;     // id du bloc perso en cours de rangement (catégorie, nom)         // sites du compte dev (pour relier le dossier)
   let rapatriement = null;  // { version, fichiers, coches:Set }
   let envoi = null;         // aperçu de l'envoi
   let options = { supprimer: false, ecraserBrouillon: false };
@@ -276,12 +281,44 @@ const bifrostPanel = (() => {
       return '<p class="hint">Chargement…</p>';
     }
     if (!fichierActif()) return '<p class="hint">Ouvre une page HTML : le bloc s\'insère sous la ligne du curseur.</p>';
-    const carte = (b) => `<button class="bf-bloc" draggable="true" data-bloc="${esc(b.id)}"><span>${esc(b.icone)}</span><strong>${esc(b.nom)}</strong></button>`;
-    const fournis = blocs.filter((b) => !b.perso);
-    const perso = blocs.filter((b) => b.perso);
-    return `<p class="hint">Clic : le bloc s'insère sous la ligne du curseur. Avec le mode visuel de l'aperçu (loupe), glisse-le dans la page. Flags déjà posés (renommés s'ils existent déjà dans le site).</p>
-      <div class="bf-blocs">${fournis.map(carte).join('')}</div>
-      ${perso.length ? `<div class="bf-titre">Mes blocs</div><div class="bf-blocs">${perso.map(carte).join('')}</div>` : ''}`;
+    const carte = (b) => `<button class="bf-bloc${b.perso ? ' perso' : ''}" draggable="true" data-bloc="${esc(b.id)}" data-cherche="${esc(`${b.nom} ${b.description || ''}`.toLowerCase())}"><span>${esc(b.icone)}</span><strong>${esc(b.nom)}</strong>${b.perso ? `<span class="bf-bloc-outils"><i class="codicon codicon-tag" data-ranger-bloc="${esc(b.id)}" title="Ranger dans une autre catégorie, renommer"></i><i class="codicon codicon-trash" data-suppr-bloc="${esc(b.id)}" title="Supprimer ce bloc de « Mes blocs »"></i></span>` : ''}</button>`;
+    const cat = (b) => (CATEGORIES_BLOCS.some(([id]) => id === b.categorie) ? b.categorie : 'autres');
+    const presentes = CATEGORIES_BLOCS.filter(([id]) => blocs.some((b) => cat(b) === id));
+    if (filtreBlocs !== 'tous' && filtreBlocs !== 'perso' && !presentes.some(([id]) => id === filtreBlocs)) filtreBlocs = 'tous';
+    const puces = [['tous', 'Tous'], ...(blocs.some((b) => b.perso) ? [['perso', '⭐ Mes blocs']] : []), ...presentes]
+      .map(([id, l]) => `<button class="bf-puce${id === filtreBlocs ? ' active' : ''}" data-filtre-blocs="${id}">${esc(l)}</button>`).join('');
+    let h = `<p class="hint">Clic : le bloc s'insère sous la ligne du curseur. Avec le mode visuel de l'aperçu (loupe), glisse-le dans la page. Survole une carte pour la voir.</p>
+      <div class="bf-recherche-blocs"><i class="codicon codicon-search"></i><input class="bf-saisie" id="bf-cherche-blocs" placeholder="Chercher un bloc" value="${esc(rechercheBlocs)}" spellcheck="false"></div>
+      <div class="bf-puces">${puces}</div>`;
+    for (const [id, libelle] of presentes) {
+      if (filtreBlocs !== 'tous' && filtreBlocs !== 'perso' && filtreBlocs !== id) continue;
+      const liste = blocs.filter((b) => cat(b) === id && (filtreBlocs !== 'perso' || b.perso));
+      if (!liste.length) continue;
+      h += `<div class="bf-groupe-blocs"><div class="bf-titre">${esc(libelle)}</div><div class="bf-blocs">${liste.map(carte).join('')}</div>`;
+      const r = rangement && liste.find((b) => b.id === rangement);
+      if (r) {
+        h += `<div class="bf-ranger"><input class="bf-saisie" id="bf-ranger-nom" value="${esc(r.nom)}" maxlength="60" spellcheck="false" title="Nom du bloc">
+          <select class="bf-saisie" id="bf-ranger-cat">${CATEGORIES_BLOCS.map(([c, l]) => `<option value="${c}"${c === cat(r) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <button class="secondary-button" data-ranger-annuler>Annuler</button><button class="primary-button" data-ranger-ok="${esc(r.id)}">OK</button></div>`;
+      }
+      h += '</div>';
+    }
+    if (!blocs.some((b) => b.perso)) h += '<p class="hint">Mes blocs : choisis une section dans l\'aperçu (loupe), puis « Enregistrer comme bloc » dans l\'Inspecteur.</p>';
+    h += '<p class="hint bf-aucun-bloc" hidden>Aucun bloc ne correspond.</p>';
+    return h;
+  }
+  // La recherche filtre les cartes affichées sans tout refaire (le champ garde le clavier).
+  function filtrerBlocs() {
+    const q = rechercheBlocs.trim().toLowerCase();
+    let vus = 0;
+    body.querySelectorAll('.bf-groupe-blocs').forEach((g) => {
+      let n = 0;
+      g.querySelectorAll('.bf-bloc').forEach((c) => { const ok = !q || c.dataset.cherche.includes(q); c.hidden = !ok; if (ok) n++; });
+      g.hidden = !n;
+      vus += n;
+    });
+    const aucun = body.querySelector('.bf-aucun-bloc');
+    if (aucun) aucun.hidden = !!vus;
   }
 
   // Aperçu d'un bloc (rien n'est écrit dans le site) : { html, css, site }, gardé par bloc et par page.
@@ -585,6 +622,7 @@ const bifrostPanel = (() => {
     if (etat?.connecte) h += section('compte', 'Compte Bifrost', sectionCompte);
     if (!etat?.lien?.site) $('#bifrost-title').textContent = 'Bifrost';
     body.innerHTML = h;
+    if (rechercheBlocs) filtrerBlocs();
     body.scrollTop = defilement;
     $('#bifrost-open').hidden = !etat?.lien?.site;
   }
@@ -647,6 +685,26 @@ const bifrostPanel = (() => {
     if (t.dataset.ligne) {
       const fichier = t.dataset.fichier || fichierActif()?.path;
       if (fichier) openAt(fichier, Number(t.dataset.ligne), Number(t.dataset.col) || 1);
+      return;
+    }
+    const filtre = e.target.closest?.('[data-filtre-blocs]');
+    if (filtre) { filtreBlocs = filtre.dataset.filtreBlocs; localStorage.setItem('rune.bifrost.filtreBlocs', filtreBlocs); render(); filtrerBlocs(); return; }
+    const ranger = e.target.closest?.('[data-ranger-bloc]');
+    if (ranger) { e.stopPropagation(); cacherVignette(); rangement = ranger.dataset.rangerBloc; render(); filtrerBlocs(); return; }
+    if (e.target.closest?.('[data-ranger-annuler]')) { rangement = null; return render(); }
+    const rangerOk = e.target.closest?.('[data-ranger-ok]');
+    if (rangerOk) {
+      const changements = { nom: $('#bf-ranger-nom')?.value.trim(), categorie: $('#bf-ranger-cat')?.value };
+      if (await agir(() => api('modifierBloc', rangerOk.dataset.rangerOk, changements), 'Bloc rangé')) { rangement = null; blocs = null; render(); }
+      return;
+    }
+    const suppr = e.target.closest?.('[data-suppr-bloc]');
+    if (suppr) {
+      e.stopPropagation();
+      const b = (blocs || []).find((x) => x.id === suppr.dataset.supprBloc);
+      if (!b || !confirm(`Supprimer « ${b.nom} » de Mes blocs ? Il disparaît de la bibliothèque pour tous tes sites (les pages où il est déjà posé ne changent pas).`)) return;
+      cacherVignette();
+      if (await agir(() => api('supprimerBloc', b.id))) { blocs = null; flash(`« ${b.nom} » supprimé de Mes blocs`); render(); }
       return;
     }
     if (t.dataset.bloc) return insererBloc(t.dataset.bloc);
@@ -712,6 +770,7 @@ const bifrostPanel = (() => {
 
   body.addEventListener('input', (e) => {
     const t = e.target;
+    if (t.id === 'bf-cherche-blocs') { rechercheBlocs = t.value; return filtrerBlocs(); }
     if (t.dataset.var) return essayer(t.dataset.var, t.value, t.type === 'color');
     if (t.form?.id === 'bf-form-page') {
       const f = t.form;
@@ -721,6 +780,8 @@ const bifrostPanel = (() => {
     }
   });
   body.addEventListener('keydown', (e) => {
+    if (e.target.id === 'bf-ranger-nom' && e.key === 'Enter') { e.preventDefault(); body.querySelector('[data-ranger-ok]')?.click(); return; }
+    if (e.target.id === 'bf-ranger-nom' && e.key === 'Escape') { rangement = null; render(); return; }
     if (e.target.id !== 'bf-renommer') return;
     if (e.key === 'Enter') { e.preventDefault(); renommerPage(renommage, e.target.value); }
     if (e.key === 'Escape') { renommage = null; render(); }
@@ -918,10 +979,22 @@ const bifrostPanel = (() => {
   // Nouveau dossier ouvert : on oublie le site précédent.
   new MutationObserver(() => { fiche = null; sites = null; rapatriement = null; envoi = null; analyseSite = null; pages = null; theme = null; essaisTheme = {}; nouvelle = null; if (!view.hidden) charger(); else etat = null; })
     .observe($('#tree-title'), { childList: true, characterData: true, subtree: true });
-  new MutationObserver(() => apercus.clear()).observe($('#tree-title'), { childList: true, characterData: true, subtree: true });
+  // Connecté ou non, sans ouvrir le panneau (l'inspecteur propose « Enregistrer comme bloc » si oui).
+  const etatLeger = () => { if (!etat) api('etat').then((x) => { if (!etat) etat = x; }).catch(() => {}); };
+  new MutationObserver(() => { apercus.clear(); setTimeout(etatLeger, 0); }).observe($('#tree-title'), { childList: true, characterData: true, subtree: true });
+  etatLeger();
 
   return {
     refresh: charger, verifierSite, insererBloc, analyserSite, apercuBloc,
+    get connecte() { return !!etat?.connecte; },
+    categories: CATEGORIES_BLOCS,
+    // « Enregistrer comme bloc » de l'inspecteur : la bibliothèque est relue ensuite.
+    async enregistrerBloc(o) {
+      const b = await api('enregistrerBloc', o);
+      blocs = null;
+      if (!view.hidden) render();
+      return b;
+    },
     // Pour Loki : l'élément cliqué dans l'aperçu en mode visuel ({ fichier, ligne, tag, attrs } ou null).
     get choisi() { const c = elementChoisi(); return c ? { fichier: c.file.path, ligne: c.e.ligne, tag: c.e.tag, attrs: c.e.attrs } : null; },
     // Après un rapatriement fait par Loki : la fiche et l'aperçu du rapatriement sont à relire.

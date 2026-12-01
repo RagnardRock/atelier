@@ -18,6 +18,10 @@
 //   Échap pour annuler) ; Rune réécrit le contenu de la balise dans le code.
 // - Une image lâchée (depuis l'Explorateur) sur une image de la page la remplace : Rune copie le
 //   fichier à côté de l'ancienne image et change son src. Lâchée ailleurs, elle est ajoutée là.
+// - Maj+clic : sélection multiple ; la poignée déplace, duplique ou supprime tous les éléments choisis.
+// - Ctrl+C / Ctrl+X / Ctrl+V : copier, couper, coller (après l'élément choisi), d'une page à l'autre aussi.
+// - Image lâchée avec Maj sur une section : elle devient son image de fond (sans Maj aussi sur une
+//   section qui en a déjà une).
 // - Le curseur placé dans le code éclaire l'élément correspondant dans la page.
 // Rien n'est modifié ici : la page envoie à Rune ce qu'il faut faire, Rune retouche le code (Ctrl+Z
 // pour annuler) et l'aperçu se recharge.
@@ -43,6 +47,7 @@ html.rune-v-actif,html.rune-v-actif *{-webkit-user-select:none;user-select:none}
 html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webkit-user-select:text;user-select:text}
 .rune-v-fantome{background:rgba(24,24,32,.88);color:#fff;padding:4px 8px;border-radius:6px;border:1px solid rgba(139,92,246,.8);opacity:.9;white-space:nowrap}
 .rune-v-dedans{outline:2px dashed #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.12)}
+.rune-v-multi{outline:2px solid #8b5cf6;outline-offset:-2px;background:rgba(139,92,246,.08)}
 .rune-v-bloc{opacity:.55;pointer-events:none!important;outline:2px dashed #8b5cf6;outline-offset:-2px}
 .rune-v-bloc *{pointer-events:none!important}`;
   const style = document.createElement('style');
@@ -97,6 +102,8 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
 
 
   let choisi = null;
+  let multi = [];         // sélection multiple (Maj+clic) : les éléments choisis, choisi compris
+  const multiBoites = [];
   let bloc = null;        // élément de la poignée : l'élément choisi, sinon la section sous la souris
   let glisse = null;      // { de: élément, libre } pendant un glisser, { bloc: id } pour un bloc du panneau
   let cible = null;       // { el, apres, dedans } : où le glisser déposerait
@@ -115,8 +122,9 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     const f = el.parentElement ? freres(el) : [el];
     const racine = el === document.body || el === conteneur();
     const montre = (a, oui) => { poignee.querySelector(`[data-a="${a}"]`).style.display = oui ? '' : 'none'; };
-    montre('monter', !racine && f[0] !== el);
-    montre('descendre', !racine && f[f.length - 1] !== el);
+    const plusieurs = el === choisi && multi.length > 1;
+    montre('monter', !racine && !plusieurs && f[0] !== el);
+    montre('descendre', !racine && !plusieurs && f[f.length - 1] !== el);
     montre('glisser', !racine);
     montre('dupliquer', !racine);
     montre('supprimer', !racine);
@@ -130,6 +138,7 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   const choisiVisible = () => (choisi && choisi.isConnected && visible(choisi) ? choisi : null);
   function suivre() {
     if (choisiVisible()) placer(choix, choisi); else choix.hidden = true;
+    montrerMulti();
     if (bloc && bloc.isConnected) montrerPoignee(bloc);
     survol.hidden = nom.hidden = true;
   }
@@ -159,8 +168,33 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     for (const p of PROPS) calcul[p] = c.getPropertyValue(p);
     envoyer({ styles: { debut: position(el), tag: el.tagName.toLowerCase(), calcul, variables: lireVariables(), largeur: innerWidth } });
   }
+  // Boîtes de la sélection multiple, et ce que Rune doit en savoir.
+  function montrerMulti() {
+    const autres = multi.length > 1 ? multi.filter((x) => x !== choisi && x.isConnected && visible(x)) : [];
+    while (multiBoites.length < autres.length) multiBoites.push(boite('rune-v-multi'));
+    multiBoites.forEach((b, i) => { if (autres[i]) placer(b, autres[i]); else b.hidden = true; });
+  }
+  const choisis = () => (multi.length > 1 ? multi.filter((x) => x.isConnected) : choisiVisible() ? [choisi] : []);
+  function basculerMulti(el) {
+    if (!choisi) { choisirEl(el); return; }
+    if (!multi.length) multi = [choisi];
+    if (multi.includes(el)) multi = multi.filter((x) => x !== el); else multi.push(el);
+    if (!multi.length) { choisirEl(null); return; }
+    if (!multi.includes(choisi)) { choisi = multi[multi.length - 1]; placer(choix, choisi); }
+    montrerMulti();
+    montrerPoignee(choisi);
+    envoyer({ multi: multi.map(position) });
+  }
+  // Inspecteur sur « Au survol » : l'élément choisi montre ses styles d'essai au survol
+  let survolForce = false;
+  function marquerSurvol() {
+    document.querySelectorAll('[data-rune-survol]').forEach((x) => x.removeAttribute('data-rune-survol'));
+    if (survolForce && choisi) choisi.setAttribute('data-rune-survol', '');
+  }
   function choisirEl(el, dire = true) {
     choisi = el;
+    if (multi.length) { multi = []; montrerMulti(); if (dire) envoyer({ multi: [] }); }
+    marquerSurvol();
     if (!el) { choix.hidden = true; montrerPoignee(null); return; }
     placer(choix, el);
     montrerPoignee(el);
@@ -182,8 +216,9 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   function agir(a, el) {
     if (!el) return;
     if (a === 'parent') { const p = el.parentElement && el.parentElement.closest('[data-rune]'); if (p && p !== document.documentElement) choisirEl(p); return; }
-    if (a === 'dupliquer') return envoyer({ dupliquer: position(el), tag: el.tagName.toLowerCase() });
-    if (a === 'supprimer') return envoyer({ supprimer: position(el), tag: el.tagName.toLowerCase() });
+    const tous = el === choisi && multi.length > 1 ? choisis() : null;
+    if (a === 'dupliquer') return envoyer(tous ? { dupliquer: tous.map(position) } : { dupliquer: position(el), tag: el.tagName.toLowerCase() });
+    if (a === 'supprimer') return envoyer(tous ? { supprimer: tous.map(position) } : { supprimer: position(el), tag: el.tagName.toLowerCase() });
     const f = freres(el);
     const i = f.indexOf(el);
     if (a === 'monter' && i > 0) envoyer({ deplacer: { de: position(el), vers: position(f[i - 1]), apres: false } });
@@ -204,7 +239,8 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     if (edition && edition.el.contains(e.target)) return; // placer le curseur dans le texte
     bloquer(e);
     const el = elDe(e.target);
-    if (el) choisirEl(el);
+    if (el && e.shiftKey && el !== document.body) basculerMulti(el);
+    else if (el) choisirEl(el);
   }, true);
   for (const t of ['submit', 'auxclick']) addEventListener(t, bloquer, true);
   addEventListener('keydown', (e) => {
@@ -212,8 +248,12 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     if (e.key === 'Escape') { choisirEl(null); return; }
     // Ctrl+Z / Ctrl+Y : annuler / refaire dans le code de la page (Rune)
     if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key)) { e.preventDefault(); envoyer({ annuler: e.key.toLowerCase() === 'y' || e.shiftKey ? 'refaire' : 'annuler' }); return; }
+    const mod = e.ctrlKey || e.metaKey;
+    // Ctrl+V : colle après l'élément choisi (sinon à la fin de la page) ; Maj : mêmes clés Bifrost
+    if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); envoyer({ coller: { vers: choisiVisible() ? position(choisi) : null, garder: e.shiftKey } }); return; }
     const el = choisiVisible();
     if (!el || el === document.body) return;
+    if (mod && /^[cx]$/i.test(e.key)) { e.preventDefault(); envoyer({ copier: choisis().map(position), couper: e.key.toLowerCase() === 'x' }); return; }
     if (e.key === 'Delete') { e.preventDefault(); agir('supprimer', el); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); agir('dupliquer', el); }
   });
@@ -271,9 +311,10 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     e.preventDefault();
     e.stopPropagation();
     getSelection().removeAllRanges();
-    glisse = { de: bloc, libre: !bougeable(bloc), souris: true };
+    const tous = bloc === choisi && multi.length > 1 ? choisis() : null;
+    glisse = { de: bloc, tous, libre: !!tous || !bougeable(bloc), souris: true };
     depart = { x: e.clientX, y: e.clientY, bouge: false };
-    fantome.textContent = libelle(bloc);
+    fantome.textContent = tous ? `${tous.length} éléments` : libelle(bloc);
     document.documentElement.classList.add('rune-v-souris');
   }, true);
   addEventListener('mousemove', (e) => {
@@ -295,8 +336,10 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     if (depart.bouge) { ignorerClic = true; setTimeout(() => { ignorerClic = false; }, 0); }
     const c = depart.bouge ? viser(e.clientX, e.clientY) : null;
     const de = glisse.de;
+    const tous = glisse.tous;
     finGlisse();
-    if (c && c.el !== de) envoyer({ deplacer: { de: position(de), ...versCible(c) } });
+    if (c && tous) envoyer({ deplacer: { de: tous.map(position), ...versCible(c) } });
+    else if (c && c.el !== de) envoyer({ deplacer: { de: position(de), ...versCible(c) } });
   }, true);
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && glisse && glisse.souris) { e.stopPropagation(); finGlisse(); } }, true);
   // rien d'autre ne se glisse nativement dans la page (texte, liens, images) pendant le mode visuel
@@ -324,8 +367,9 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   // N'importe où : l'élément sous la souris, ou l'enfant le plus proche du conteneur visé.
   function viserLibre(x, y) {
     const de = glisse && glisse.de;
+    const exclus = glisse && glisse.tous ? glisse.tous : de ? [de] : [];
     let t = document.elementsFromPoint(x, y).find((n) => n.nodeType === 1 && n.hasAttribute('data-rune') && !ui.contains(n)
-      && n !== document.documentElement && (!de || (n !== de && !de.contains(n))));
+      && n !== document.documentElement && !exclus.some((x2) => n === x2 || x2.contains(n)));
     if (!t || t === document.body) t = conteneur();
     // un mot en gras dans un paragraphe : on vise le paragraphe
     while (t !== conteneur() && !CONTIENT.test(t.tagName) && t.parentElement && t.parentElement.hasAttribute('data-rune')
@@ -335,7 +379,7 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
       const bord = Math.min(10, r.height / 4);
       // tout près du bord haut ou bas d'un conteneur : avant ou après lui
       if (t !== conteneur() && t !== document.body && t.parentElement?.hasAttribute('data-rune') && (y - r.top < bord || r.bottom - y < bord)) return autour(t, x, y);
-      const k = enfants(t, de);
+      const k = enfants(t, de).filter((x2) => !exclus.includes(x2));
       if (!k.length) return { el: t, dedans: true };
       return autour(plusProche(k, x, y), x, y);
     }
@@ -363,14 +407,39 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   const avecFichier = (e) => !glisse && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
   // l'image sous la souris, même si un texte est posé dessus (photo de fond d'un bandeau)
   const imageA = (x, y) => document.elementsFromPoint(x, y).find((n) => n.tagName === 'IMG' && n.hasAttribute('data-rune') && !ui.contains(n)) || null;
-  const imageSous = (e) => imageA(e.clientX, e.clientY);
+  // Image de fond : avec Maj, la section (ou le bloc) sous la souris ; sans Maj, seulement une section
+  // qui a déjà une image de fond (bandeau photo), qu'elle remplace.
+  const FOND = /^(SECTION|HEADER|FOOTER|DIV|ARTICLE|ASIDE|NAV|FIGURE|MAIN|BODY)$/;
+  function fondA(x, y, force) {
+    const liste = document.elementsFromPoint(x, y).filter((n) => n.nodeType === 1 && n.hasAttribute('data-rune') && !ui.contains(n) && FOND.test(n.tagName));
+    if (force) return liste[0] || null;
+    return liste.find((n) => !/^(MAIN|BODY)$/.test(n.tagName) && getComputedStyle(n).backgroundImage !== 'none') || null;
+  }
+  // Ce que ferait une image lâchée ici : { img } remplacer, { fond } image de fond, ou { cible } ajouter.
+  function viserImage(x, y, force) {
+    const f = force ? fondA(x, y, true) : null;
+    if (f) return { fond: f };
+    const img = imageA(x, y);
+    if (img) return { img };
+    const g = fondA(x, y, false);
+    return g ? { fond: g } : { cible: viserLibre(x, y) };
+  }
+  function montrerImage(v) {
+    if (v.img) { montrerCible(null); montrer(v.img); nom.textContent = 'Remplacer cette image'; return; }
+    if (v.fond) { montrerCible(null); montrer(v.fond); nom.textContent = 'Image de fond'; return; }
+    montrer(null);
+    montrerCible(v.cible);
+  }
+  function lacherImage(v, nomFichier, donnees, transfert) {
+    if (v.img) envoyer({ image: { debut: position(v.img), nom: nomFichier, donnees } }, transfert);
+    else if (v.fond) envoyer({ fond: { debut: position(v.fond), nom: nomFichier, donnees } }, transfert);
+    else if (v.cible) envoyer({ imageNouvelle: { ...versCible(v.cible), nom: nomFichier, donnees } }, transfert);
+  }
   addEventListener('dragover', (e) => {
     if (!avecFichier(e)) return;
     e.preventDefault(); // sinon le cadre ouvrirait le fichier à la place de la page
     e.dataTransfer.dropEffect = 'copy';
-    const img = imageSous(e);
-    montrer(img);
-    if (img) { nom.textContent = 'Remplacer cette image'; montrerCible(null); } else montrerCible(viserLibre(e.clientX, e.clientY));
+    montrerImage(viserImage(e.clientX, e.clientY, e.shiftKey));
   }, true);
   addEventListener('drop', async (e) => {
     if (!avecFichier(e)) return;
@@ -378,14 +447,12 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
     e.stopPropagation();
     montrer(null);
     montrerCible(null);
-    const img = imageSous(e);
-    const c = img ? null : viserLibre(e.clientX, e.clientY);
+    const v = viserImage(e.clientX, e.clientY, e.shiftKey);
     const f = e.dataTransfer.files[0];
-    if (!f || (!img && !c)) return;
+    if (!f) return;
     if (!/^image\//.test(f.type) || f.size > 20 * 1024 * 1024) return envoyer({ refus: 'Lâche une image (20 Mo au plus).' });
     const donnees = await f.arrayBuffer();
-    if (img) envoyer({ image: { debut: position(img), nom: f.name, donnees } }, [donnees]);
-    else envoyer({ imageNouvelle: { ...versCible(c), nom: f.name, donnees } }, [donnees]);
+    lacherImage(v, f.name, donnees, [donnees]);
   }, true);
 
   addEventListener('dragover', (e) => {
@@ -446,6 +513,7 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
   addEventListener('message', (e) => {
     if (e.source !== parent || !e.data || typeof e.data !== 'object') return;
     if ('runeApercuBloc' in e.data) preparerApercu(e.data.runeApercuBloc);
+    if ('runeSurvolForce' in e.data) { survolForce = !!e.data.runeSurvolForce; marquerSurvol(); if (choisiVisible()) decrire(choisi); }
     if ('runeEssai' in e.data) poserEssai(String(e.data.runeEssai || ''));
     // glisser venu de Rune (bloc du panneau Bifrost, image de l'Explorateur) : Rune donne la
     // position de la souris, la page montre où ça tombe, puis dit à Rune quoi faire au lâcher
@@ -453,8 +521,7 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
       const v = e.data.runeViser;
       retirerApercu();
       if (!v) { montrer(null); montrerCible(null); return; }
-      const img = v.quoi === 'fichier' ? imageA(v.x, v.y) : null;
-      if (img) { montrerCible(null); montrer(img); nom.textContent = 'Remplacer cette image'; return; }
+      if (v.quoi === 'fichier') { montrerImage(viserImage(v.x, v.y, !!v.fond)); return; }
       montrer(null);
       const c = viserLibre(v.x, v.y);
       if (apercu) { montrerCible(null); poserApercu(c); } else montrerCible(c);
@@ -470,10 +537,7 @@ html.rune-v-actif [contenteditable],html.rune-v-actif [contenteditable] *{-webki
       const d = e.data.runeImage;
       montrer(null);
       montrerCible(null);
-      const img = imageA(d.x, d.y);
-      const c = img ? null : viserLibre(d.x, d.y);
-      if (img) envoyer({ image: { debut: position(img), nom: d.nom, donnees: d.donnees } });
-      else if (c) envoyer({ imageNouvelle: { ...versCible(c), nom: d.nom, donnees: d.donnees } });
+      lacherImage(viserImage(d.x, d.y, !!d.fond), d.nom, d.donnees);
     }
     // survol d'une ligne de l'arbre de la page, dans l'inspecteur
     if ('runeSurvol' in e.data) {

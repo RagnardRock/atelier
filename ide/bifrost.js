@@ -22,6 +22,7 @@ const estHtml = (f) => /\.html?$/i.test(f);
 // Même règle pour un chemin « a/b/c.css » venu de Bifrost : ce que Rune n'enverrait pas, il ne le rapatrie pas non plus.
 const ignore = (rel) => rel.split('/').some((m, i, t) => (i < t.length - 1 ? IGNORES_DOSSIERS.has(m) : IGNORES_FICHIERS.has(m)) || (m.startsWith('.') && m !== '.htaccess' && m !== '.well-known'));
 const { BifrostFlags } = require('./renderer/bifrost-flags.js');
+const { VisuelTexte } = require('./renderer/visuel-texte.js');
 const sha1 = (b) => crypto.createHash('sha1').update(b).digest('hex');
 
 function register({ handle, getRoot, dataDir, safeStorage, log }) {
@@ -321,6 +322,33 @@ function register({ handle, getRoot, dataDir, safeStorage, log }) {
       }
     } catch { /* la vignette se passe des styles du site */ }
     return { html, css, site };
+  });
+
+  // « Mes blocs » : une section de la page enregistrée dans la bibliothèque de Bifrost (chemins
+  // réécrits depuis la racine du site, comme ceux des blocs fournis), ou retirée.
+  handle('bifrost:enregistrerBloc', async (_e, { nom, description, categorie, html, page }) => {
+    const root = getRoot();
+    if (!root) throw new Error('Ouvre d\'abord le dossier du site');
+    const lien = await lireLien();
+    const base = lien?.site ? dossierSite(lien) : root;
+    const rel = path.relative(base, path.resolve(page)).split(path.sep).join('/');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('La page doit être dans le dossier du site');
+    const morceau = VisuelTexte.rebaser(String(html), rel, 'index.html');
+    return api('POST', '/blocs', { corps: { nom: String(nom || '').trim(), description: String(description || '').trim() || undefined, categorie: categorie || undefined, html: morceau } });
+  });
+  handle('bifrost:supprimerBloc', (_e, id) => api('DELETE', `/blocs/${encodeURIComponent(id)}`));
+  handle('bifrost:modifierBloc', (_e, id, changements) => api('PATCH', `/blocs/${encodeURIComponent(id)}`, { corps: { nom: changements?.nom || undefined, categorie: changements?.categorie || undefined } }));
+
+  // Toutes les clés Bifrost des pages du site (coller un élément d'une autre page sans mélanger les contenus).
+  handle('bifrost:clesSite', async () => {
+    const root = getRoot();
+    if (!root) return [];
+    const res = new Set();
+    for (const [f, full] of await fichiersLocaux(root)) {
+      if (!estHtml(f)) continue;
+      for (const c of VisuelTexte.cles(await fs.readFile(full, 'utf8').catch(() => ''))) res.add(c);
+    }
+    return [...res];
   });
 
   // --- Pages, thème, modèles : les outils du mode dev de Bifrost, sur le dossier local ---
