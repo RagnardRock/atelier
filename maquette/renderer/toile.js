@@ -57,6 +57,7 @@ const Toile = (() => {
     pageEl.innerHTML = r.html;
     planche.style.width = `${App.largeurEcran()}px`;
     planche.style.zoom = z();
+    Rendu.placerNotes(pageEl);
     $('#planche-etiquette').textContent = `${p.nom} · ${{ ordinateur: 'ordinateur', tablette: 'tablette', telephone: 'téléphone' }[E().ecran]} ${App.largeurEcran()} px`;
     curseur();
     requestAnimationFrame(dessinerSelection);
@@ -107,6 +108,16 @@ const Toile = (() => {
   function curseur() {
     const o = E().outil;
     toile.dataset.outil = espace ? 'main' : o;
+  }
+
+  // Une annotation s'accroche à l'élément sous elle, pour le suivre sur tablette et téléphone.
+  function ancrer(note, x, y) {
+    const t = cibleSous(x, y, null, (c) => Boolean(c.dataset.id));
+    const r = t && t.getBoundingClientRect();
+    if (!r || !r.width || !r.height) { delete note.cible; delete note.cx; delete note.cy; return; }
+    note.cible = t.dataset.id;
+    note.cx = arrondi(borne(((x - r.left) / r.width) * 100, 0, 100));
+    note.cy = arrondi(borne(((y - r.top) / r.height) * 100, 0, 100));
   }
 
   // L'élément de la planche sous la souris (le plus profond), en sautant ceux qu'on demande d'ignorer.
@@ -179,6 +190,7 @@ const Toile = (() => {
     if (outil === 'note') {
       const r = pageEl.getBoundingClientRect();
       const note = { id: Doc.nouvelId('t'), x: arrondi(((e.clientX - r.left) / r.width) * 100), y: Math.round((e.clientY - r.top) / z()), texte: '' };
+      ancrer(note, e.clientX, e.clientY);
       App.changer(() => { App.page().notes.push(note); E().notes = true; E().sel = `note:${note.id}`; });
       App.choisirOutil('selection');
       Panneaux.focusNote();
@@ -470,7 +482,7 @@ const Toile = (() => {
       else if (g.type === 'dessiner') lacherDessiner();
       else if (g.type === 'note' && g.bouge) {
         const note = App.page().notes.find((n) => n.id === g.id);
-        App.changer(() => { note.x = arrondi(g.nx); note.y = Math.round(g.ny); });
+        App.changer(() => { note.x = arrondi(g.nx); note.y = Math.round(g.ny); ancrer(note, e.clientX, e.clientY); });
       }
     } finally {
       geste = null;

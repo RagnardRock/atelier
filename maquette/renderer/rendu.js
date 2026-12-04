@@ -247,6 +247,7 @@ const Rendu = (() => {
     }
     if (o.mode === 'export' && n.bf && n.bf.type === 'liste' && n.bf.cle) a += ` data-bf-liste="${esc(n.bf.cle)}"`;
     if (o.mode === 'export' && o.elementDeListe) a += ' data-bf-element';
+    if (o.mode === 'export' && o.ancres && o.ancres.has(n.id)) a += ` data-ancre="${n.id}"`;
     if (o.mode === 'export' && n.type === 'formulaire' && n.cle) a += ` data-bf-formulaire="${esc(n.cle)}"${n.merci ? ` data-bf-merci="${esc(n.merci)}"` : ''}`;
     return a + extra;
   }
@@ -414,6 +415,8 @@ const Rendu = (() => {
   // Une page : { html, css }. racine : le sélecteur de la page (« .page » à l'export).
   function page(d, p, opts = {}) {
     const o = preparer(d, p, opts);
+    // Les éléments auxquels une annotation est accrochée (pour la replacer à toutes les largeurs).
+    if (o.notes) o.ancres = new Set(p.notes.map((nt) => nt.cible).filter(Boolean));
     const regles = { base: [], tab: [], tel: [] };
     const corps = p.racine.enfants.map((e) => html(d, p, e, p.racine, o, regles, opts.indent ?? 0)).join('\n');
     const r = o.mode === 'editeur' ? '.drog-page' : '.page';
@@ -425,10 +428,33 @@ const Rendu = (() => {
     const cssTexte = [regles.base.join('\n'), bloc(TAB, regles.tab), bloc(TEL, regles.tel)].filter(Boolean).join('\n\n');
     let notes = '';
     if (o.notes && p.notes.length) {
-      notes = p.notes.map((nt, i) => `<div class="drog-note" style="left:${n2(nt.x)}%;top:${Math.round(nt.y)}px"${o.mode === 'editeur' ? ` data-note="${nt.id}"` : ''} title="${esc(nt.texte)}">${i + 1}</div>`).join('');
+      notes = p.notes.map((nt, i) => {
+        const ancre = nt.cible ? ` data-cible="${esc(nt.cible)}" data-cx="${n2(nt.cx)}" data-cy="${n2(nt.cy)}"` : '';
+        return `<div class="drog-note" style="left:${n2(nt.x)}%;top:${Math.round(nt.y)}px"${o.mode === 'editeur' ? ` data-note="${nt.id}"` : ''}${ancre} title="${esc(nt.texte)}">${i + 1}</div>`;
+      }).join('');
     }
     return { html: corps + notes, css: cssTexte, classes: o.classes, utilisees: o.utilisees };
   }
+
+  // Une annotation suit l'élément sur lequel elle a été posée (cx, cy : sa place dans l'élément, en %) :
+  // sur tablette ou téléphone, la mise en page change et une place fixe tomberait à côté.
+  // racine : l'élément de la page (.drog-page ou .page). Sert à la toile, à la présentation et aux exports.
+  function placerNotes(racine) {
+    const pr = racine.getBoundingClientRect();
+    if (!pr.width || !pr.height) return;
+    for (const nt of racine.querySelectorAll('.drog-note[data-cible]')) {
+      const id = nt.getAttribute('data-cible');
+      const cible = racine.querySelector(`[data-id="${id}"], [data-ancre="${id}"]`);
+      const r = cible && cible.getBoundingClientRect();
+      if (!r || !r.width) { nt.style.display = cible ? 'none' : ''; continue; }
+      nt.style.display = '';
+      const x = r.left - pr.left + (Number(nt.getAttribute('data-cx')) / 100) * r.width;
+      const y = r.top - pr.top + (Number(nt.getAttribute('data-cy')) / 100) * r.height;
+      nt.style.left = `${Math.min(100, Math.max(0, (x / pr.width) * 100))}%`;
+      nt.style.top = `${Math.max(0, (y / pr.height) * 100)}%`;
+    }
+  }
+  const SCRIPT_NOTES = (sel) => `<script>(${placerNotes.toString()})(document.querySelector(${JSON.stringify(sel)}))</script>`;
 
   const CSS_NOTES = (r) => `${r} .drog-note { position: absolute; z-index: 50; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: #e8455d; color: #fff; font: 700 13px/26px "Segoe UI", system-ui, sans-serif; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.35); border: 2px solid #fff; }`;
 
@@ -443,7 +469,7 @@ ${RESET('.page')}
 ${r.css}
 ${cssRendu(opts.rendu, '.page')}
 ${CSS_NOTES('.page')}
-</style></head><body><div class="page">${r.html}</div></body></html>`;
+</style></head><body><div class="page">${r.html}</div>${opts.notes ? SCRIPT_NOTES('.page') : ''}</body></html>`;
   }
 
   // Toutes les pages pour le PDF du client : un titre, la page, puis la liste des annotations.
@@ -468,7 +494,7 @@ ${CSS_NOTES('.page')}
 .pdf-titre { display: flex; justify-content: space-between; padding: 18px 28px; font: 15px "Segoe UI", system-ui, sans-serif; color: #444; border-bottom: 1px solid #ddd; }
 .pdf-notes { margin: 0; padding: 22px 28px 28px 56px; font: 16px/1.5 "Segoe UI", system-ui, sans-serif; color: #222; border-top: 1px solid #ddd; }
 .pdf-notes li::marker { color: #e8455d; font-weight: 700; }
-</style></head><body>${morceaux.join('\n')}</body></html>`;
+</style></head><body>${morceaux.join('\n')}<script>document.querySelectorAll('.page').forEach(${placerNotes.toString()})</script></body></html>`;
   }
 
   // Le site pour Rune : une page HTML par page, assets/style.css, assets/bf-theme.css, les images.
@@ -569,5 +595,5 @@ ${CSS_NOTES('.drog-page')}
 .drog-page a { cursor: default; }`;
   }
 
-  return { bloc, TAB, TEL, FORMES, LIBELLES_FORMES, clipPath, page, document, pdf, site, feuilleEditeur, variables, mesurer, ATTENTE };
+  return { placerNotes, bloc, TAB, TEL, FORMES, LIBELLES_FORMES, clipPath, page, document, pdf, site, feuilleEditeur, variables, mesurer, ATTENTE };
 })();
