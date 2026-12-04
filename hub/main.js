@@ -506,7 +506,7 @@ async function etatOutils({ refresh = false, github = true, suivi = false } = {}
     const latest = releases ? latestRelease(releases, tool.prefixe) : null;
     result.push({
       id: tool.id,
-      nom: tool.nom,
+      nom: tool.affiche || tool.nom, // le nom affiché (Drög) ; tool.nom reste celui de l'installeur (Drog)
       glyphe: tool.glyphe,
       categorie: OUTILS.CATEGORIES.some((c) => c.id === tool.categorie) ? tool.categorie : 'autres',
       description: tool.description,
@@ -542,7 +542,7 @@ async function nouveautes() {
     const tool = connus.find((t) => r.tag_name.startsWith(t.prefixe));
     const version = tool && r.tag_name.slice(tool.prefixe.length);
     if (!tool || !/^\d+\.\d+\.\d+$/.test(version)) continue;
-    versions.push({ id: tool.id, nom: tool.nom, glyphe: tool.glyphe, icone: tool.icone, version, tag: r.tag_name, date: r.published_at, notes: notesToList(r.body || ''), url: r.html_url });
+    versions.push({ id: tool.id, nom: tool.affiche || tool.nom, glyphe: tool.glyphe, icone: tool.icone, version, tag: r.tag_name, date: r.published_at, notes: notesToList(r.body || ''), url: r.html_url });
   }
   return { versions, depot: `https://github.com/${GITHUB_REPO}`, erreur: erreur ? messageGithub(erreur) : null };
 }

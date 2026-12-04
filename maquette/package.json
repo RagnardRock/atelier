@@ -1,0 +1,71 @@
+{
+  "name": "atelier-maquette",
+  "productName": "Drog",
+  "version": "0.1.0",
+  "description": "Drög, l'outil de maquette de sites de l'Atelier : on dessine le site librement, on le montre au client (PNG, PDF annoté, présentation) et on l'envoie dans Rune déjà flaggé pour Bifrost",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "node ../commun/copier.js notifications.js dialogues.js mise-a-jour.js socle.css github.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "author": "Ragna",
+  "build": {
+    "appId": "fr.ragna.drog",
+    "productName": "Drog",
+    "copyright": "Ragna",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!dist/**",
+      "!build/**",
+      "build/icon.ico",
+      "build/icon.png",
+      "!mettre-a-jour.*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "drog",
+        "name": "Maquette Drög",
+        "description": "Maquette de site Drög",
+        "icon": "build/icon.ico"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "executableName": "Drog"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Drög",
+      "artifactName": "Drog-Setup-${version}.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Drog",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  },
+  "dependencies": {
+    "@vscode/codicons": "0.0.45",
+    "electron-updater": "6.8.9"
+  },
+  "private": true
+}
