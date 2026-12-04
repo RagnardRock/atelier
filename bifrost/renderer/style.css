@@ -1,0 +1,141 @@
+/* =========================================================================
+   L'appli Bifrost : seulement la barre du haut et l'écran « ne répond pas ».
+   Le reste de la fenêtre, c'est la page de Bifrost elle-même. Les couleurs reprennent
+   celles de Bifrost (fond #0b0c12, dégradé violet → terracotta de son icône).
+   ========================================================================= */
+:root {
+  --accent: #a78bfa;
+  --accent-2: #e07a4a;
+  --accent-text: #14121f;
+  --bg: #0b0c12;
+  --hover: rgba(255, 255, 255, 0.06);
+  --active: rgba(255, 255, 255, 0.10);
+  --border: #23242e;
+  --text: #c9cbd6;
+  --text-strong: #ffffff;
+  --muted: #8a8c99;
+  --error: #f14c4c;
+  --warning: #cca700;
+  --success: #3fb950;
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --radius: 6px;
+  --plate: #15161f;
+  --plate-border: var(--border);
+  --titlebar-height: 40px;
+  --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+body, body.glass { background: var(--bg); }
+
+input[type=text], input:not([type]) {
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.25);
+  outline: none;
+}
+input:focus { border-color: var(--accent); }
+
+/* Fenêtres de dialogue (Réglages, mise à jour) */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 90px 0 0;
+  background: rgba(0, 0, 0, 0.35);
+}
+.modal footer { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+#btn-update.available::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+/* ---------- Barre du haut ---------- */
+#titlebar { gap: 8px; border-bottom: 1px solid var(--border); }
+#brand { flex-shrink: 0; }
+#navigation { display: flex; gap: 2px; }
+.icon-button:disabled { opacity: 0.35; cursor: default; background: none; }
+
+/* L'adresse de la page : une pastille, comme la barre de Bifrost. Clic = copier. */
+#adresse {
+  -webkit-app-region: no-drag;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 560px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+#adresse:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); color: var(--text); }
+#adresse-hote { flex-shrink: 0; }
+#adresse-chemin { color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; }
+
+/* Barre de chargement fine, au ras de la barre du haut */
+#chargement {
+  height: 2px;
+  margin-top: -2px;
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transform-origin: left;
+  transform: scaleX(0);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+body.charge #chargement { opacity: 1; animation: charge 1.6s ease-in-out infinite; }
+@keyframes charge {
+  0% { transform: scaleX(0); transform-origin: left; }
+  50% { transform: scaleX(1); transform-origin: left; }
+  51% { transform-origin: right; }
+  100% { transform: scaleX(0); transform-origin: right; }
+}
+
+/* ---------- La page ---------- */
+#cadre { position: relative; flex: 1; min-height: 0; display: flex; }
+#page { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
+
+/* ---------- Bifrost ne répond pas ---------- */
+#hors-ligne {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background:
+    radial-gradient(800px 500px at 30% 20%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%),
+    radial-gradient(700px 500px at 80% 90%, color-mix(in srgb, var(--accent-2) 10%, transparent), transparent 70%),
+    var(--bg);
+}
+#hors-ligne .plaque {
+  width: min(460px, 100%);
+  padding: 28px 28px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(30px);
+  text-align: center;
+  user-select: text;
+}
+#hors-ligne .rune { width: 56px; height: 56px; }
+#hors-ligne h1 { margin: 12px 0 6px; font-size: 18px; color: var(--text-strong); }
+#hors-ligne p { margin: 0 0 8px; line-height: 1.5; }
+#hors-ligne .discret { color: var(--muted); font-size: 12px; }
+#hors-ligne .boutons { display: flex; justify-content: center; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+
+/* Écran étroit : on garde l'essentiel (l'adresse se réduit, puis disparaît). */
+@media (max-width: 760px) {
+  #brand { font-size: 0; gap: 0; }
+  #btn-fenetre { display: none; }
+}
+@media (max-width: 600px) {
+  #adresse { display: none; }
+}

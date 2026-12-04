@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <!-- Sécurité : seuls les scripts de l'appli s'exécutent dans cette page. La page de Bifrost tourne à
+       part, dans la <webview> (voir main.js : elle ne peut ouvrir que ton Bifrost). -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; frame-src https: http://localhost:* http://127.0.0.1:*">
+  <title>Bifrost</title>
+  <!-- Codicons : les icônes de VS Code (les mêmes que dans les autres outils) -->
+  <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
+  <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="glass">
+  <!-- Barre de titre : on peut y déplacer la fenêtre. Windows dessine ses boutons à droite. -->
+  <header id="titlebar">
+    <span id="brand"><img class="logo" src="bifrost.svg" alt="">Bifrost</span>
+    <nav id="navigation">
+      <button id="btn-precedent" class="icon-button" title="Page précédente (Alt+←)" disabled><i class="codicon codicon-arrow-left"></i></button>
+      <button id="btn-suivant" class="icon-button" title="Page suivante (Alt+→)" disabled><i class="codicon codicon-arrow-right"></i></button>
+      <button id="btn-recharger" class="icon-button" title="Recharger la page (F5)"><i class="codicon codicon-refresh"></i></button>
+      <button id="btn-accueil" class="icon-button" title="Accueil de Bifrost (Alt+Début)"><i class="codicon codicon-home"></i></button>
+    </nav>
+    <button id="adresse" class="pastille" title="Copier l'adresse de cette page"><span id="adresse-hote"></span><span id="adresse-chemin"></span></button>
+    <div class="title-actions">
+      <button id="btn-navigateur" class="icon-button" title="Ouvrir cette page dans le navigateur"><i class="codicon codicon-link-external"></i></button>
+      <button id="btn-fenetre" class="icon-button" title="Ouvrir cette page dans une nouvelle fenêtre (Ctrl+N : l'accueil)"><i class="codicon codicon-multiple-windows"></i></button>
+      <button id="btn-reglages" class="icon-button" title="Réglages de l'appli (Ctrl+,)"><i class="codicon codicon-gear"></i></button>
+      <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de l'appli Bifrost"><i class="codicon codicon-cloud-download"></i></button>
+    </div>
+  </header>
+  <div id="chargement" aria-hidden="true"></div>
+
+  <main id="cadre">
+    <!-- La page de Bifrost. La partition « persist: » garde ta connexion d'une fois sur l'autre. -->
+    <webview id="page" partition="persist:bifrost" allowpopups></webview>
+
+    <!-- Bifrost ne répond pas (pas d'Internet, serveur en redémarrage…) -->
+    <section id="hors-ligne" hidden>
+      <div class="plaque">
+        <img class="rune" src="bifrost.svg" alt="">
+        <h1>Bifrost ne répond pas</h1>
+        <p id="hors-ligne-texte"></p>
+        <p class="discret">Vérifie ta connexion à Internet. Si le serveur vient d'être mis à jour, il redémarre : réessaie dans une minute.</p>
+        <div class="boutons">
+          <button id="btn-reessayer" class="button primary"><i class="codicon codicon-refresh"></i><span>Réessayer</span></button>
+          <button id="btn-hors-ligne-reglages" class="button"><i class="codicon codicon-gear"></i><span>Changer l'adresse</span></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+
+  <script src="base.js"></script>
+  <script src="../commun/notifications.js" data-api="bifrost"></script>
+  <script src="../commun/dialogues.js"></script>
+  <script src="../commun/mise-a-jour.js" data-api="bifrost" data-nom="Bifrost"></script>
+  <script src="app.js"></script>
+</body>
+</html>
