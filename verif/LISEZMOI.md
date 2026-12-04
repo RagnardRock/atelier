@@ -28,6 +28,10 @@ l'interface d'un outil dans un bac à sable Node, comme le fait la page.
   dupliqué (clés Bifrost renommées hors des listes), supprimé, attributs et classes, arbre de la page ;
   règle CSS d'une classe lue et écrite par appareil (ordinateur, tablette, téléphone) sans toucher
   au reste de la feuille.
+- `bifrost-liens.test.js` : appli Bifrost. Une page de Bifrost reste dans la fenêtre, l'éditeur ouvert
+  « dans un nouvel onglet » va dans une nouvelle fenêtre, la connexion Instagram/Facebook reste dans la
+  fenêtre, un site client ou un autre site va dans le navigateur, file: et javascript: sont refusés ;
+  adresse tapée dans les réglages (https ajouté, http seulement en local).
 - `edda-formats.test.js` : un document enregistré puis rouvert en Word, OpenDocument, RTF, Markdown
   et HTML garde son texte, gras, italique, titres, listes et tableau (dans Chromium, car les formats
   ont besoin d'une vraie page).

@@ -27,6 +27,17 @@ const OUTILS = [
     ouvreDossier: '0.12.0',
   },
   {
+    id: 'bifrost',
+    categorie: 'developpement',
+    nom: 'Bifrost',
+    glyphe: 'ᛒ',
+    description: 'CMS : Bifrost en ligne dans sa propre fenêtre (sites des clients, éditeur, espace dev)',
+    prefixe: 'bifrost-v',
+    exe: 'Bifrost.exe',
+    icone: 'bifrost.svg',
+    dossier: 'bifrost',
+  },
+  {
     id: 'skald',
     categorie: 'graphisme',
     nom: 'Skald',
