@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <!-- Sécurité : seuls les scripts locaux s'exécutent. Les images des maquettes sont des adresses data:. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:">
+  <title>Drög</title>
+  <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
+  <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="glass">
+  <header id="titlebar">
+    <span id="brand"><img class="logo" src="drog.svg" alt="">Drög</span>
+    <span id="doc-titre"><span id="doc-nom"></span><span id="doc-modifie" title="Pas encore enregistrée" hidden>●</span></span>
+    <div class="title-actions">
+      <button id="btn-nouveau" class="icon-button" title="Nouvelle maquette (Ctrl+N)"><i class="codicon codicon-new-file"></i></button>
+      <button id="btn-ouvrir" class="icon-button" title="Ouvrir (Ctrl+O)"><i class="codicon codicon-folder-opened"></i></button>
+      <button id="btn-enregistrer" class="icon-button" title="Enregistrer (Ctrl+S, Ctrl+Maj+S : sous un autre nom)"><i class="codicon codicon-save"></i></button>
+      <span class="sep"></span>
+      <button id="btn-annuler" class="icon-button" title="Annuler (Ctrl+Z)"><i class="codicon codicon-discard"></i></button>
+      <button id="btn-refaire" class="icon-button" title="Refaire (Ctrl+Y)"><i class="codicon codicon-redo"></i></button>
+      <span class="sep"></span>
+      <div class="seg" id="seg-rendu" title="Rendu : le même dessin, plus ou moins fini">
+        <button data-rendu="croquis">Croquis</button><button data-rendu="maquette">Maquette</button><button data-rendu="final">Final</button>
+      </div>
+      <div class="seg" id="seg-ecran" title="Largeur d'écran">
+        <button data-ecran="ordinateur" title="Ordinateur"><i class="codicon codicon-device-desktop"></i></button><button data-ecran="tablette" title="Tablette (820 px)"><i class="codicon codicon-browser"></i></button><button data-ecran="telephone" title="Téléphone (390 px)"><i class="codicon codicon-device-mobile"></i></button>
+      </div>
+      <button id="btn-notes" class="icon-button bascule" title="Montrer les annotations"><i class="codicon codicon-comment"></i></button>
+      <button id="zoom" class="zoom" title="Ajuster à la fenêtre (Ctrl+0). Ctrl+molette pour zoomer.">100 %</button>
+      <button id="btn-presenter" class="button small" title="Présenter au client (F5)"><i class="codicon codicon-play"></i> Présenter</button>
+      <button id="btn-exporter" class="button primary small"><i class="codicon codicon-export"></i> Exporter</button>
+      <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de Drög"><i class="codicon codicon-cloud-download"></i></button>
+    </div>
+  </header>
+
+  <!-- Accueil : aucune maquette ouverte -->
+  <section id="accueil">
+    <img class="welcome-logo" src="drog.svg" alt="">
+    <h1>Drög</h1>
+    <p class="welcome-sub">Dessine un site librement, montre-le au client, puis envoie-le dans Rune déjà flaggé pour Bifrost.</p>
+    <div class="welcome-actions">
+      <button id="accueil-nouveau" class="button primary"><i class="codicon codicon-add"></i> Nouvelle maquette <kbd>Ctrl+N</kbd></button>
+      <button id="accueil-ouvrir" class="button"><i class="codicon codicon-folder-opened"></i> Ouvrir <kbd>Ctrl+O</kbd></button>
+    </div>
+    <h2 id="accueil-recents-titre" hidden>Maquettes récentes</h2>
+    <div id="accueil-recents"></div>
+    <p class="version">Version <span id="version"></span></p>
+  </section>
+
+  <main id="espace" hidden>
+    <nav id="outils" aria-label="Outils">
+      <button data-outil="selection" title="Sélection (V) : choisir, déplacer, redimensionner. Double-clic : écrire."><i class="codicon codicon-debug-pause rot"></i><span class="k">V</span></button>
+      <button data-outil="main" title="Main (H, ou Espace maintenu) : faire défiler la toile"><i class="codicon codicon-move"></i><span class="k">H</span></button>
+      <span class="sep"></span>
+      <button data-outil="cadre" title="Cadre (F) : une zone qui range ses éléments (libre, colonne, ligne, grille). Hors des sections : une nouvelle section."><i class="codicon codicon-layout"></i><span class="k">F</span></button>
+      <button data-outil="forme" title="Forme (U) : rectangle, ellipse, étoile… Clic droit ou second clic : choisir la forme."><i class="codicon codicon-circle-large"></i><span class="k">U</span></button>
+      <button data-outil="texte" title="Texte (T)"><i class="codicon codicon-text-size"></i><span class="k">T</span></button>
+      <button data-outil="image" title="Image (K) : dessine la zone, puis choisis la photo (ou glisse une image sur la toile)"><i class="codicon codicon-file-media"></i><span class="k">K</span></button>
+      <button data-outil="bouton" title="Bouton / lien (B)"><i class="codicon codicon-debug-stop"></i><span class="k">B</span></button>
+      <button data-outil="menu" title="Menu (M) : les liens vers toutes les pages"><i class="codicon codicon-list-flat"></i><span class="k">M</span></button>
+      <button data-outil="formulaire" title="Formulaire de contact (G) : branché sur Bifrost, les messages arrivent dans ton espace"><i class="codicon codicon-mail"></i><span class="k">G</span></button>
+      <span class="sep"></span>
+      <button data-outil="note" title="Annotation (P) : une pastille numérotée pour expliquer au client"><i class="codicon codicon-comment-discussion"></i><span class="k">P</span></button>
+    </nav>
+
+    <aside id="gauche" class="panneau">
+      <div class="onglets" id="onglets-gauche">
+        <button data-onglet="pages">Pages</button><button data-onglet="calques" class="on">Calques</button><button data-onglet="couleurs">Couleurs</button><button data-onglet="blocs" title="Bibliothèque de blocs Bifrost (la même que dans Rune)">Blocs</button>
+      </div>
+      <div id="gauche-contenu" class="defile"></div>
+    </aside>
+
+    <section id="toile">
+      <div id="scene">
+        <div id="planche-etiquette"></div>
+        <div id="planche"></div>
+        <button id="ajouter-section" class="button small"><i class="codicon codicon-add"></i> Ajouter une section</button>
+        <div id="survol" class="boite-survol" hidden></div>
+        <div id="selection" class="boite-selection" hidden>
+          <span class="poignee" data-p="nw"></span><span class="poignee" data-p="n"></span><span class="poignee" data-p="ne"></span>
+          <span class="poignee" data-p="w"></span><span class="poignee" data-p="e"></span>
+          <span class="poignee" data-p="sw"></span><span class="poignee" data-p="s"></span><span class="poignee" data-p="se"></span>
+        </div>
+        <div id="trace" hidden></div>
+        <div id="insertion" hidden></div>
+        <div id="infobulle" hidden></div>
+      </div>
+    </section>
+
+    <aside id="droite" class="panneau">
+      <div class="onglets"><button class="on">Inspecteur</button></div>
+      <div id="inspecteur" class="defile"></div>
+    </aside>
+  </main>
+
+  <!-- Présentation au client -->
+  <section id="presentation" hidden>
+    <header id="pres-barre">
+      <button id="pres-avant" class="icon-button" title="Page précédente (←)"><i class="codicon codicon-chevron-left"></i></button>
+      <span id="pres-titre"></span>
+      <button id="pres-apres" class="icon-button" title="Page suivante (→)"><i class="codicon codicon-chevron-right"></i></button>
+      <span class="spacer"></span>
+      <div class="seg" id="pres-ecran">
+        <button data-ecran="ordinateur" title="Ordinateur"><i class="codicon codicon-device-desktop"></i></button><button data-ecran="tablette" title="Tablette"><i class="codicon codicon-browser"></i></button><button data-ecran="telephone" title="Téléphone"><i class="codicon codicon-device-mobile"></i></button>
+      </div>
+      <button id="pres-notes" class="icon-button bascule" title="Annotations"><i class="codicon codicon-comment"></i></button>
+      <button id="pres-fermer" class="button small" title="Échap"><i class="codicon codicon-close"></i> Fermer</button>
+    </header>
+    <div id="pres-cadre"><div id="pres-page"></div><ol id="pres-liste-notes" hidden></ol></div>
+  </section>
+
+  <div id="modal-root"></div>
+
+  <script src="base.js"></script>
+  <script src="../commun/notifications.js" data-api="drog"></script>
+  <script src="../commun/dialogues.js"></script>
+  <script src="doc.js"></script>
+  <script src="rendu.js"></script>
+  <script src="modeles.js"></script>
+  <script src="toile.js"></script>
+  <script src="panneaux.js"></script>
+  <script src="blocs.js"></script>
+  <script src="exports.js"></script>
+  <script src="app.js"></script>
+  <script src="../commun/mise-a-jour.js" data-api="drog" data-nom="Drög"></script>
+</body>
+</html>

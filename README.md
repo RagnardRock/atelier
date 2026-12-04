@@ -6,9 +6,10 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 
 | Outil | Rôle | Dossier | Version |
 |---|---|---|---|
-| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.24.0 |
+| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.25.0 |
 | **Rune** ᚱ | IDE : Monaco, terminal, serveurs SSH, Git, aperçu Go Live, Vue, Emmet, Prettier, Bifrost, builder visuel (inspecteur, glisser-déposer, blocs) | [`ide/`](ide/README.md) | 1.8.1 |
 | **Bifrost** ᛒ | L'appli du CMS Bifrost : le Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, connexion gardée | [`bifrost/`](bifrost/README.md) | 0.1.0 |
+| **Drög** ᛟ | Maquettes de sites : dessin libre sur une toile, rendus croquis / maquette / final, PNG et PDF annoté pour le client, présentation, export du site flaggé Bifrost pour Rune | [`maquette/`](maquette/README.md) | 0.1.0 |
 | **Skald** ᛋ | Retouche d'images et de logos, à la Photoshop (calques, PSD) | [`retouche/`](retouche/README.md) | 1.1.3 |
 | **Brokk** ᛒ | Export d'assets : un PSD ou un logo vers toutes les tailles web d'un projet (favicons, responsive, Open Graph) | [`export/`](export/README.md) | 1.1.0 |
 | **Tafl** ᛏ | Éditeur de jeu : tuiles, cartes, événements, scripts JS, données, packs de règles et modules | [`tuiles/`](tuiles/README.md) | 1.24.1 |
@@ -64,6 +65,7 @@ Les installeurs sont fabriqués par GitHub, sur un PC Windows à lui (un fichier
 | Atelier | `hub/package.json` | `atelier-v…` |
 | Rune | `ide/package.json` | `rune-v…` |
 | Bifrost | `bifrost/package.json` | `bifrost-v…` |
+| Drög | `maquette/package.json` | `drog-v…` |
 | Skald | `retouche/package.json` | `skald-v…` |
 | Brokk | `export/package.json` | `brokk-v…` |
 | Tafl | `tuiles/package.json` | `tafl-v…` |

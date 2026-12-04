@@ -10,6 +10,7 @@
 // - dossier : son dossier dans le dépôt ; Atelier y lit la version en cours de fabrication sur GitHub.
 // - ouvreDossier : à partir de quelle version l'outil sait ouvrir un dossier passé en ligne de commande
 //   (« Rune.exe D:\Projets\site ») ; c'est ce qu'utilise le widget Projets récents.
+// - affiche : le nom montré dans Atelier quand il diffère de nom (Drög, dont l'installeur s'appelle Drog).
 // - categorie : le rayon où l'outil est rangé dans la colonne Outils (voir CATEGORIES plus bas).
 //   Un outil sans catégorie (ou avec une catégorie inconnue) va dans « Autres ».
 
@@ -130,6 +131,18 @@ const OUTILS = [
     dossier: 'texte',
     ouvreDossier: '0.1.0',
     categorie: 'bureautique',
+  },
+  {
+    id: 'drog',
+    categorie: 'developpement',
+    nom: 'Drog', // sans accent : c'est aussi le nom de l'installeur et celui inscrit dans Windows
+    affiche: 'Drög',
+    glyphe: 'ᛟ',
+    description: 'Maquettes de sites : dessin libre, PDF client, export flaggé Bifrost pour Rune',
+    prefixe: 'drog-v',
+    exe: 'Drog.exe',
+    icone: 'drog.svg',
+    dossier: 'maquette',
   },
 ];
 
