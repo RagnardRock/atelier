@@ -57,7 +57,8 @@ const Modeles = (() => {
     d.pages.push(contact);
     // Le bouton de l'entête mène à la page Contact.
     for (const pg of d.pages) for (const { n } of Doc.parcourir(pg.racine)) if (n.type === 'bouton') n.lien = `page:${contact.id}`;
-    p.notes.push({ id: Doc.nouvelId('t'), x: 77, y: 140, texte: 'Ici, une photo de vous ou de votre équipe au travail.' });
+    const photo = heros.enfants.find((n) => n.nom === 'Photo');
+    p.notes.push({ id: Doc.nouvelId('t'), x: 77, y: 140, cible: photo.id, cx: 50, cy: 26, texte: 'Ici, une photo de vous ou de votre équipe au travail.' });
     return d;
   }
 

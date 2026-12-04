@@ -164,6 +164,7 @@ const Exports = (() => {
     $('#pres-notes').classList.toggle('on', E().notes);
     for (const b of $$('#pres-ecran button')) b.classList.toggle('on', b.dataset.ecran === pres.ecran);
     $('#pres-cadre').scrollTop = 0;
+    Rendu.placerNotes(pres.page);
     const notes = p.notes.filter((n) => n.texte);
     $('#pres-liste-notes').hidden = !E().notes || !notes.length;
     $('#pres-liste-notes').replaceChildren(...p.notes.map((n, i) => (n.texte ? el('li', { value: i + 1, textContent: n.texte }) : null)).filter(Boolean));

@@ -10,6 +10,7 @@ const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
+const os = require('node:os');
 const { decider, origine, normaliserAdresse } = require('./liens');
 
 // Réglages, connexion et journal dans %APPDATA%\atelier-bifrost, que l'appli soit lancée depuis le
@@ -63,6 +64,9 @@ const DEFAULT_CONFIG = {
   rouvrir: true,          // rouvrir au démarrage la dernière page vue (sinon : l'accueil)
   dernierePage: '',
   zoom: 0,                // Ctrl+molette, Ctrl+plus / moins, Ctrl+0
+  accentColor: '#a78bfa', // comme les autres outils : accent, verre, flou de Windows 11
+  glass: true,
+  windowBlur: false,
 };
 
 let config = { ...DEFAULT_CONFIG };
@@ -360,6 +364,24 @@ handle('update:install', async () => {
 // La barre de titre reprend le fond sombre de Bifrost (#0b0c12).
 const TITLE_BAR = { color: '#0b0c12', symbolColor: '#c9cbd6', height: 40 };
 const WINDOW_ICON = path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+// Flou de Windows 11 derrière la barre (comme les autres outils ; la page de Bifrost reste opaque).
+function blurSupported() {
+  if (process.platform !== 'win32') return false;
+  return Number(os.release().split('.')[2]) >= 22621;
+}
+const wantsBlur = () => Boolean(config.glass && config.windowBlur && blurSupported());
+handle('window:theme', async (event, { glass, blur }) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const wanted = Boolean(glass && blur && blurSupported());
+  const useBlur = wanted && win.blurCapable;
+  if (win.blurCapable) {
+    win.setBackgroundMaterial(useBlur ? 'acrylic' : 'none');
+    win.setBackgroundColor(useBlur ? '#00000000' : '#0b0c12');
+  }
+  if (process.platform !== 'darwin') win.setTitleBarOverlay({ ...TITLE_BAR, color: useBlur ? '#00000000' : '#0b0c12' });
+  return { blur: useBlur, needsRestart: wanted && !win.blurCapable };
+});
+handle('window:blurSupported', async () => blurSupported());
 const fenetrePath = () => path.join(app.getPath('userData'), 'fenetre.json');
 let fenetrePrincipale = null;
 
@@ -387,13 +409,14 @@ function createWindow({ page, bornes } = {}) {
     ...(bornes?.x !== undefined ? { x: bornes.x, y: bornes.y } : decale ? { x: decale.x + 32, y: decale.y + 32 } : {}),
     minWidth: 420,
     minHeight: 400,
-    backgroundColor: '#0b0c12',
+    backgroundColor: wantsBlur() ? '#00000000' : '#0b0c12',
+    ...(wantsBlur() ? { backgroundMaterial: 'acrylic' } : {}),
     title: 'Bifrost',
     ...(fsSync.existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
     // Pas de barre de titre système : celle de l'interface la remplace,
     // et Windows y dessine ses boutons réduire / agrandir / fermer.
     titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 12, y: 13 } } : { titleBarOverlay: TITLE_BAR }),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 12, y: 13 } } : { titleBarOverlay: { ...TITLE_BAR, color: wantsBlur() ? '#00000000' : '#0b0c12' } }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -401,6 +424,7 @@ function createWindow({ page, bornes } = {}) {
       webviewTag: true,
     },
   });
+  win.blurCapable = wantsBlur();
   if (principale) fenetrePrincipale = win;
   if (page) pagesDemandees.set(win.id, page);
   if (bornes?.maximized) win.maximize();
