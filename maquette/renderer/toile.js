@@ -88,8 +88,8 @@ const Toile = (() => {
     // Poignées : partout dans un cadre libre, côtés utiles ailleurs.
     let poignees = [];
     if (s && s.parent) {
-      if (s.parent.disposition === 'libre') poignees = s.n.type === 'texte' && !s.n.h ? ['e', 'w'] : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
-      else if (s.parent === App.page().racine) poignees = ['s'];
+      if (s.parent.disposition === 'libre') poignees = ['texte', 'formulaire', 'bloc'].includes(s.n.type) && !s.n.h ? ['e', 'w'] : ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
+      else if (s.parent === App.page().racine) poignees = s.n.type === 'bloc' ? [] : ['s'];
       else poignees = ['e', 's', 'se'];
     }
     for (const h of $$('.poignee', cadreSel)) h.hidden = !poignees.includes(h.dataset.p);
@@ -308,12 +308,13 @@ const Toile = (() => {
       n.x = arrondi(borne(((rEcran.left - rc.left) / rc.width) * 100, -50, 100));
       n.y = Math.round(Math.max(0, (rEcran.top - rc.top) / z()));
       n.l = arrondi(borne((rEcran.width / rc.width) * 100, 1, 100));
-      n.h = n.type === 'texte' || n.type === 'menu' ? null : Math.max(8, Math.round(rEcran.height / z()));
+      n.h = ['texte', 'menu', 'formulaire', 'bloc'].includes(n.type) ? null : Math.max(8, Math.round(rEcran.height / z()));
       cible.enfants.push(n);
     } else {
-      if (n.type === 'texte' || n.type === 'menu' || n.type === 'bouton') n.largeur = n.largeur === 'fixe' ? 'fixe' : n.type === 'texte' ? 'remplir' : 'auto';
+      const souple = ['texte', 'menu', 'bouton', 'formulaire', 'bloc'].includes(n.type);
+      if (souple) n.largeur = n.largeur === 'fixe' ? 'fixe' : ['texte', 'formulaire', 'bloc'].includes(n.type) ? 'remplir' : 'auto';
       else { n.largeur = cible === App.page().racine ? 'remplir' : 'fixe'; n.lpx = Math.round(rEcran.width / z()); }
-      if (n.type !== 'texte' && n.type !== 'menu' && n.type !== 'bouton') { n.hauteur = 'fixe'; n.hpx = Math.max(8, Math.round(rEcran.height / z())); }
+      if (!souple) { n.hauteur = 'fixe'; n.hpx = Math.max(8, Math.round(rEcran.height / z())); }
       cible.enfants.splice(index == null ? cible.enfants.length : index, 0, n);
     }
   }
@@ -405,7 +406,7 @@ const Toile = (() => {
   }
 
   // --- Dessiner un nouvel élément ---
-  const TAILLES = { cadre: [320, 200], forme: [140, 140], texte: [360, 40], image: [360, 240], bouton: [200, 52], menu: [420, 30] };
+  const TAILLES = { cadre: [320, 200], forme: [140, 140], texte: [360, 40], image: [360, 240], bouton: [200, 52], menu: [420, 30], formulaire: [440, 320] };
   async function lacherDessiner() {
     const g = geste;
     trace.hidden = true;
@@ -421,6 +422,7 @@ const Toile = (() => {
       image: {},
       bouton: { texte: 'Bouton' },
       menu: {},
+      formulaire: {},
     }[g.outil];
     const n = Doc.noeud(g.outil, reglages);
     if (g.outil === 'forme') n.nom = Rendu.LIBELLES_FORMES[E().forme] || 'Forme';

@@ -8,9 +8,13 @@
 // - images : { id: { nom, data } } (data: une adresse data:), rangées à part pour que l'historique reste léger.
 // - pages : [{ id, nom, fichier, racine, notes }] ; racine est le cadre de la page (une colonne de sections),
 //   notes les pastilles d'annotation pour le client [{ id, x, y, texte }].
+// - bifrost : { css, attente } la feuille des blocs Bifrost (assets/bifrost-blocs.css) et son image d'attente,
+//   remplies quand on insère un bloc de la bibliothèque.
 //
 // Un élément (nœud) : { id, type, nom, bf, ...ses réglages, enfants (pour un cadre) }.
-// type : cadre, texte, image, forme, bouton, menu.
+// type : cadre, texte, image, forme, bouton, menu, formulaire, bloc.
+// - formulaire : un formulaire de contact branché sur Bifrost (data-bf-formulaire="cle"), champs [{ libelle, type, requis }].
+// - bloc : un bloc de la bibliothèque Bifrost, gardé tel quel (html) ; sa feuille est dans doc.bifrost.css.
 // Sa place dépend de la disposition de son cadre parent :
 // - parent « libre » : x et l en % de la largeur du parent, y et h en px (h vide = hauteur automatique) ;
 // - parent en colonne, ligne ou grille : largeur (auto, remplir, fixe → lpx), hauteur (auto, fixe → hpx),
@@ -34,11 +38,16 @@ const Doc = (() => {
     texte: { texte: 'Texte', niveau: 'p', taille: 17, graisse: 400, couleur: '', alignement: 'gauche', interligne: 1.5, police: 'texte' },
     image: { image: '', ajustement: 'couvrir', zoom: 100, px: 50, py: 50, rotation: 0, rayon: 0, bordure: 0, bordureCouleur: '#d0d0d0', alt: '' },
     forme: { forme: 'rect', fond: 'var:accent', bordure: 0, bordureCouleur: '#333333', rayon: 0 },
-    bouton: { texte: 'Bouton', lien: '', taille: 16, graisse: 600, fond: 'var:accent', couleur: '#ffffff', rayon: 8, bordure: 0, bordureCouleur: '#333333' },
-    menu: { taille: 15, graisse: 500, couleur: '', ecart: 22 },
+    bouton: { texte: 'Bouton', lien: '', taille: 16, graisse: 600, fond: 'var:accent', couleur: '#ffffff', rayon: 8, bordure: 0, bordureCouleur: '#333333', survol: 'eclaircir' },
+    menu: { taille: 15, graisse: 500, couleur: '', ecart: 22, burger: true },
+    formulaire: {
+      cle: 'contact', envoyer: 'Envoyer', merci: '', taille: 16, ecart: 14, rayon: 8, fond: 'var:accent', couleur: '#ffffff',
+      champs: [{ libelle: 'Nom', type: 'texte', requis: true }, { libelle: 'E-mail', type: 'email', requis: true }, { libelle: 'Message', type: 'message', requis: true }],
+    },
+    bloc: { html: '', source: '' },
   };
 
-  const NOMS = { cadre: 'Cadre', texte: 'Texte', image: 'Image', forme: 'Forme', bouton: 'Bouton', menu: 'Menu' };
+  const NOMS = { cadre: 'Cadre', texte: 'Texte', image: 'Image', forme: 'Forme', bouton: 'Bouton', menu: 'Menu', formulaire: 'Formulaire', bloc: 'Bloc Bifrost' };
 
   function noeud(type, reglages = {}) {
     const n = { id: nouvelId(), type, ...structuredClone(DEFAUTS.commun), ...structuredClone(DEFAUTS[type] || {}), ...reglages };
@@ -71,6 +80,7 @@ const Doc = (() => {
       ],
       polices: { titres: '"Segoe UI", system-ui, sans-serif', texte: '"Segoe UI", system-ui, sans-serif' },
       images: {},
+      bifrost: { css: '', attente: '' },
       pages: [page()],
     };
     return d;
@@ -83,6 +93,7 @@ const Doc = (() => {
     out.couleurs = Array.isArray(d.couleurs) ? d.couleurs : base.couleurs;
     out.polices = { ...base.polices, ...(d.polices || {}) };
     out.images = d.images || {};
+    out.bifrost = { ...base.bifrost, ...(d.bifrost || {}) };
     const reparer = (n) => {
       const r = { ...structuredClone(DEFAUTS.commun), ...structuredClone(DEFAUTS[n.type] || {}), ...n };
       if (r.type === 'cadre') r.enfants = (n.enfants || []).map(reparer);
@@ -139,6 +150,7 @@ const Doc = (() => {
           if (vues.has(n.bf.cle)) alertes.push({ page: p.id, id: n.id, texte: `${p.nom} : la clé « ${n.bf.cle} » est déjà utilisée par « ${vues.get(n.bf.cle)} »` });
           else vues.set(n.bf.cle, n.nom);
         }
+        if (n.type === 'formulaire' && !/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(n.cle || '')) alertes.push({ page: p.id, id: n.id, texte: `${p.nom} : le formulaire « ${n.nom} » a un nom invalide (lettres, chiffres, - et _)` });
         if (n.bf && n.bf.type === 'liste' && !(n.enfants || []).length) alertes.push({ page: p.id, id: n.id, texte: `${p.nom} : la liste « ${n.nom} » n'a aucun élément` });
         for (const e of n.enfants || []) visiter(e, dansListe || (n.bf && n.bf.type === 'liste'));
       };
@@ -147,5 +159,18 @@ const Doc = (() => {
     return alertes;
   }
 
-  return { nouvelId, slug, DEFAUTS, NOMS, noeud, section, page, nouveau, normaliser, parcourir, trouver, contient, retirer, copier, couleur, verifier };
+  // Les préfixes de clés Bifrost déjà pris dans la maquette (pour renommer ceux d'un bloc qu'on insère).
+  function clesPrises(d) {
+    const pris = new Set();
+    for (const p of d.pages) {
+      for (const { n } of parcourir(p.racine)) {
+        if (n.bf && n.bf.cle) pris.add(n.bf.cle.split('.')[0]);
+        if (n.type === 'bloc') for (const m of String(n.html).matchAll(/data-bf(?:-liste)?="([^".]+)/g)) pris.add(m[1]);
+      }
+      pris.add(p.fichier === 'index.html' ? 'accueil' : slug(p.nom));
+    }
+    return [...pris];
+  }
+
+  return { clesPrises, nouvelId, slug, DEFAUTS, NOMS, noeud, section, page, nouveau, normaliser, parcourir, trouver, contient, retirer, copier, couleur, verifier };
 })();

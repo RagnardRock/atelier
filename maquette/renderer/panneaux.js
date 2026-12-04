@@ -5,7 +5,7 @@
 const Panneaux = (() => {
   let onglet = 'calques';
   const E = () => App.etat;
-  const ICONES = { cadre: 'layout', texte: 'text-size', image: 'file-media', forme: 'circle-large', bouton: 'debug-stop', menu: 'list-flat' };
+  const ICONES = { cadre: 'layout', texte: 'text-size', image: 'file-media', forme: 'circle-large', bouton: 'debug-stop', menu: 'list-flat', formulaire: 'mail', bloc: 'package' };
   const TYPES_BF = [['', 'Pas modifiable'], ['texte', 'Texte'], ['riche', 'Texte riche'], ['image', 'Image'], ['lien', 'Lien'], ['liste', 'Liste (éléments répétés)']];
   const POLICES = [
     ['"Segoe UI", system-ui, sans-serif', 'Segoe UI (moderne)'],
@@ -27,7 +27,7 @@ const Panneaux = (() => {
     if (!E().doc) return;
     for (const b of $$('#onglets-gauche button')) b.classList.toggle('on', b.dataset.onglet === onglet);
     const g = $('#gauche-contenu');
-    g.replaceChildren(onglet === 'pages' ? pages() : onglet === 'couleurs' ? couleurs() : calques());
+    g.replaceChildren(onglet === 'pages' ? pages() : onglet === 'couleurs' ? couleurs() : onglet === 'blocs' ? Blocs.onglet() : calques());
     inspecteur();
   }
 
@@ -271,10 +271,10 @@ const Panneaux = (() => {
     const blocs = [];
     // En-tête : nom
     const nom = el('input', { type: 'text', value: n.nom, className: 'nom-calque', onchange: () => set(() => { n.nom = nom.value.trim() || n.nom; }) });
-    blocs.push(el('div', { className: 'insp-tete' }, ico(ICONES[n.type]), nom, el('span', { className: 'type', textContent: estSection ? 'Section' : Doc.NOMS[n.type] })));
+    blocs.push(el('div', { className: 'insp-tete' }, ico(ICONES[n.type]), nom, el('span', { className: 'type', textContent: estSection && n.type === 'cadre' ? 'Section' : Doc.NOMS[n.type] })));
 
     // Place
-    if (estSection) {
+    if (n.type === 'bloc' && estSection) { /* un bloc posé comme section : il prend toute la largeur */ } else if (estSection) {
       blocs.push(section('Taille',
         rangee(champ('Hauteur', select([['fixe', 'Au moins…'], ['auto', 'Selon le contenu']], n.hauteur, (v) => set(() => { n.hauteur = v; }))),
           n.hauteur === 'fixe' ? champ('Px', nombre(n.hpx, (v) => set(() => { n.hpx = v; }), { min: 20, max: 4000, unite: 'px' })) : null),
@@ -316,6 +316,9 @@ const Panneaux = (() => {
 
     // Style
     const st = [];
+    if (n.type === 'formulaire') st.push(rangee(champ('Bouton', couleur(n.fond, (v, f) => set(() => { n.fond = v; }, f && 'fond'))), champ('Texte du bouton', couleur(n.couleur, (v, f) => set(() => { n.couleur = v; }, f && 'couleur')))),
+      champ('Arrondi', curseur(n.rayon || 0, (v) => set(() => { n.rayon = v; }, 'rayon'), { min: 0, max: 40, unite: ' px' })),
+      rangee(champ('Taille du texte', nombre(n.taille, (v) => set(() => { n.taille = v; }), { min: 10, max: 32, unite: 'px' })), champ('Écart', nombre(n.ecart, (v) => set(() => { n.ecart = v; }), { min: 0, max: 80, unite: 'px' }))));
     if (['cadre', 'forme', 'bouton', 'texte'].includes(n.type)) st.push(champ(n.type === 'forme' ? 'Remplissage' : 'Fond', couleur(n.fond, (v, f) => set(() => { n.fond = v; }, f && 'fond'))));
     if (n.type === 'forme') st.push(champ('Forme', select(Object.entries(Rendu.LIBELLES_FORMES), n.forme, (v) => set(() => { n.forme = v; if (Object.values(Rendu.LIBELLES_FORMES).includes(n.nom)) n.nom = Rendu.LIBELLES_FORMES[v]; }))));
     if (['cadre', 'forme', 'bouton', 'image'].includes(n.type)) {
@@ -325,7 +328,7 @@ const Panneaux = (() => {
     }
     if (n.type === 'cadre') st.push(champ('Ombre', puces([['aucune', 'Aucune'], ['douce', 'Douce'], ['forte', 'Forte']], n.ombre, (v) => set(() => { n.ombre = v; }))));
     st.push(champ('Opacité', curseur(n.opacite ?? 100, (v) => set(() => { n.opacite = v; }, 'opacite'), { min: 0, max: 100, unite: ' %' })));
-    blocs.push(section('Style', ...st));
+    if (n.type !== 'bloc') blocs.push(section('Style', ...st));
     if (n.type === 'forme') blocs.push(el('button', { className: 'button small large', title: 'La forme devient un cadre découpé : ce que tu y mets (photo, texte) prend sa forme', onclick: () => set(() => {
       n.type = 'cadre';
       Object.assign(n, { ...structuredClone(Doc.DEFAUTS.cadre), ...n, decoupe: n.forme === 'rect' ? 'aucune' : n.forme, disposition: 'libre', marge: 0, enfants: [] });
@@ -351,8 +354,17 @@ const Panneaux = (() => {
         t.push(champ('Alignement', puces([['gauche', 'Gauche'], ['centre', 'Centre'], ['droite', 'Droite'], ['justifie', 'Justifié']], n.alignement, (v) => set(() => { n.alignement = v; }))));
         t.push(champ('Interligne', curseur(n.interligne, (v) => set(() => { n.interligne = v; }, 'interligne'), { min: 0.9, max: 2.4, pas: 0.05 })));
       }
-      if (n.type === 'menu') t.push(champ('Écart entre les liens', nombre(n.ecart, (v) => set(() => { n.ecart = v; }), { min: 0, max: 120, unite: 'px' })));
+      if (n.type === 'menu') {
+        t.push(champ('Écart entre les liens', nombre(n.ecart, (v) => set(() => { n.ecart = v; }), { min: 0, max: 120, unite: 'px' })));
+        t.push(el('label', { className: 'case' }, el('input', { type: 'checkbox', checked: n.burger, onchange: (e) => set(() => { n.burger = e.target.checked; }) }), ' Sur téléphone, replier derrière ☰'));
+      }
       blocs.push(section(n.type === 'menu' ? 'Menu (toutes les pages)' : 'Texte', ...t));
+    }
+
+    if (n.type === 'formulaire') blocs.push(...inspecteurFormulaire(n, set));
+    if (n.type === 'bloc') {
+      blocs.push(section('Bloc Bifrost',
+        el('p', { className: 'aide', textContent: `« ${n.source || n.nom} », gardé tel quel : ses textes et photos se modifient dans Bifrost ou dans Rune, après l'export. Il se range comme une section.` })));
     }
 
     // Lien d'un bouton
@@ -362,7 +374,8 @@ const Panneaux = (() => {
       const url = el('input', { type: 'text', value: estUrl ? n.lien : '', placeholder: 'https://… ou tel:… ou mailto:…', hidden: !estUrl, onchange: () => set(() => { n.lien = url.value.trim(); }) });
       blocs.push(section('Lien', select(choix, estUrl ? 'url' : n.lien, (v) => {
         if (v === 'url') { url.hidden = false; url.focus(); } else set(() => { n.lien = v; });
-      }), url));
+      }), url,
+      champ('Au survol de la souris', select([['aucun', 'Rien'], ['eclaircir', 'S\'éclaircit'], ['assombrir', 'S\'assombrit'], ['soulever', 'Se soulève'], ['inverser', 'Couleurs inversées']], n.survol || 'aucun', (v) => set(() => { n.survol = v; })))));
     }
 
     // Image
@@ -372,6 +385,9 @@ const Panneaux = (() => {
         el('div', { className: 'image-apercu' }, img ? el('img', { src: img.data, alt: '' }) : el('span', { textContent: 'Aucune image (zone d\'attente)' })),
         rangee(el('button', { className: 'button small', onclick: async () => { const f = await choisirFichierImage(); if (f) Toile.mettreImage(n.id, f); } }, ico('folder-opened'), img ? ' Changer' : ' Choisir'),
           img ? el('button', { className: 'button small', onclick: () => set(() => { n.image = ''; }) }, ico('close'), ' Retirer') : null),
+        img ? el('button', { className: 'button small large', title: 'Ouvre la photo dans Skald : quand tu l\'enregistres là-bas, elle se met à jour ici', onclick: async () => {
+          try { await window.drog.ouvrirDansSkald(n.image, img.data, img.nom); notify('Ouverte dans Skald : enregistre-la (Ctrl+S) pour la mettre à jour ici'); } catch (err) { notify(err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), 'error'); }
+        } }, ico('edit'), ' Retoucher dans Skald') : null,
         champ('Remplir', puces([['couvrir', 'Couvrir (recadre)'], ['contenir', 'Contenir (entière)']], n.ajustement, (v) => set(() => { n.ajustement = v; }))),
         champ('Zoom', curseur(n.zoom, (v) => set(() => { n.zoom = v; }, 'zoom'), { min: 50, max: 300, unite: ' %' })),
         champ('Cadrage horizontal', curseur(n.px, (v) => set(() => { n.px = v; }, 'px'), { min: 0, max: 100, unite: ' %' })),
@@ -402,7 +418,8 @@ const Panneaux = (() => {
         }))),
         n.bf ? champ('Clé', cle, n.bf.type === 'liste' ? 'Chaque élément du cadre devient un élément de la liste.' : null) : null,
         ...alertes.map((a) => el('div', { className: 'alerte', textContent: a.texte })))
-        : el('p', { className: 'aide', textContent: n.type === 'menu' ? 'Chaque lien du menu est modifiable (menu.<page>).' : 'Décoratif : rien à modifier pour le client.' })));
+        : el('p', { className: 'aide', textContent: n.type === 'menu' ? 'Chaque lien du menu est modifiable (menu.<page>).' : n.type === 'formulaire' ? 'Les messages arrivent dans Bifrost (formulaire « ' + n.cle + ' »).' : n.type === 'bloc' ? 'Déjà flaggé par Bifrost.' : 'Décoratif : rien à modifier pour le client.' }),
+      n.type === 'cadre' ? el('button', { className: 'button small large', title: 'Le range dans « Mes blocs » de ta bibliothèque Bifrost : tu le retrouves dans Drög, Rune et le mode dev de Bifrost', onclick: () => Blocs.enregistrer(n) }, ico('package'), ' Enregistrer comme bloc') : null));
 
     // Téléphone et actions
     blocs.push(section('Téléphone', el('label', { className: 'case' }, el('input', { type: 'checkbox', checked: n.masqueTel, onchange: (e) => set(() => { n.masqueTel = e.target.checked; }) }), ' Masquer sur téléphone')));
@@ -410,6 +427,23 @@ const Panneaux = (() => {
       el('button', { className: 'button small', title: 'Ctrl+D', onclick: () => App.dupliquer() }, ico('copy'), ' Dupliquer'),
       el('button', { className: 'button small danger', title: 'Suppr', onclick: () => App.supprimer() }, ico('trash'), ' Supprimer')));
     return blocs;
+  }
+
+  // Les champs d'un formulaire : libellé, type, obligatoire ; ajouter, retirer, monter.
+  function inspecteurFormulaire(n, set) {
+    const TYPES = [['texte', 'Texte court'], ['email', 'E-mail'], ['tel', 'Téléphone'], ['message', 'Message (plusieurs lignes)']];
+    const lignes = n.champs.map((ch, i) => el('div', { className: 'champ-form' },
+      el('input', { type: 'text', value: ch.libelle, onchange: (e) => set(() => { ch.libelle = e.target.value.trim() || ch.libelle; }) }),
+      select(TYPES, ch.type, (v) => set(() => { ch.type = v; })),
+      el('label', { className: 'case', title: 'Obligatoire' }, el('input', { type: 'checkbox', checked: ch.requis, onchange: (e) => set(() => { ch.requis = e.target.checked; }) }), ' *'),
+      i > 0 ? bouton('arrow-up', 'Monter', () => set(() => { n.champs.splice(i, 1); n.champs.splice(i - 1, 0, ch); })) : el('span'),
+      n.champs.length > 1 ? bouton('trash', 'Retirer', () => set(() => { n.champs.splice(i, 1); })) : el('span')));
+    return [section('Formulaire',
+      champ('Nom (dans Bifrost)', el('input', { type: 'text', value: n.cle, onchange: (e) => set(() => { n.cle = e.target.value.trim(); }) }), 'Les messages de ce formulaire arrivent sous ce nom.'),
+      el('div', { className: 'sous-titre', textContent: 'Champs' }), ...lignes,
+      el('button', { className: 'button small large', onclick: () => set(() => { n.champs.push({ libelle: 'Champ', type: 'texte', requis: false }); }) }, ico('add'), ' Ajouter un champ'),
+      champ('Bouton d\'envoi', el('input', { type: 'text', value: n.envoyer, onchange: (e) => set(() => { n.envoyer = e.target.value.trim() || n.envoyer; }) })),
+      champ('Page de remerciement', select([['', 'Message de Bifrost'], ...E().doc.pages.map((p) => [p.fichier, p.nom])], n.merci || '', (v) => set(() => { n.merci = v; }))))];
   }
 
   // Passer un cadre d'une disposition à l'autre en gardant ses enfants à peu près à leur place.
@@ -457,5 +491,6 @@ const Panneaux = (() => {
     return s;
   }
 
-  return { init, rendre, menuFormes, focusNote };
+  const ouvrirOnglet = (o) => { onglet = o; rendre(); };
+  return { init, rendre, menuFormes, focusNote, ouvrirOnglet, champ, section, bouton, select };
 })();

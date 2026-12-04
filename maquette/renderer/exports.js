@@ -126,11 +126,15 @@ const Exports = (() => {
       const page = document.createElement('div');
       page.className = 'drog-page';
       ombre.append(style, page);
+      // Seuls les liens sont interceptés : le menu ☰ et les champs d'un formulaire restent utilisables.
       ombre.addEventListener('click', (e) => {
+        const chemin = e.composedPath();
+        if (!chemin.some((x) => x.tagName === 'A')) return;
         e.preventDefault();
-        const a = e.composedPath().find((x) => x.dataset && x.dataset.page);
+        const a = chemin.find((x) => x.dataset && x.dataset.page);
         if (a) montrer(a.dataset.page);
       });
+      ombre.addEventListener('submit', (e) => { e.preventDefault(); notify('Dans le vrai site, ce message arrivera dans Bifrost.', 'info', 2500); });
       pres = { hote, style, page, pageId: null };
       $('#pres-fermer').addEventListener('click', fermer);
       $('#pres-avant').addEventListener('click', () => suivante(-1));

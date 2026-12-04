@@ -9,7 +9,7 @@ const Modeles = (() => {
     const s = Doc.section({ nom: 'Entête', balise: 'header', disposition: 'ligne', hauteur: 'auto', marge: 20, contenu: 'centre', aligner: 'centre', justifier: 'entre', fond: 'var:principale', telephone: 'garder' });
     s.enfants.push(
       texte('Nom du site', 'Mon site', { niveau: 'p', taille: 22, graisse: 700, couleur: '#ffffff', police: 'titres', bf: { cle: 'site.nom', type: 'texte' } }),
-      N('menu', { nom: 'Menu', couleur: '#ffffff', masqueTel: true }),
+      N('menu', { nom: 'Menu', couleur: '#ffffff' }),
       N('bouton', { nom: 'Bouton contact', texte: 'Nous contacter', bf: { cle: 'entete.bouton', type: 'lien' } }),
     );
     return s;

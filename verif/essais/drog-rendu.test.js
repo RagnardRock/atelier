@@ -66,3 +66,50 @@ test('Drög : les clés en double sont signalées', () => {
   assert.equal(a.length, 1);
   assert.match(a[0].texte, /accueil\.titre/);
 });
+
+test('Drög : formulaire branché sur Bifrost, menu ☰ et survol des boutons', () => {
+  const d = Modeles.vitrine('X');
+  const s = Doc.section({ disposition: 'colonne', hauteur: 'auto' });
+  s.enfants.push(Doc.noeud('formulaire', { nom: 'Contact', merci: 'contact.html' }));
+  d.pages[0].racine.enfants.push(s);
+  const fichiers = Rendu.site(structuredClone(d));
+  const index = fichiers.find((f) => f.rel === 'index.html').texte;
+  assert.match(index, /<form class="contact" data-bf-formulaire="contact" data-bf-merci="contact.html">/);
+  assert.match(index, /<input type="email" name="email" required>/);
+  assert.match(index, /<textarea name="message" rows="5" required><\/textarea>/);
+  assert.match(index, /<label for="menu-ouvrir" aria-label="Ouvrir le menu">☰<\/label>/);
+  const css = fichiers.find((f) => f.rel === 'assets/style.css').texte;
+  assert.match(css.slice(css.indexOf('@media (max-width: 640px)')), /\.menu > input:checked ~ ul \{ display: flex; \}/);
+  assert.match(css, /\.bouton-contact:hover \{ filter: brightness\(1\.1\); \}/);
+  assert.deepEqual([...Doc.verifier(d)], []);
+});
+
+test('Drög : un cadre part en bloc Bifrost et revient modifiable', () => {
+  const d = Modeles.vitrine('X');
+  const services = d.pages[0].racine.enfants[2];
+  const html = Rendu.bloc(d, services, 'Services en cartes');
+  assert.match(html, /^<section class="drog-services-en-cartes-services" data-drog="/);
+  assert.match(html, /<style>[\s\S]*var\(--c-doux, #f4f1ec\)[\s\S]*<\/style>/);
+  assert.match(html, /data-bf-liste="services"/);
+  assert.match(html, /src="assets\/bifrost-attente\.svg"/);
+  const brut = /data-drog="([^"]*)"/.exec(html)[1].replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const donnees = JSON.parse(brut);
+  assert.equal(donnees.noeud.nom, 'Services');
+  assert.ok(donnees.couleurs.some((c) => c.id === 'doux'));
+});
+
+test('Drög : un bloc fourni par Bifrost garde son HTML et sa feuille à l\'export', () => {
+  const d = Doc.nouveau('X');
+  d.bifrost = { css: '.bfb { padding: 40px; }', attente: '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+  d.pages[0].racine.enfants.push(Doc.noeud('bloc', { nom: 'Cartes', html: '<section class="bfb"><h2 data-bf="cartes.titre">T</h2><img src="assets/bifrost-attente.svg" alt=""></section>', largeur: 'remplir' }));
+  const fichiers = Rendu.site(structuredClone(d));
+  const index = fichiers.find((f) => f.rel === 'index.html').texte;
+  assert.match(index, /<link rel="stylesheet" href="assets\/bifrost-blocs\.css">/);
+  assert.match(index, /<h2 data-bf="cartes\.titre">T<\/h2>/);
+  assert.match(index, /src="assets\/bifrost-attente\.svg"/);
+  assert.ok(fichiers.some((f) => f.rel === 'assets/bifrost-blocs.css'));
+  assert.ok(Doc.clesPrises(d).includes('cartes'));
+  // Dans l'éditeur, la feuille des blocs suit la largeur de la planche.
+  d.bifrost.css = '@media (min-width: 800px) { .bfb { padding: 80px; } }';
+  assert.match(Rendu.feuilleEditeur(d, Rendu.page(d, d.pages[0]), 'final'), /@container drog \(min-width: 800px\)/);
+});

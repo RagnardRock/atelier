@@ -69,7 +69,12 @@ const Rendu = (() => {
     const o = { mode: 'editeur', rendu: 'final', images: 'data', notes: false, classes: null, ...opts };
     o.coul = (v) => {
       if (!v) return null;
-      if (String(v).startsWith('var:')) return `var(--c-${v.slice(4)})`;
+      if (String(v).startsWith('var:')) {
+        const id = v.slice(4);
+        if (!o.repli) return `var(--c-${id})`;
+        const c = d.couleurs.find((x) => x.id === id);
+        return c ? `var(--c-${id}, ${c.valeur})` : `var(--c-${id})`;
+      }
       return v;
     };
     o.largeurs = mesurer(page.racine, d.largeur || 1280);
@@ -84,7 +89,7 @@ const Rendu = (() => {
       const cle = o.partage.get(n.id);
       if (cle && o.classes.has(cle)) return o.classes.get(cle);
       if (!o.classes.has(n.id)) {
-        const base = Doc.slug(n.nom, n.type);
+        const base = (o.prefixe || '') + Doc.slug(n.nom, n.type);
         let c = base, i = 2;
         while (o.utilisees.has(c)) c = `${base}-${i++}`;
         o.utilisees.add(c);
@@ -179,6 +184,9 @@ const Rendu = (() => {
       if (c) base.push(`color: ${c}`);
       if (n.rayon) base.push(`border-radius: ${n.rayon}px`);
       base.push(bordure ? `border: ${bordure}` : 'border: 0');
+      if (n.survol && n.survol !== 'aucun') base.push('transition: filter .15s, transform .15s, box-shadow .15s, background .15s, color .15s');
+    } else if (n.type === 'formulaire') {
+      base.push('display: flex', 'flex-direction: column', `gap: ${n.ecart}px`, 'font-family: var(--police-texte)', `font-size: ${n.taille}px`, 'margin: 0');
     } else if (n.type === 'menu') {
       base.push(`font-family: var(--police-texte)`, `font-size: ${n.taille}px`, `font-weight: ${n.graisse}`);
       const c = o.coul(n.couleur);
@@ -201,7 +209,29 @@ const Rendu = (() => {
       return [`${c} svg { display: block; width: 100%; height: 100%; overflow: visible; }`, `${c} svg > * { fill: ${fond}${trait}; }`];
     }
     if (n.type === 'menu') {
-      return [`${c} ul { display: flex; flex-wrap: wrap; gap: 8px ${n.ecart}px; margin: 0; padding: 0; list-style: none; }`, `${c} a { color: inherit; text-decoration: none; }`, `${c} a[aria-current] { text-decoration: underline; text-underline-offset: 4px; }`];
+      const r = [`${c} ul { display: flex; flex-wrap: wrap; gap: 8px ${n.ecart}px; margin: 0; padding: 0; list-style: none; }`, `${c} a { color: inherit; text-decoration: none; }`, `${c} a[aria-current] { text-decoration: underline; text-underline-offset: 4px; }`];
+      if (n.burger) r.push(`${c} > input, ${c} > label { display: none; }`, `${c} > label { cursor: pointer; font-size: 1.7em; line-height: 1; user-select: none; }`);
+      return r;
+    }
+    if (n.type === 'bouton' && n.survol && n.survol !== 'aucun') {
+      const fond = o.coul(n.fond) || 'transparent', coul = o.coul(n.couleur) || 'inherit';
+      const effet = {
+        eclaircir: 'filter: brightness(1.1)',
+        assombrir: 'filter: brightness(.88)',
+        soulever: 'transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.18)',
+        inverser: `background: ${coul === 'inherit' ? 'transparent' : coul}; color: ${fond}; box-shadow: inset 0 0 0 2px ${fond}`,
+      }[n.survol];
+      return effet ? [`${c}:hover { ${effet}; }`] : [];
+    }
+    if (n.type === 'formulaire') {
+      const fond = o.coul(n.fond) || '#333', coul = o.coul(n.couleur) || '#fff';
+      return [
+        `${c} label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }`,
+        `${c} input, ${c} textarea { font: inherit; font-weight: 400; padding: .7em .85em; border: 1px solid #c8ccd2; border-radius: ${n.rayon}px; background: #fff; color: #222; width: 100%; box-sizing: border-box; }`,
+        `${c} textarea { min-height: 7em; resize: vertical; }`,
+        `${c} button { align-self: flex-start; font: inherit; font-weight: 700; padding: .75em 1.5em; border: 0; border-radius: ${n.rayon}px; background: ${fond}; color: ${coul}; cursor: pointer; }`,
+        `${c} button:hover { filter: brightness(1.1); }`,
+      ];
     }
     return [];
   }
@@ -217,6 +247,7 @@ const Rendu = (() => {
     }
     if (o.mode === 'export' && n.bf && n.bf.type === 'liste' && n.bf.cle) a += ` data-bf-liste="${esc(n.bf.cle)}"`;
     if (o.mode === 'export' && o.elementDeListe) a += ' data-bf-element';
+    if (o.mode === 'export' && n.type === 'formulaire' && n.cle) a += ` data-bf-formulaire="${esc(n.cle)}"${n.merci ? ` data-bf-merci="${esc(n.merci)}"` : ''}`;
     return a + extra;
   }
 
@@ -293,10 +324,46 @@ const Rendu = (() => {
         const nav = o.mode !== 'export' ? ` data-page="${p.id}"` : '';
         return `${pad}    <li><a href="${esc(p.fichier)}"${bf}${courant}${nav}>${esc(p.nom)}</a></li>`;
       }).join('\n');
-      out = `${pad}<nav${attributs({ ...n, bf: null }, o, ' aria-label="Menu principal"')}>\n${pad}  <ul>\n${liens}\n${pad}  </ul>\n${pad}</nav>`;
+      let burger = '';
+      if (n.burger) {
+        // Sur téléphone, les liens se replient derrière ☰ (sans script : une case à cocher et son libellé).
+        const c = `.${o.classe(n)}`, id = `${o.classe(n)}-ouvrir`;
+        burger = `${pad}  <input type="checkbox" id="${id}" aria-hidden="true">\n${pad}  <label for="${id}" aria-label="Ouvrir le menu">☰</label>\n`;
+        // Le menu ouvert se déroule sous la section qui le contient, de toute sa largeur.
+        regles.tel.push(`${c} { position: static !important; }`, `${c} > label { display: block; }`, `${c} > ul { display: none; position: absolute; z-index: 30; top: calc(100% - 6px); left: 12px; right: 12px; flex-direction: column; gap: 14px; padding: 16px 20px; background: #fff; color: #1f2a33; border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.22); }`, `${c} > input:checked ~ ul { display: flex; }`);
+      }
+      out = `${pad}<nav${attributs({ ...n, bf: null }, o, ' aria-label="Menu principal"')}>\n${burger}${pad}  <ul>\n${liens}\n${pad}  </ul>\n${pad}</nav>`;
+    } else if (n.type === 'formulaire') {
+      const noms = new Set();
+      const champs = (n.champs || []).map((ch) => {
+        const type = ch.type === 'email' ? 'email' : ch.type === 'tel' ? 'tel' : 'text';
+        let nom = ch.type === 'email' ? 'email' : ch.type === 'tel' ? 'telephone' : Doc.slug(ch.libelle, 'champ').replace(/-/g, '_'), k = 2;
+        while (noms.has(nom)) nom = `${nom}_${k++}`;
+        noms.add(nom);
+        const req = ch.requis ? ' required' : '';
+        const off = o.mode === 'editeur' ? ' tabindex="-1"' : '';
+        const champ = ch.type === 'message' ? `<textarea name="${nom}" rows="5"${req}${off}></textarea>` : `<input type="${type}" name="${nom}"${req}${off}>`;
+        return `${pad}  <label>${esc(ch.libelle)} ${champ}</label>`;
+      }).join('\n');
+      out = `${pad}<form${attributs(n, o)}>\n${champs}\n${pad}  <button type="submit"${o.mode === 'editeur' ? ' tabindex="-1"' : ''}>${esc(n.envoyer)}</button>\n${pad}</form>`;
+    } else if (n.type === 'bloc') {
+      let h = String(n.html || '');
+      if (o.images !== 'fichiers') h = h.split('assets/bifrost-attente.svg').join(attenteBloc(d));
+      if (o.mode === 'editeur') h = h.replace(/<(input|textarea|button|select|a)\b/g, '<$1 tabindex="-1"');
+      out = `${pad}<div${attributs(n, o)}>\n${h.split('\n').map((l) => pad + '  ' + l.trim()).join('\n')}\n${pad}</div>`;
     } else out = '';
     return out;
   }
+
+  // L'image d'attente des blocs Bifrost (la leur si on l'a reçue, sinon la nôtre).
+  const attenteBloc = (d) => (d.bifrost && d.bifrost.attente ? `data:image/svg+xml,${encodeURIComponent(d.bifrost.attente)}` : ATTENTE);
+  const aDesBlocs = (d) => d.pages.some((p) => [...Doc.parcourir(p.racine)].some((x) => x.n.type === 'bloc'));
+  // La feuille des blocs Bifrost, pour une page seule (ou la planche de l'éditeur : @media devient @container).
+  const feuilleBlocs = (d, editeur = false) => {
+    if (!d.bifrost || !d.bifrost.css || !aDesBlocs(d)) return '';
+    const css = d.bifrost.css.split('bifrost-attente.svg').join('');
+    return editeur ? css.replace(/@media\s*([^{]*\(\s*(?:min|max)-width[^{]*)\{/g, '@container drog $1{') : css;
+  };
 
   const ATTENTE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" preserveAspectRatio="none"><rect width="400" height="300" fill="#dcdfe3"/><path d="M0 0L400 300M400 0L0 300" stroke="#b9bec5" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>')}`;
 
@@ -331,13 +398,16 @@ const Rendu = (() => {
   const RESET = (r) => [
     `${r}, ${r} * { box-sizing: border-box; }`,
     `${r} { position: relative; width: 100%; margin: 0; overflow-x: clip; font-family: var(--police-texte); color: var(--c-encre, #1f2a33); background: var(--c-fond, #fff); }`,
-    `${r} h1, ${r} h2, ${r} h3, ${r} h4, ${r} p { margin: 0; }`,
-    `${r} img { display: block; max-width: none; }`,
+    // :where() : sans poids, pour que la feuille des blocs Bifrost (.bfb h2…) garde la main.
+    `${r} :where(h1, h2, h3, h4, p) { margin: 0; }`,
+    `${r} :where(img) { display: block; max-width: none; }`,
   ].join('\n');
 
   function variables(d) {
     const lignes = d.couleurs.map((c) => `  --c-${c.id}: ${c.valeur};`);
     lignes.push(`  --police-titres: ${d.polices.titres};`, `  --police-texte: ${d.polices.texte};`);
+    // Les blocs fournis par Bifrost prennent l'accent du site.
+    if (d.couleurs.some((c) => c.id === 'accent')) lignes.push('  --bf-accent: var(--c-accent);');
     return lignes.join('\n');
   }
 
@@ -368,6 +438,7 @@ const Rendu = (() => {
     return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(p.nom)}</title><style>
 :root {\n${variables(d)}\n}
 html, body { margin: 0; }
+${feuilleBlocs(d)}
 ${RESET('.page')}
 ${r.css}
 ${cssRendu(opts.rendu, '.page')}
@@ -389,6 +460,7 @@ ${CSS_NOTES('.page')}
     return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${esc(d.nom)}</title><style>
 :root {\n${variables(d)}\n}
 html, body { margin: 0; background: #fff; }
+${feuilleBlocs(d)}
 ${RESET('.page')}
 ${styles.join('\n')}
 ${cssRendu(opts.rendu, '.page')}
@@ -418,6 +490,11 @@ ${CSS_NOTES('.page')}
       fichiers.push({ rel: `assets/images/${nom}`, base64: img.data.slice(m[0].length) });
     }
     fichiers.push({ rel: 'assets/images/attente.svg', texte: decodeURIComponent(ATTENTE.slice('data:image/svg+xml,'.length)) });
+    const blocs = aDesBlocs(d) && d.bifrost && d.bifrost.css;
+    if (blocs) {
+      fichiers.push({ rel: 'assets/bifrost-blocs.css', texte: d.bifrost.css });
+      fichiers.push({ rel: 'assets/bifrost-attente.svg', texte: d.bifrost.attente || decodeURIComponent(ATTENTE.slice('data:image/svg+xml,'.length)) });
+    }
     for (const p of d.pages) {
       const r = page(d, p, { mode: 'export', images: 'fichiers', classes, utilisees, indent: 2 });
       styles.push(`/* ${p.nom} (${p.fichier}) */\n${r.css}`);
@@ -430,7 +507,7 @@ ${CSS_NOTES('.page')}
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(p.nom)} | ${esc(d.nom)}</title>
   <link rel="stylesheet" href="assets/bf-theme.css">
-  <link rel="stylesheet" href="assets/style.css">
+${blocs ? '  <link rel="stylesheet" href="assets/bifrost-blocs.css">\n' : ''}  <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
   <div class="page">
@@ -447,10 +524,40 @@ ${r.html}
     return fichiers;
   }
 
+  // Un élément de la maquette en bloc pour la bibliothèque Bifrost (« Mes blocs ») : son HTML flaggé, avec
+  // sa feuille dans un <style> (classes préfixées pour ne gêner personne, couleurs du thème avec repli),
+  // les photos remplacées par l'image d'attente, et data-drog (l'élément lui-même) pour que Drög le
+  // retrouve modifiable quand on l'insère dans une autre maquette.
+  // parentLibre : il était placé librement (x, y, l, h) ; il prend alors sa hauteur dessinée.
+  function bloc(d, n, nom, parentLibre = false) {
+    const c = structuredClone(n);
+    for (const { n: x } of Doc.parcourir(c)) if (x.type === 'image') x.image = '';
+    const enSection = c.type === 'cadre';
+    if (parentLibre && c.h) { c.hpx = c.h; c.hauteur = 'fixe'; }
+    c.largeur = 'remplir';
+    if (enSection && c.balise === 'div') c.balise = 'section';
+    const racine = { ...Doc.noeud('cadre', { disposition: 'colonne', ecart: 0, marge: 0 }), enfants: [c] };
+    const p = { id: 'bloc', nom, fichier: 'bloc.html', racine, notes: [] };
+    const prefixe = `drog-${Doc.slug(nom, 'bloc').slice(0, 24)}-`;
+    const r = page(d, p, { mode: 'export', images: 'fichiers', repli: true, prefixe });
+    const racineCss = `.${r.classes.get(c.id)}`;
+    const cssBloc = [
+      `${racineCss}, ${racineCss} * { box-sizing: border-box; }`,
+      `${racineCss} :where(h1, h2, h3, h4, p) { margin: 0; }`,
+      r.css.replace(/^\.page \{[^}]*\}\n?/, '').replace(/var\(--police-(titres|texte)\)/g, 'var(--police-$1, inherit)'),
+    ].join('\n');
+    const utilisees = new Set(d.couleurs.filter((x) => JSON.stringify(c).includes(`"var:${x.id}"`)).map((x) => x.id));
+    const donnees = { drog: 1, noeud: c, couleurs: d.couleurs.filter((x) => utilisees.has(x.id)) };
+    let html = r.html.replace(/assets\/images\/attente\.svg/g, 'assets/bifrost-attente.svg').trim();
+    html = html.replace(/^<([a-z0-9]+)([^>]*)>/i, (m, b, attrs) => `<${b}${attrs} data-drog="${esc(JSON.stringify(donnees))}">\n<style>\n${cssBloc}\n</style>`);
+    return html;
+  }
+
   // Pour l'éditeur : la feuille complète de la planche (variables + page + rendu + annotations).
   function feuilleEditeur(d, r, rendu) {
     return `:host { all: initial; display: block; }
 .drog-page { container: drog / inline-size; ${variables(d).replace(/\n/g, ' ')} }
+${feuilleBlocs(d, true)}
 ${RESET('.drog-page')}
 .drog-page { min-height: 100%; }
 ${r.css}
@@ -462,5 +569,5 @@ ${CSS_NOTES('.drog-page')}
 .drog-page a { cursor: default; }`;
   }
 
-  return { TAB, TEL, FORMES, LIBELLES_FORMES, clipPath, page, document, pdf, site, feuilleEditeur, variables, mesurer, ATTENTE };
+  return { bloc, TAB, TEL, FORMES, LIBELLES_FORMES, clipPath, page, document, pdf, site, feuilleEditeur, variables, mesurer, ATTENTE };
 })();

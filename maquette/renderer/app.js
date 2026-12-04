@@ -232,7 +232,7 @@ const App = (() => {
   }
 
   // --- Raccourcis ---
-  const OUTILS_TOUCHES = { v: 'selection', h: 'main', f: 'cadre', u: 'forme', t: 'texte', k: 'image', b: 'bouton', m: 'menu', p: 'note' };
+  const OUTILS_TOUCHES = { v: 'selection', h: 'main', f: 'cadre', u: 'forme', t: 'texte', k: 'image', b: 'bouton', m: 'menu', g: 'formulaire', p: 'note' };
   function clavier(e) {
     if (!etat.doc || Dialogs.isOpen() || !$('#presentation').hidden) return;
     const saisie = e.target.closest('input, textarea, select, [contenteditable]') || Toile.enEdition();
@@ -294,6 +294,14 @@ const App = (() => {
     document.addEventListener('keydown', clavier);
     document.addEventListener('keyup', (e) => { if (e.key === ' ') Toile.espace(false); });
     api.onFichierExterne((c) => ouvrir(c));
+    // Une photo retouchée dans Skald (enregistrée là-bas) remplace celle de la maquette.
+    api.onImageRetouchee((id, data) => {
+      if (!etat.doc || !etat.doc.images[id]) return;
+      etat.doc.images[id] = { ...etat.doc.images[id], data };
+      marquerModifie();
+      rafraichir();
+      notify('Photo mise à jour depuis Skald', 'success', 1600);
+    });
     api.onEnregistrerPuisFermer(async () => { if (await enregistrer()) api.fermer(); });
     const demarrage = await api.demarrage().catch(() => null);
     if (demarrage) await ouvrir(demarrage);

@@ -4,7 +4,7 @@
 // - site pour Rune : les fichiers HTML/CSS/images préparés par l'interface sont écrits dans un dossier.
 // Tout le dessin (la toile, les calques, l'inspecteur) se passe dans l'interface (renderer/).
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Menu, net, safeStorage, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
@@ -239,6 +239,63 @@ handle('rune:ouvrir', async (_e, dossier) => {
 });
 
 const { creerGithub, LimiteGithub } = require('./commun/github');
+
+// --- Bifrost : la bibliothèque de blocs (voir bifrost.js) ---
+require('./bifrost').register({ handle, app, safeStorage, log });
+
+// --- Retoucher une image dans Skald ---
+// L'image est écrite dans %APPDATA%\atelier-maquette\images\<id>.<ext>, Skald l'ouvre, et chaque fois
+// que tu l'enregistres dans Skald, Drög la reprend (surveillance du dossier, comme Brokk).
+function trouverOutil(nom, dossierClone) {
+  const candidats = [];
+  if (process.env.LOCALAPPDATA) candidats.push(path.join(process.env.LOCALAPPDATA, 'Programs', nom, `${nom}.exe`));
+  candidats.push(path.join(os.homedir(), 'AppData', 'Local', 'Programs', nom, `${nom}.exe`));
+  const exe = candidats.find((c) => fsSync.existsSync(c));
+  if (exe) return { exe, args: [] };
+  const clone = path.join(__dirname, '..', dossierClone);
+  if (!app.isPackaged && fsSync.existsSync(path.join(clone, 'node_modules', 'electron'))) {
+    const electron = require(path.join(clone, 'node_modules', 'electron'));
+    return { exe: electron, args: [clone] };
+  }
+  return null;
+}
+const imagesSuivies = new Map(); // chemin → { id, sender, delai }
+let surveillanceImages = null;
+handle('skald:ouvrir', async (event, id, dataUrl, nom) => {
+  const m = /^data:image\/(png|jpe?g|webp|gif);base64,/.exec(String(dataUrl));
+  if (!m) throw new Error('Cette image ne peut pas s\'ouvrir dans Skald (SVG ou format inconnu)');
+  const dossier = path.join(app.getPath('userData'), 'images');
+  await fs.mkdir(dossier, { recursive: true });
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const fichier = path.join(dossier, `${String(id).replace(/[^a-z0-9_-]/gi, '')}-${(nom || 'image').replace(/\.[a-z0-9]+$/i, '').replace(/[^a-z0-9_-]+/gi, '-').slice(0, 40)}.${ext}`);
+  await fs.writeFile(fichier, Buffer.from(dataUrl.slice(m[0].length), 'base64'));
+  const skald = trouverOutil('Skald', 'retouche');
+  if (!skald) throw new Error('Skald n\'est pas installé sur ce PC (installe-le depuis Atelier)');
+  imagesSuivies.set(fichier, { id, sender: event.sender });
+  if (!surveillanceImages) {
+    surveillanceImages = fsSync.watch(dossier, (_t, f) => {
+      if (!f) return;
+      const full = path.join(dossier, f.toString());
+      const suivi = imagesSuivies.get(full);
+      if (!suivi) return;
+      clearTimeout(suivi.delai);
+      suivi.delai = setTimeout(async () => {
+        try {
+          const octets = await fs.readFile(full);
+          const type = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }[path.extname(full).slice(1)];
+          if (!suivi.sender.isDestroyed()) suivi.sender.send('skald:modifiee', suivi.id, `data:${type};base64,${octets.toString('base64')}`);
+        } catch (err) {
+          log('ERREUR', `Image retouchée illisible : ${err.message}`);
+        }
+      }, 800);
+    });
+    surveillanceImages.on('error', () => {});
+  }
+  spawn(skald.exe, [...skald.args, fichier], { detached: true, stdio: 'ignore' }).unref();
+  log('INFO', `Ouvert dans Skald : ${fichier}`);
+  return fichier;
+});
+
 // --- Mise à jour ---
 // Comme Skald, Drög tourne de deux façons et se met à jour selon celle utilisée :
 // - Installé avec Drog-Setup.exe (app.isPackaged) : on cherche sur GitHub la Release drog-vX.Y.Z
