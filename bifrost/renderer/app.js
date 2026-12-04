@@ -38,9 +38,20 @@ const App = (() => {
   }
 
   // --- Réglages ---
+  const ACCENTS = ['#a78bfa', '#e07a4a', '#5ad1e6', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];
+  async function appliquerTheme(c) {
+    if (c.accentColor) document.documentElement.style.setProperty('--accent', c.accentColor);
+    document.body.classList.toggle('glass', c.glass !== false);
+    const r = await api.setWindowTheme({ glass: c.glass !== false, blur: Boolean(c.windowBlur) }).catch(() => null);
+    document.body.classList.toggle('window-blur', Boolean(r && r.blur));
+    return Boolean(r && r.needsRestart);
+  }
   async function reglages() {
+    if (Dialogs.isOpen && Dialogs.isOpen()) return;
     const { config } = await api.readConfig();
     const version = await api.version();
+    const blurOk = await api.blurSupported().catch(() => false);
+    const pastilles = el('div', { className: 'accent-swatches' });
     const r = await Dialogs.form({
       title: 'Réglages de l\'appli Bifrost',
       width: 480,
@@ -48,13 +59,22 @@ const App = (() => {
       fields: [
         { key: 'adresse', label: 'Adresse de Bifrost', type: 'text', value: config.adresse },
         { key: 'rouvrir', label: 'Rouvrir la dernière page vue au démarrage', type: 'checkbox', value: config.rouvrir },
+        { key: 'accentColor', label: 'Couleur d\'accent', type: 'color', value: config.accentColor || ACCENTS[0] },
+        { type: 'element', element: pastilles },
+        { key: 'glass', label: 'Verre dépoli (glassmorphism)', type: 'checkbox', value: config.glass !== false },
+        { key: 'windowBlur', label: blurOk ? 'Flou de Windows 11 derrière la barre' : 'Flou de Windows 11 (non disponible ici)', type: 'checkbox', value: Boolean(config.windowBlur) },
         { type: 'info', text: `Ta connexion à Bifrost est gardée sur ce PC (Déconnexion, dans Bifrost, pour la quitter).\nZoom : Ctrl+molette, Ctrl+plus / moins, Ctrl+0.\nAppli Bifrost ${version}. Bifrost lui-même se met à jour tout seul sur le serveur.` },
       ],
+      onInput(values, f) {
+        if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
+        document.documentElement.style.setProperty('--accent', values.accentColor);
+      },
     });
-    if (!r) return;
+    if (!r) { appliquerTheme(config); return; }
     try {
       const avant = config.adresse;
-      const c = await api.writeConfig({ adresse: r.adresse, rouvrir: r.rouvrir });
+      const c = await api.writeConfig({ adresse: r.adresse, rouvrir: r.rouvrir, accentColor: r.accentColor, glass: r.glass, windowBlur: r.windowBlur });
+      if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de l\'appli.', 'info', 6000);
       if (c.adresse !== avant) {
         adresse = c.adresse;
         notify(`Adresse enregistrée : ${adresse}`, 'success');
@@ -68,6 +88,7 @@ const App = (() => {
   // --- Démarrage ---
   async function demarrer() {
     api.onError((message) => notify(message, 'error'));
+    api.readConfig().then(({ config }) => appliquerTheme(config)).catch(() => {});
     const d = await api.demarrage();
     adresse = d.adresse;
     $('#adresse-hote').textContent = new URL(adresse).host;

@@ -242,6 +242,7 @@ const App = (() => {
     if (ctrl && k === 'o') { e.preventDefault(); ouvrir(); return; }
     if (ctrl && k === 'n') { e.preventDefault(); nouveau(); return; }
     if (e.key === 'F5') { e.preventDefault(); Exports.presenter(); return; }
+    if (ctrl && e.key === ',') { e.preventDefault(); reglages(); return; }
     if (saisie) return;
     if (ctrl && k === 'z') { e.preventDefault(); e.shiftKey ? refaire() : annuler(); return; }
     if (ctrl && k === 'y') { e.preventDefault(); refaire(); return; }
@@ -265,14 +266,47 @@ const App = (() => {
     if (e.key === ' ') { e.preventDefault(); Toile.espace(true); }
   }
 
+  // --- Réglages (roue crantée, Ctrl+,) : les mêmes que les autres outils ---
+  const ACCENTS = ['#5ad1e6', '#8b7cf6', '#ff7a3d', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];
+  async function appliquerTheme(c) {
+    if (c.accentColor) document.documentElement.style.setProperty('--accent', c.accentColor);
+    document.body.classList.toggle('glass', c.glass !== false);
+    const r = await api.setWindowTheme({ glass: c.glass !== false, blur: Boolean(c.windowBlur) }).catch(() => null);
+    document.body.classList.toggle('window-blur', Boolean(r && r.blur));
+    return Boolean(r && r.needsRestart);
+  }
+  async function reglages() {
+    if (Dialogs.isOpen()) return;
+    const config = await api.readConfig();
+    const blurOk = await api.blurSupported().catch(() => false);
+    const version = await api.version().catch(() => '');
+    const bf = await api.bifrostEtat().catch(() => null);
+    const pastilles = el('div', { className: 'accent-swatches' });
+    const v = await Dialogs.form({
+      title: 'Réglages de Drög',
+      okLabel: 'Enregistrer',
+      width: 480,
+      fields: [
+        { key: 'accentColor', label: 'Couleur d\'accent', type: 'color', value: config.accentColor || ACCENTS[0] },
+        { type: 'element', element: pastilles },
+        { key: 'glass', label: 'Verre dépoli (glassmorphism)', type: 'checkbox', value: config.glass !== false },
+        { key: 'windowBlur', label: blurOk ? 'Flou de Windows 11 derrière la fenêtre' : 'Flou de Windows 11 (non disponible ici)', type: 'checkbox', value: Boolean(config.windowBlur) },
+        { type: 'info', text: `Bifrost : ${bf && bf.connecte ? `connecté à ${bf.serveur}${bf.source === 'rune' ? ' (compte de Rune)' : ''}` : 'pas connecté (onglet Blocs, à gauche)'}.\n\nDrög ${version}.` },
+      ],
+      onInput(values, f) {
+        if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
+        document.documentElement.style.setProperty('--accent', values.accentColor);
+        document.body.classList.toggle('glass', values.glass);
+      },
+    });
+    const c = v ? await api.writeConfig(v) : config;
+    if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Drög.', 'info', 6000);
+  }
+
   async function init() {
-    // Thème verre comme les autres outils.
-    const config = await api.readConfig().catch(() => ({}));
-    document.body.classList.toggle('glass', config.glass !== false);
-    if (config.glass !== false && config.windowBlur) {
-      const r = await api.setWindowTheme({ glass: true, blur: true }).catch(() => null);
-      document.body.classList.toggle('window-blur', Boolean(r && r.blur));
-    }
+    // Thème (accent, verre, flou de Windows 11) comme les autres outils.
+    await appliquerTheme(await api.readConfig().catch(() => ({})));
+    $('#btn-reglages').addEventListener('click', reglages);
     $('#version').textContent = await api.version().catch(() => '');
     Toile.init();
     Panneaux.init();

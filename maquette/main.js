@@ -48,7 +48,7 @@ function handle(channel, fn) {
 
 // --- Réglages (config.json) ---
 const configPath = () => path.join(app.getPath('userData'), 'config.json');
-const DEFAULT_CONFIG = { glass: true, windowBlur: false, recents: [], dernierDossier: '', dossierExport: '' };
+const DEFAULT_CONFIG = { accentColor: '#5ad1e6', glass: true, windowBlur: false, recents: [], dernierDossier: '', dossierExport: '' };
 async function readConfig() {
   try { return { ...DEFAULT_CONFIG, ...JSON.parse(await fs.readFile(configPath(), 'utf8')) }; } catch { return { ...DEFAULT_CONFIG }; }
 }

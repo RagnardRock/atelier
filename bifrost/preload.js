@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('bifrost', {
   readConfig: () => ipcRenderer.invoke('config:read'),
   writeConfig: (changes) => ipcRenderer.invoke('config:write', changes),
   version: () => ipcRenderer.invoke('app:version'),
+  setWindowTheme: (options) => ipcRenderer.invoke('window:theme', options),
+  blurSupported: () => ipcRenderer.invoke('window:blurSupported'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   onUpdateProgress: (callback) => ipcRenderer.on('update:progress', (_event, percent) => callback(percent)),

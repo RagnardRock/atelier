@@ -139,3 +139,5 @@ body.charge #chargement { opacity: 1; animation: charge 1.6s ease-in-out infinit
 @media (max-width: 600px) {
   #adresse { display: none; }
 }
+.mini-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 5px; cursor: pointer; }
+.mini-swatch:hover { transform: scale(1.15); }

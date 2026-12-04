@@ -1,7 +1,7 @@
 {
   "name": "atelier-bifrost",
   "productName": "Bifrost",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "L'appli Bifrost : ton Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, un des outils d'Atelier",
   "main": "main.js",
   "scripts": {

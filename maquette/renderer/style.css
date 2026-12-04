@@ -239,3 +239,5 @@ input[type=color] { width: 30px; height: 26px; flex-shrink: 0; }
 /* Champs d'un formulaire dans l'inspecteur */
 .champ-form { display: grid; grid-template-columns: 1fr 92px auto 26px 26px; gap: 4px; align-items: center; margin-bottom: 4px; }
 .champ-form input[type=text], .champ-form select { min-width: 0; width: 100%; }
+.mini-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 5px; cursor: pointer; }
+.mini-swatch:hover { transform: scale(1.15); }
