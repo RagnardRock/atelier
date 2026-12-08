@@ -1,0 +1,41 @@
+# Temporaire (retiré avant la fusion de la PR) : recopie les notes de toutes les Releases de ce dépôt
+# dans RagnardRock/atelier-releases, de la plus ancienne à la plus récente, SANS leurs fichiers.
+# Les versions de transition publiées après la fusion seront les seules avec installeurs.
+# Une Release déjà présente là-bas est sautée : on peut relancer sans risque.
+name: Copier les Releases vers atelier-releases
+
+on:
+  push:
+    branches: [claude/project-thread-x4c881]
+    paths: ['.github/workflows/copier-releases.yml']
+  workflow_dispatch:
+
+jobs:
+  copier:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copier les notes
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          SOURCE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          for page in 1 2 3 4 5 6; do
+            GH_TOKEN="$SOURCE_TOKEN" gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=$page"
+          done | jq -s 'add | map(select(.draft==false and .prerelease==false and (.tag_name|test("-v[0-9]+\\.[0-9]+\\.[0-9]+$")))) | sort_by(.published_at)' > liste.json
+          n=$(jq length liste.json); echo "$n versions"
+          ok=0; erreurs=0
+          for i in $(seq 0 $((n-1))); do
+            jq ".[$i] | {tag_name, name, body: (.body // \"\"), target_commitish: \"main\", make_latest: \"false\"}" liste.json > r.json
+            tag=$(jq -r .tag_name r.json)
+            if gh api "repos/RagnardRock/atelier-releases/releases/tags/$tag" >/dev/null 2>&1; then echo "déjà là : $tag"; continue; fi
+            fait=non
+            for essai in 1 2 3 4; do
+              if gh api repos/RagnardRock/atelier-releases/releases --input r.json >/dev/null; then fait=oui; break; fi
+              sleep $((30*essai))
+            done
+            if [ $fait = oui ]; then ok=$((ok+1)); echo "copiée : $tag"; else erreurs=$((erreurs+1)); echo "::error::échec $tag"; fi
+            sleep 1.5 # GitHub freine les créations trop rapprochées
+          done
+          echo "$ok copiées, $erreurs erreurs"
+          [ $erreurs = 0 ]
