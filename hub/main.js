@@ -408,7 +408,10 @@ const depotGithub = () => depot ??= creerGithub({
   ...(process.env.ATELIER_GITHUB_SITE && { site: process.env.ATELIER_GITHUB_SITE }),
 });
 // Le message à montrer : celui de la limite tel quel (il dit quand réessayer), sinon « Impossible de contacter ».
-const messageGithub = (err) => err instanceof LimiteGithub ? err.message : `Impossible de contacter GitHub : ${err.message.split('\n')[0]}`;
+// Délai dépassé (connexion lente ou coupée) : un message en français plutôt que celui d'Electron.
+const messageGithub = (err) => err instanceof LimiteGithub ? err.message
+  : err.name === 'TimeoutError' || /timeout|timed out/i.test(err.message) ? 'GitHub ne répond pas (connexion lente ou coupée)'
+    : `Impossible de contacter GitHub : ${err.message.split('\n')[0]}`;
 
 // 1.10.0 > 1.9.3 : on compare nombre par nombre, pas comme du texte.
 function newer(a, b) {
@@ -418,11 +421,18 @@ function newer(a, b) {
 }
 
 let releasesCache = null; // { at, list, builds } : on ne relit pas GitHub plus d'une fois par minute
-async function githubReleases(force = false) {
-  if (!force && releasesCache && Date.now() - releasesCache.at < 60_000) return releasesCache.list;
-  const list = await depotGithub().releases();
-  releasesCache = { at: Date.now(), list, builds: githubBuilds(list) };
-  return list;
+// Une seule lecture à la fois : au démarrage, les cartes des outils, la pastille Nouveautés et la
+// vérification de la version d'Atelier demandent toutes GitHub en même temps. Elles se partagent
+// la même lecture au lieu de la faire chacune (trois fois moins de demandes sur une connexion lente).
+let lectureGithub = null;
+function githubReleases(force = false) {
+  if (!force && releasesCache && Date.now() - releasesCache.at < 60_000) return Promise.resolve(releasesCache.list);
+  lectureGithub ??= (async () => {
+    const list = await depotGithub().releases();
+    releasesCache = { at: Date.now(), list, builds: githubBuilds(list) };
+    return list;
+  })().finally(() => { lectureGithub = null; });
+  return lectureGithub;
 }
 
 // --- Outils : versions en cours de fabrication ---
@@ -478,10 +488,15 @@ async function etatOutils({ refresh = false, github = true } = {}) {
   if (github || releasesCache) {
     try {
       releases = github ? await githubReleases(refresh) : releasesCache.list;
+      if (github && releases.injoignable) githubError = messageGithub(releases.injoignable);
     } catch (err) {
       githubError = messageGithub(err);
     }
   }
+  // Sans GitHub (démarrage, hors ligne) : les versions vues à la dernière lecture, gardées sur le
+  // disque. Les cartes et leurs pastilles « mise à jour » s'affichent ainsi tout de suite.
+  if (!releases) releases = await depotGithub().connues().catch(() => null);
+  if (!releases?.length) releases = null;
   const result = [];
   for (const tool of OUTILS) {
     const installed = await findInstalled(tool, registry);

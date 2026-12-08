@@ -144,6 +144,9 @@ const App = (() => {
     Outils.reglages(config);
     salut();
     demanderPrenom();
+    // Les outils s'affichent tout de suite, avec les versions vues au dernier démarrage : GitHub
+    // n'est contacté qu'à la fin, en fond (voir chercherMisesAJour), et ne retarde rien.
+    const affiches = Outils.refresh({ github: false, silencieux: true, recherche: config.checkToolUpdates }).catch(() => {});
     await Notes.start();
     Projets.refresh();
     await PressePapiers.start();
@@ -154,11 +157,18 @@ const App = (() => {
     await Terminal_.start(config);
     // En dernier : les widgets détachés à la fermeture se rouvrent dans leur fenêtre.
     await Disposition.rouvrir();
-    // Les versions installées s'affichent tout de suite ; GitHub n'est contacté au démarrage que si
-    // le réglage est coché (sinon seulement quand tu cliques ↻).
+    await affiches;
+    chercherMisesAJour();
+  }
+
+  // En fond, sans bloquer : GitHub n'est contacté au démarrage que si le réglage est coché (sinon
+  // seulement quand tu cliques ↻). Les cartes et la pastille Nouveautés se mettent à jour à l'arrivée
+  // de la réponse ; sur une connexion lente ou coupée, tout le reste d'Atelier marche déjà.
+  async function chercherMisesAJour() {
+    Nouveautes.start(config, { github: config.checkToolUpdates }); // la pastille du bouton Nouveautés
+    if (!config.checkToolUpdates) return;
     try {
-      const outils = await Outils.refresh({ github: config.checkToolUpdates, silencieux: true });
-      Nouveautes.start(config, { github: config.checkToolUpdates }); // la pastille du bouton Nouveautés
+      const outils = await Outils.refresh({ github: true, silencieux: true });
       const dispo = outils.filter((o) => o.miseAJour);
       if (dispo.length) notify(`Mise(s) à jour disponible(s) : ${dispo.map((o) => `${o.nom} ${o.derniere}`).join(', ')}`, 'info', 10000);
     } catch (err) {

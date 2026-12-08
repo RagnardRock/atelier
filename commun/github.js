@@ -23,6 +23,11 @@ const path = require('node:path');
 const DEPOT = 'RagnardRock/atelier-releases';
 const API_MAX_AGE = 30 * 60_000; // on relit la liste complète (API) au plus une fois par demi-heure
 const HISTORIQUE_MAX_AGE = 24 * 60 * 60_000; // l'historique complet (toutes les pages de l'API) : une fois par jour
+// Délais au-delà desquels on abandonne une demande (connexion lente ou coupée) : sans eux, une
+// demande sans réponse laissait la recherche des mises à jour tourner sans fin.
+const DELAI_FLUX = 20_000;
+const DELAI_API = 60_000; // la liste de l'API est plus lourde (100 Releases)
+const DELAI_PAGE = 10_000; // « la version suivante existe-t-elle ? » (voir suivantes())
 
 class LimiteGithub extends Error {}
 
@@ -91,11 +96,12 @@ function creerGithub({ net, dossier, agent, api = `https://api.github.com/repos/
   }
 
   // Une demande à l'API, en respectant la limite. Lève LimiteGithub tant qu'elle n'est pas levée.
-  async function demanderApi(url, accept = 'application/vnd.github+json') {
+  // delai : en ms, DELAI_API par défaut.
+  async function demanderApi(url, accept = 'application/vnd.github+json', delai = DELAI_API) {
     const e = await etat();
     if (e.limiteJusqua && Date.now() < e.limiteJusqua) throw new LimiteGithub(messageLimite(e.limiteJusqua));
     // cache: 'no-store' : sans ça, Electron peut resservir une réponse d'il y a une minute.
-    const res = await net.fetch(url.startsWith('http') ? url : `${api}${url}`, { cache: 'no-store', headers: { Accept: accept, 'User-Agent': agent } });
+    const res = await net.fetch(url.startsWith('http') ? url : `${api}${url}`, { cache: 'no-store', signal: AbortSignal.timeout(delai), headers: { Accept: accept, 'User-Agent': agent } });
     // 403 avec « il te reste 0 demande », ou 429 (trop de demandes) : la limite est atteinte.
     if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')) {
       const reset = Number(res.headers.get('x-ratelimit-reset')) * 1000;
@@ -109,7 +115,7 @@ function creerGithub({ net, dossier, agent, api = `https://api.github.com/repos/
   }
 
   async function flux() {
-    const res = await net.fetch(`${site}/releases.atom`, { cache: 'no-store', headers: { Accept: 'application/atom+xml', 'User-Agent': agent } });
+    const res = await net.fetch(`${site}/releases.atom`, { cache: 'no-store', signal: AbortSignal.timeout(DELAI_FLUX), headers: { Accept: 'application/atom+xml', 'User-Agent': agent } });
     if (!res.ok) throw new Error(`GitHub a répondu ${res.status}`);
     return lireFlux(await res.text());
   }
@@ -139,7 +145,22 @@ function creerGithub({ net, dossier, agent, api = `https://api.github.com/repos/
     // La liste gardée peut dater d'une demi-heure, et le flux ne montre pas forcément les toutes
     // dernières Releases de chaque outil (voir suivantes()) : on va voir si la suivante existe.
     for (const r of await suivantes([...parTag.keys()])) if (!parTag.has(r.tag_name)) parTag.set(r.tag_name, r);
-    return [...parTag.values()];
+    const toutes = [...parTag.values()];
+    // Gardé sur le disque pour connues() : au prochain démarrage, les cartes montrent tout de suite
+    // les versions vues cette fois-ci, avant même que GitHub réponde.
+    e.connues = toutes.map((r) => ({ tag_name: r.tag_name, body: r.body || '' }));
+    await enregistrer();
+    // Flux injoignable mais liste gardée sur le disque : on la rend quand même, en signalant que
+    // GitHub n'a pas répondu (sinon l'interface affirmerait « Tout est à jour » sans rien savoir).
+    if (depuisFlux.status === 'rejected') toutes.injoignable = depuisFlux.reason;
+    return toutes;
+  }
+
+  // Les Releases vues à la dernière lecture réussie, sans rien demander à GitHub (liste vide la
+  // toute première fois). Sert à afficher les outils instantanément, même hors ligne.
+  async function connues() {
+    const e = await etat();
+    return e.connues || (e.list || []).map((r) => ({ tag_name: r.tag_name, body: r.body || '' }));
   }
 
   // Le flux ne donne que 10 Releases, et GitHub les trie par jour puis par nom d'étiquette, à
@@ -150,7 +171,7 @@ function creerGithub({ net, dossier, agent, api = `https://api.github.com/repos/
   // page de la version suivante existe (0.15.0 → 0.15.1, 0.16.0 ou 1.0.0), et on recommence depuis
   // celle qu'on trouve (0.15 → 0.16 → 0.17). Ces Releases-là ont des notes vides et assets: null.
   async function existe(tag) {
-    const res = await net.fetch(`${site}/releases/tag/${encodeURIComponent(tag)}`, { method: 'HEAD', cache: 'no-store', headers: { 'User-Agent': agent } }).catch(() => null);
+    const res = await net.fetch(`${site}/releases/tag/${encodeURIComponent(tag)}`, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(DELAI_PAGE), headers: { 'User-Agent': agent } }).catch(() => null);
     return Boolean(res?.ok);
   }
   async function suivantes(tags) {
@@ -234,7 +255,7 @@ function creerGithub({ net, dossier, agent, api = `https://api.github.com/repos/
     return { liste, erreur };
   }
 
-  return { releases, historique, demanderApi, urlFichier, limiteJusqua };
+  return { releases, connues, historique, demanderApi, urlFichier, limiteJusqua };
 }
 
 module.exports = { creerGithub, LimiteGithub, lireFlux };
