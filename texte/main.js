@@ -518,7 +518,7 @@ handle('clipboard:writeText', async (_event, text) => clipboard.writeText(String
 // - Lancée depuis le clone git (npm start) : git pull + npm install, confiés à texte/mettre-a-jour.bat,
 //   lancé dans sa propre fenêtre APRÈS la fermeture d'Edda.
 
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {

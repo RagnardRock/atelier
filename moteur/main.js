@@ -302,7 +302,7 @@ handle('export:montrer', async (_event, chemin) => {
 // - Lancé depuis le clone git (npm start) : git pull + npm install, confiés à moteur/mettre-a-jour.bat,
 //   lancé dans sa propre fenêtre APRÈS la fermeture de Saga.
 
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {

@@ -382,7 +382,9 @@ handle('scripts:aide', async () => {
 // --- Tafl 1.37.1 : le mode d'emploi de Tafl et Saga (docs/manuel du dépôt), ouvert avec le lecteur de PDF ---
 // Depuis le clone : le PDF du dépôt. Installé : la dernière version sur GitHub, gardée dans userData (et
 // retéléchargée seulement si elle a changé) ; sans Internet, la copie gardée.
-const MANUEL_URL = 'https://raw.githubusercontent.com/RagnardRock/atelier/main/docs/manuel/mode-emploi-tafl-saga.pdf';
+// Le dépôt du code est privé : le PDF est recopié dans la Release « manuel » du dépôt public des
+// installeurs, à chaque changement sur main (.github/workflows/manuel.yml).
+const MANUEL_URL = 'https://github.com/RagnardRock/atelier-releases/releases/download/manuel/mode-emploi-tafl-saga.pdf';
 handle('aide:manuel', async () => {
   const duClone = path.join(__dirname, '..', 'docs', 'manuel', 'mode-emploi-tafl-saga.pdf');
   let fichier = !app.isPackaged && fsSync.existsSync(duClone) ? duClone : null;
@@ -677,7 +679,7 @@ handle('app:version', async () => app.getVersion());
 //   tuiles/mettre-a-jour.bat, lancé dans sa propre fenêtre APRÈS la fermeture de Tafl
 //   (sous Windows, npm ne peut pas remplacer Electron tant que Tafl l'utilise).
 
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {

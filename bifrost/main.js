@@ -269,7 +269,7 @@ app.on('web-contents-created', (_event, wc) => {
 //   lancé dans sa propre fenêtre APRÈS la fermeture de l'appli.
 // Bifrost lui-même (le site en ligne) se met à jour tout seul sur le serveur : rien à faire ici.
 const { creerGithub, LimiteGithub } = require('./commun/github');
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {

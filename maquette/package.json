@@ -1,7 +1,7 @@
 {
   "name": "atelier-maquette",
   "productName": "Drog",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Drög, l'outil de maquette de sites de l'Atelier : on dessine le site librement, on le montre au client (PNG, PDF annoté, présentation) et on l'envoie dans Rune déjà flaggé pour Bifrost",
   "main": "main.js",
   "scripts": {
@@ -55,7 +55,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+        "url": "https://github.com/RagnardRock/atelier-releases/releases/latest/download"
       }
     ]
   },

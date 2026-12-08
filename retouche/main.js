@@ -218,7 +218,7 @@ handle('app:version', async () => app.getVersion());
 //   retouche/mettre-a-jour.bat, lancé dans sa propre fenêtre APRÈS la fermeture de Skald
 //   (sous Windows, npm ne peut pas remplacer Electron tant que Skald l'utilise).
 
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {
