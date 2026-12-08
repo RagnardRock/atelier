@@ -16,6 +16,8 @@ erreurs : une variable ou une fonction jamais utilisée, une clé en double dans
 Avec `node --test`, sans fenêtre et presque sans dépendance. `charger.js` charge des scripts de
 l'interface d'un outil dans un bac à sable Node, comme le fait la page.
 
+- `github-hors-ligne.test.js` : `commun/github.js` sans réseau (Atelier 0.25.1) : les versions vues la
+  dernière fois restent disponibles, et une liste rendue sans réponse de GitHub le signale.
 - `reikna-formules.test.js` : formules françaises ↔ moteur de calcul, lecture de ce qu'on tape dans
   une cellule (12,5 ; 15 % ; 24/10/2026…), dates ↔ numéros de série d'Excel.
 - `saga-jdr.test.js` : les dés du pack JDR (même graine = mêmes jets), formules `2d6+3`, avantage et
