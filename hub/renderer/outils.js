@@ -173,7 +173,8 @@ const Outils = (() => {
     favoris = new Set(c.outilsFavoris || []);
   }
 
-  async function refresh({ refresh = false, github = true, silencieux = false, auto = false } = {}) {
+  // recherche : affichage immédiat au démarrage (github: false), la recherche sur GitHub suit en fond.
+  async function refresh({ refresh = false, github = true, silencieux = false, auto = false, recherche = false } = {}) {
     const btn = $('#btn-actualiser .codicon');
     btn.classList.add('codicon-modifier-spin');
     try {
@@ -186,7 +187,8 @@ const Outils = (() => {
       render();
       const dispo = outils.filter((o) => o.miseAJour);
       info.textContent = etat.erreurGithub ? `${etat.erreurGithub}. Les versions installées restent lançables.`
-        : !outils.some((o) => o.derniere) ? 'Clique ↻ pour chercher les nouvelles versions sur GitHub.'
+        : recherche ? 'Recherche des nouvelles versions sur GitHub…'
+          : !outils.some((o) => o.derniere) ? 'Clique ↻ pour chercher les nouvelles versions sur GitHub.'
           : outils.some((o) => o.enPreparation) ? `En préparation sur GitHub : ${outils.filter((o) => o.enPreparation).map((o) => `${o.nom} ${o.enPreparation}`).join(', ')}.`
             : dispo.length ? `${dispo.length} mise(s) à jour disponible(s).` : 'Tout est à jour.';
       info.classList.toggle('erreur', Boolean(etat.erreurGithub));

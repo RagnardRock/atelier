@@ -408,7 +408,10 @@ const depotGithub = () => depot ??= creerGithub({
   ...(process.env.ATELIER_GITHUB_SITE && { site: process.env.ATELIER_GITHUB_SITE }),
 });
 // Le message à montrer : celui de la limite tel quel (il dit quand réessayer), sinon « Impossible de contacter ».
-const messageGithub = (err) => err instanceof LimiteGithub ? err.message : `Impossible de contacter GitHub : ${err.message.split('\n')[0]}`;
+// Délai dépassé (connexion lente ou coupée) : un message en français plutôt que celui d'Electron.
+const messageGithub = (err) => err instanceof LimiteGithub ? err.message
+  : err.name === 'TimeoutError' || /timeout|timed out/i.test(err.message) ? 'GitHub ne répond pas (connexion lente ou coupée)'
+    : `Impossible de contacter GitHub : ${err.message.split('\n')[0]}`;
 
 // 1.10.0 > 1.9.3 : on compare nombre par nombre, pas comme du texte.
 function newer(a, b) {
@@ -421,16 +424,25 @@ let releasesCache = null; // { at, list, builds } : on ne relit pas GitHub plus 
 let buildsAt = 0; // dernière lecture des fabrications en cours (API, comptée dans la limite)
 // suivi : relecture automatique pendant une fabrication. Les fabrications en cours ne sont alors
 // relues que toutes les 2 minutes ; sur un clic (↻, Installer), au plus toutes les 30 secondes.
-async function githubReleases(force = false, { suivi = false } = {}) {
-  if (!force && releasesCache && Date.now() - releasesCache.at < 60_000) return releasesCache.list;
-  const list = await depotGithub().releases();
-  let builds = releasesCache?.builds || [];
-  if (Date.now() - buildsAt > (suivi ? 120_000 : 30_000)) {
-    buildsAt = Date.now();
-    builds = await githubBuilds().catch(() => builds);
-  }
-  releasesCache = { at: Date.now(), list, builds };
-  return list;
+// Une seule lecture à la fois : au démarrage, les cartes des outils, la pastille Nouveautés et la
+// vérification de la version d'Atelier demandent toutes GitHub en même temps. Elles se partagent
+// la même lecture au lieu de la faire chacune (trois fois moins de demandes sur une connexion lente).
+let lectureGithub = null;
+function githubReleases(force = false, { suivi = false } = {}) {
+  if (!force && releasesCache && Date.now() - releasesCache.at < 60_000) return Promise.resolve(releasesCache.list);
+  lectureGithub ??= (async () => {
+    let builds = releasesCache?.builds || [];
+    let lectureBuilds = null;
+    if (Date.now() - buildsAt > (suivi ? 120_000 : 30_000)) {
+      buildsAt = Date.now();
+      lectureBuilds = githubBuilds().catch(() => builds); // en même temps que les Releases
+    }
+    const list = await depotGithub().releases();
+    if (lectureBuilds) builds = await lectureBuilds;
+    releasesCache = { at: Date.now(), list, builds };
+    return list;
+  })().finally(() => { lectureGithub = null; });
+  return lectureGithub;
 }
 
 // --- Outils : versions en cours de fabrication ---
@@ -444,7 +456,9 @@ async function githubReleases(force = false, { suivi = false } = {}) {
 const versionAuCommit = new Map(); // « sha:dossier » → version (un commit ne change jamais)
 async function githubBuilds() {
   const api = depotGithub().demanderApi;
-  const runs = (await (await api('/actions/runs?branch=main&event=push&per_page=30')).json()).workflow_runs || [];
+  // 15 s au plus par demande : sur une connexion lente, on renonce aux fabrications plutôt que de
+  // retarder les versions publiées (on garde alors ce qu'on savait).
+  const runs = (await (await api('/actions/runs?branch=main&event=push&per_page=30', undefined, 15_000)).json()).workflow_runs || [];
   const builds = [];
   for (const run of runs) {
     if (run.status === 'completed') continue;
@@ -452,7 +466,7 @@ async function githubBuilds() {
     if (!tool?.dossier) continue;
     const key = `${run.head_sha}:${tool.dossier}`;
     if (!versionAuCommit.has(key)) {
-      const r = await api(`/contents/${tool.dossier}/package.json?ref=${run.head_sha}`, 'application/vnd.github.raw+json').catch(() => null);
+      const r = await api(`/contents/${tool.dossier}/package.json?ref=${run.head_sha}`, 'application/vnd.github.raw+json', 15_000).catch(() => null);
       if (!r) continue;
       versionAuCommit.set(key, JSON.parse(await r.text()).version);
     }
@@ -496,10 +510,15 @@ async function etatOutils({ refresh = false, github = true, suivi = false } = {}
   if (github || releasesCache) {
     try {
       releases = github ? await githubReleases(refresh, { suivi }) : releasesCache.list;
+      if (github && releases.injoignable) githubError = messageGithub(releases.injoignable);
     } catch (err) {
       githubError = messageGithub(err);
     }
   }
+  // Sans GitHub (démarrage, hors ligne) : les versions vues à la dernière lecture, gardées sur le
+  // disque. Les cartes et leurs pastilles « mise à jour » s'affichent ainsi tout de suite.
+  if (!releases) releases = await depotGithub().connues().catch(() => null);
+  if (!releases?.length) releases = null;
   const result = [];
   for (const tool of OUTILS) {
     const installed = await findInstalled(tool, registry);
