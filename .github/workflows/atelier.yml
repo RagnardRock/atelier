@@ -2,7 +2,7 @@
 # - Sur une pull request qui touche hub/ : l'installeur est fabriqué pour vérifier que tout marche,
 #   et se télécharge depuis l'onglet « Checks » de la PR (rubrique « Artifacts »).
 # - Sur main, quand la version de hub/package.json change (par exemple après la fusion d'une PR) :
-#   GitHub crée lui-même l'étiquette atelier-vX.Y.Z et publie l'installeur dans l'onglet « Releases ».
+#   GitHub crée lui-même l'étiquette atelier-vX.Y.Z et publie l'installeur dans les Releases de RagnardRock/atelier-releases.
 #   Plus besoin de poser l'étiquette à la main. Si cette version est déjà publiée, rien ne se passe.
 # - On peut encore publier à la main en poussant une étiquette (git tag atelier-vX.Y.Z puis git push origin atelier-vX.Y.Z).
 #   Important : cette Release n'est PAS marquée « Latest », car Rune cherche ses mises à jour
@@ -21,7 +21,13 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # pour créer l'étiquette, la version (release) et y déposer l'installeur
+  contents: write # pour poser l'étiquette de la version sur ce dépôt (notes de la version suivante)
+
+# Le code reste privé : la Release (installeur, latest.yml, notes) est publiée dans le petit dépôt
+# public RagnardRock/atelier-releases, où les outils cherchent leurs mises à jour. Le secret
+# RELEASES_TOKEN est un jeton GitHub qui peut écrire dans ce dépôt-là (« Contents : Read and write »).
+env:
+  RELEASES: RagnardRock/atelier-releases
 
 # Deux poussées rapprochées sur main : la seconde attend la fin de la première (pas de double Release).
 concurrency:
@@ -62,6 +68,17 @@ jobs:
             echo "publier=non" >> "$GITHUB_OUTPUT"
           fi
 
+      # Une Release vide « …-preparation » annonce la fabrication : Atelier montre « en préparation »
+      # sur la carte de l'outil et propose d'attendre. Elle est retirée à la fin, réussie ou non.
+      - name: Annoncer la fabrication
+        if: steps.version.outputs.publier == 'oui'
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          gh release create "$TAG-preparation" --repo "$RELEASES" --title "Atelier ${TAG#atelier-v} (en préparation)" \
+            --notes "Fabrication en cours." --prerelease --latest=false || true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -81,7 +98,7 @@ jobs:
           path: hub/dist/Atelier-Setup-*.exe
           retention-days: 14
 
-      # gh release create crée aussi l'étiquette sur ce commit si elle n'existe pas encore.
+      # Dans le dépôt public, gh release create crée l'étiquette (sur son propre commit : il n'a pas le code).
       # Notes de version : la liste des commits de hub/ depuis la version précédente.
       - name: Publier la version (installeur, latest.yml et notes de version)
         if: steps.version.outputs.publier == 'oui'
@@ -90,7 +107,29 @@ jobs:
           PREVIOUS=$(git describe --tags --abbrev=0 --match 'atelier-v*' --exclude "$TAG" HEAD 2>/dev/null || true)
           RANGE=${PREVIOUS:+$PREVIOUS..}HEAD
           git log --no-merges --format='- %s' "$RANGE" -- . > notes.md
+          gh release create "$TAG" --repo "$RELEASES" dist/Atelier-Setup-*.exe dist/Atelier-Setup-*.exe.blockmap dist/latest.yml \
+            --title "Atelier ${TAG#atelier-v}" --notes-file notes.md --latest=false
+          # L'étiquette reste aussi sur ce dépôt : elle sert à savoir que la version est publiée
+          # et à écrire les notes de la suivante (git describe ci-dessus).
+          git tag "$TAG" "$GITHUB_SHA" 2>/dev/null || true
+          git push origin "refs/tags/$TAG" || true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+
+      # Transition : tant que ce dépôt est encore public, la version est AUSSI publiée ici, pour que
+      # les outils déjà installés (qui cherchent encore leurs mises à jour ici) reçoivent cette version,
+      # qui leur apprend la nouvelle adresse. Une fois le dépôt passé en privé, cette étape ne fait plus rien.
+      - name: Publier aussi dans ce dépôt (transition, tant qu'il est public)
+        if: steps.version.outputs.publier == 'oui' && github.event.repository.private == false
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
           gh release create "$TAG" dist/Atelier-Setup-*.exe dist/Atelier-Setup-*.exe.blockmap dist/latest.yml \
             --target "$GITHUB_SHA" --title "Atelier ${TAG#atelier-v}" --notes-file notes.md --latest=false
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Retirer l'annonce de fabrication
+        if: always() && steps.version.outputs.publier == 'oui'
+        run: gh release delete "${{ steps.version.outputs.tag }}-preparation" --repo "$RELEASES" --cleanup-tag --yes || true
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

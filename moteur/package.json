@@ -1,7 +1,7 @@
 {
   "name": "atelier-moteur",
   "productName": "Saga",
-  "version": "1.49.2",
+  "version": "1.49.3",
   "description": "Saga, le moteur qui fait tourner les jeux décrits dans Tafl (cartes, calques, parallaxe, déplacements, téléporteurs, météo), un des outils d'Atelier",
   "main": "main.js",
   "scripts": {
@@ -54,7 +54,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+        "url": "https://github.com/RagnardRock/atelier-releases/releases/latest/download"
       }
     ]
   },

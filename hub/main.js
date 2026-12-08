@@ -396,7 +396,7 @@ async function findInstalled(tool, registry) {
 // d'abord, qui n'est pas compté dans la limite de 60 demandes par heure de l'API GitHub, et l'API
 // seulement en complément. hub/commun/ est rempli par « npm install » ; depuis le clone, si ce n'est
 // pas encore fait, on prend directement le fichier de commun/.
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const { creerGithub, LimiteGithub } = (() => {
   try { return require('./commun/github'); } catch { return require('../commun/github'); }
 })();
@@ -421,25 +421,15 @@ function newer(a, b) {
 }
 
 let releasesCache = null; // { at, list, builds } : on ne relit pas GitHub plus d'une fois par minute
-let buildsAt = 0; // dernière lecture des fabrications en cours (API, comptée dans la limite)
-// suivi : relecture automatique pendant une fabrication. Les fabrications en cours ne sont alors
-// relues que toutes les 2 minutes ; sur un clic (↻, Installer), au plus toutes les 30 secondes.
 // Une seule lecture à la fois : au démarrage, les cartes des outils, la pastille Nouveautés et la
 // vérification de la version d'Atelier demandent toutes GitHub en même temps. Elles se partagent
 // la même lecture au lieu de la faire chacune (trois fois moins de demandes sur une connexion lente).
 let lectureGithub = null;
-function githubReleases(force = false, { suivi = false } = {}) {
+function githubReleases(force = false) {
   if (!force && releasesCache && Date.now() - releasesCache.at < 60_000) return Promise.resolve(releasesCache.list);
   lectureGithub ??= (async () => {
-    let builds = releasesCache?.builds || [];
-    let lectureBuilds = null;
-    if (Date.now() - buildsAt > (suivi ? 120_000 : 30_000)) {
-      buildsAt = Date.now();
-      lectureBuilds = githubBuilds().catch(() => builds); // en même temps que les Releases
-    }
     const list = await depotGithub().releases();
-    if (lectureBuilds) builds = await lectureBuilds;
-    releasesCache = { at: Date.now(), list, builds };
+    releasesCache = { at: Date.now(), list, builds: githubBuilds(list) };
     return list;
   })().finally(() => { lectureGithub = null; });
   return lectureGithub;
@@ -448,29 +438,17 @@ function githubReleases(force = false, { suivi = false } = {}) {
 // --- Outils : versions en cours de fabrication ---
 // Après la fusion d'une PR, GitHub met quelques minutes à fabriquer l'installeur puis à publier la
 // Release. Pendant ce temps, la dernière Release est encore l'ancienne version : installer à ce
-// moment-là donnait l'ancienne. On regarde donc aussi les fabrications en cours sur main
-// (onglet « Actions » du dépôt) : chaque outil a la sienne (.github/workflows/<id>.yml), et la
-// version qu'elle va publier est celle du package.json du commit fabriqué.
-// Ces deux lectures passent par l'API (comptée dans la limite de 60 par heure) : si la limite est
-// atteinte, demanderApi refuse sans rien demander et on garde ce qu'on savait.
-const versionAuCommit = new Map(); // « sha:dossier » → version (un commit ne change jamais)
-async function githubBuilds() {
-  const api = depotGithub().demanderApi;
-  // 15 s au plus par demande : sur une connexion lente, on renonce aux fabrications plutôt que de
-  // retarder les versions publiées (on garde alors ce qu'on savait).
-  const runs = (await (await api('/actions/runs?branch=main&event=push&per_page=30', undefined, 15_000)).json()).workflow_runs || [];
+// moment-là donnait l'ancienne. Au début de chaque fabrication, le workflow de l'outil publie donc
+// une Release vide « <outil>-vX.Y.Z-preparation » (une préversion), qu'il retire une fois la vraie
+// Release publiée (ou si la fabrication échoue). Elle est dans le flux des Releases, lu de toute
+// façon : aucune demande de plus à l'API. (Avant, on lisait l'onglet « Actions » du dépôt du code,
+// qui n'est plus visible depuis que ce dépôt est privé.)
+function githubBuilds(list) {
   const builds = [];
-  for (const run of runs) {
-    if (run.status === 'completed') continue;
-    const tool = OUTILS.find((t) => run.path === `.github/workflows/${t.id}.yml`);
-    if (!tool?.dossier) continue;
-    const key = `${run.head_sha}:${tool.dossier}`;
-    if (!versionAuCommit.has(key)) {
-      const r = await api(`/contents/${tool.dossier}/package.json?ref=${run.head_sha}`, 'application/vnd.github.raw+json', 15_000).catch(() => null);
-      if (!r) continue;
-      versionAuCommit.set(key, JSON.parse(await r.text()).version);
-    }
-    builds.push({ id: tool.id, version: versionAuCommit.get(key) });
+  for (const r of list) {
+    const m = r.tag_name.match(/^(.+-v)(\d+\.\d+\.\d+)-preparation$/);
+    const tool = m && OUTILS.find((t) => t.prefixe === m[1]);
+    if (tool) builds.push({ id: tool.id, version: m[2] });
   }
   return builds;
 }
@@ -503,13 +481,13 @@ const notesToList = (notes) => notes.split('\n').map((l) => l.replace(/^\s*[-*�
 // github: false → on ne lit que ce qui est installé, sans contacter GitHub (réglage décoché au démarrage).
 // L'état de chaque outil (installé ? quelle version ? une plus récente ?). Aussi lu par Loki
 // (claude.js › atelier.md), sans contacter GitHub : il se sert des Releases déjà lues.
-async function etatOutils({ refresh = false, github = true, suivi = false } = {}) {
+async function etatOutils({ refresh = false, github = true } = {}) {
   const registry = await readUninstallRegistry();
   let releases = null;
   let githubError = null;
   if (github || releasesCache) {
     try {
-      releases = github ? await githubReleases(refresh, { suivi }) : releasesCache.list;
+      releases = github ? await githubReleases(refresh) : releasesCache.list;
       if (github && releases.injoignable) githubError = messageGithub(releases.injoignable);
     } catch (err) {
       githubError = messageGithub(err);

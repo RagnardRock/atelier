@@ -18,7 +18,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const DEPOT = 'RagnardRock/atelier';
+// Les installeurs sont publiés dans un petit dépôt public à part : le code (RagnardRock/atelier)
+// peut ainsi rester privé. Ce dépôt ne contient que les Releases.
+const DEPOT = 'RagnardRock/atelier-releases';
 const API_MAX_AGE = 30 * 60_000; // on relit la liste complète (API) au plus une fois par demi-heure
 const HISTORIQUE_MAX_AGE = 24 * 60 * 60_000; // l'historique complet (toutes les pages de l'API) : une fois par jour
 // Délais au-delà desquels on abandonne une demande (connexion lente ou coupée) : sans eux, une
@@ -68,7 +70,9 @@ function lireFlux(xml) {
     const contenu = entree.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || '';
     // Le HTML de la Release est lui-même échappé dans le XML : on décode une fois pour retrouver le HTML.
     const date = entree.match(/<updated>([^<]+)<\/updated>/)?.[1] || null; // pour la page Nouveautés d'Atelier
-    releases.push({ tag_name: tag, body: htmlEnTexte(decoder(contenu)), published_at: date, draft: false, prerelease: false, assets: null });
+    // « skald-v1.2.3-preparation » : la Release vide que crée la fabrication à son début (voir
+    // versionsEnPreparation). Le flux ne dit pas que c'est une préversion : on le reconnaît au nom.
+    releases.push({ tag_name: tag, body: htmlEnTexte(decoder(contenu)), published_at: date, draft: false, prerelease: /-preparation$/.test(tag), assets: null });
   }
   return releases;
 }

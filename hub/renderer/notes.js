@@ -280,7 +280,7 @@ const Notes = (() => {
     "Mes outils",
     "",
     "ᚨ Atelier : le hub",
-    "• Installe, met à jour, lance et désinstalle tous les outils (dépôt GitHub RagnardRock/atelier)",
+    "• Installe, met à jour, lance et désinstalle tous les outils (depuis GitHub)",
     "• Colonne Outils rangée par catégorie : Développement, Graphisme, Bureautique, Jeu",
     "• Filtre en haut : Tous / Favoris / Installés / Mises à jour",
     "• Étoile sur une carte = favori (passe en tête de sa catégorie)",

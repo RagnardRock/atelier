@@ -1,7 +1,7 @@
 {
   "name": "atelier-tuiles",
   "productName": "Tafl",
-  "version": "1.42.2",
+  "version": "1.42.3",
   "description": "Tafl, mon outil de tuiles façon Pokémon (pixel art, jeux de tuiles, cartes), un des outils d'Atelier",
   "main": "main.js",
   "scripts": {
@@ -59,7 +59,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+        "url": "https://github.com/RagnardRock/atelier-releases/releases/latest/download"
       }
     ]
   },

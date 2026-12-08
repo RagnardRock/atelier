@@ -1,0 +1,30 @@
+# Recopie le mode d'emploi de Tafl et Saga (docs/manuel/mode-emploi-tafl-saga.pdf) dans la Release
+# « manuel » du dépôt public des installeurs (RagnardRock/atelier-releases), où Tafl le télécharge
+# (bouton « Mode d'emploi »). Le dépôt du code étant privé, Tafl ne peut plus le lire ici.
+# La Release « manuel » est une préversion jamais marquée « Latest » : elle ne gêne pas les mises à jour.
+name: Mode d'emploi (copie publique)
+
+on:
+  push:
+    branches: [main]
+    paths: ['docs/manuel/mode-emploi-tafl-saga.pdf', '.github/workflows/manuel.yml']
+  workflow_dispatch:
+
+env:
+  RELEASES: RagnardRock/atelier-releases
+
+jobs:
+  copier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Déposer le PDF dans la Release « manuel »
+        run: |
+          if ! gh release view manuel --repo "$RELEASES" >/dev/null 2>&1; then
+            gh release create manuel --repo "$RELEASES" --title "Mode d'emploi Tafl et Saga" \
+              --notes "Le mode d'emploi de Tafl et Saga, téléchargé par Tafl (bouton « Mode d'emploi »)." \
+              --prerelease --latest=false
+          fi
+          gh release upload manuel docs/manuel/mode-emploi-tafl-saga.pdf --repo "$RELEASES" --clobber
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

@@ -6,19 +6,19 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 
 | Outil | Rôle | Dossier | Version |
 |---|---|---|---|
-| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.25.0 |
-| **Rune** ᚱ | IDE : Monaco, terminal, serveurs SSH, Git, aperçu Go Live, Vue, Emmet, Prettier, Bifrost, builder visuel (inspecteur, glisser-déposer, blocs) | [`ide/`](ide/README.md) | 1.8.1 |
-| **Bifrost** ᛒ | L'appli du CMS Bifrost : le Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, connexion gardée | [`bifrost/`](bifrost/README.md) | 0.1.1 |
-| **Drög** ᛟ | Maquettes de sites : dessin libre sur une toile, rendus croquis / maquette / final, PNG et PDF annoté pour le client, présentation, export du site flaggé Bifrost pour Rune | [`maquette/`](maquette/README.md) | 0.1.1 |
-| **Skald** ᛋ | Retouche d'images et de logos, à la Photoshop (calques, PSD) | [`retouche/`](retouche/README.md) | 1.1.3 |
-| **Brokk** ᛒ | Export d'assets : un PSD ou un logo vers toutes les tailles web d'un projet (favicons, responsive, Open Graph) | [`export/`](export/README.md) | 1.1.0 |
-| **Tafl** ᛏ | Éditeur de jeu : tuiles, cartes, événements, scripts JS, données, packs de règles et modules | [`tuiles/`](tuiles/README.md) | 1.24.1 |
-| **Saga** ᛃ | Moteur qui fait tourner les jeux décrits dans Tafl, avec export web (un .html) et installateur Windows | [`moteur/`](moteur/README.md) | 1.23.0 |
+| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.25.2 |
+| **Rune** ᚱ | IDE : Monaco, terminal, serveurs SSH, Git, aperçu Go Live, Vue, Emmet, Prettier, Bifrost, builder visuel (inspecteur, glisser-déposer, blocs) | [`ide/`](ide/README.md) | 1.8.2 |
+| **Bifrost** ᛒ | L'appli du CMS Bifrost : le Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, connexion gardée | [`bifrost/`](bifrost/README.md) | 0.1.2 |
+| **Drög** ᛟ | Maquettes de sites : dessin libre sur une toile, rendus croquis / maquette / final, PNG et PDF annoté pour le client, présentation, export du site flaggé Bifrost pour Rune | [`maquette/`](maquette/README.md) | 0.1.2 |
+| **Skald** ᛋ | Retouche d'images et de logos, à la Photoshop (calques, PSD) | [`retouche/`](retouche/README.md) | 1.2.4 |
+| **Brokk** ᛒ | Export d'assets : un PSD ou un logo vers toutes les tailles web d'un projet (favicons, responsive, Open Graph) | [`export/`](export/README.md) | 1.1.4 |
+| **Tafl** ᛏ | Éditeur de jeu : tuiles, cartes, événements, scripts JS, données, packs de règles et modules | [`tuiles/`](tuiles/README.md) | 1.42.3 |
+| **Saga** ᛃ | Moteur qui fait tourner les jeux décrits dans Tafl, avec export web (un .html) et installateur Windows | [`moteur/`](moteur/README.md) | 1.49.3 |
 | Relais de Saga | Petit serveur à poser sur un VPS pour jouer en ligne sans ouvrir de port (Saga 1.33) | [`relais/`](relais/README.md) | — |
-| **Mímir** ᛗ | Lecteur de documents : PDF (annoter, signer, remplir les formulaires), EPUB, BD (CBZ/CBR), Word, images, textes | [`lecteur/`](lecteur/README.md) | 0.3.0 |
-| **Kenning** ᚲ | Liseuse d'eBooks avec bibliothèque (couvertures, collections, progression) : EPUB, MOBI, AZW3, FB2, surlignages et notes | [`liseuse/`](liseuse/README.md) | 0.2.0 |
-| **Reikna** ᛞ | Tableur : xlsx, xls, ods, CSV, formules en français, graphiques, mise en forme conditionnelle | [`tableur/`](tableur/README.md) | 0.4.3 |
-| **Edda** ᛖ | Traitement de texte : docx, odt, RTF, Markdown, HTML, texte, avec images, vidéos et sons dans la page | [`texte/`](texte/README.md) | 0.6.0 |
+| **Mímir** ᛗ | Lecteur de documents : PDF (annoter, signer, remplir les formulaires), EPUB, BD (CBZ/CBR), Word, images, textes | [`lecteur/`](lecteur/README.md) | 0.3.4 |
+| **Kenning** ᚲ | Liseuse d'eBooks avec bibliothèque (couvertures, collections, progression) : EPUB, MOBI, AZW3, FB2, surlignages et notes | [`liseuse/`](liseuse/README.md) | 0.2.4 |
+| **Reikna** ᛞ | Tableur : xlsx, xls, ods, CSV, formules en français, graphiques, mise en forme conditionnelle | [`tableur/`](tableur/README.md) | 0.4.7 |
+| **Edda** ᛖ | Traitement de texte : docx, odt, RTF, Markdown, HTML, texte, avec images, vidéos et sons dans la page | [`texte/`](texte/README.md) | 0.6.3 |
 
 Dans Atelier, les outils sont rangés par catégorie (développement, graphisme, bureautique, jeu) avec un filtre Tous / Favoris / Installés / Mises à jour (étoile sur chaque carte).
 
@@ -47,7 +47,7 @@ Tafl décrit le jeu (des données), Saga le joue. Les règles sont rangées dans
 
 ## Installer (Windows)
 
-1. Dans l'onglet **Releases** du dépôt, télécharge le dernier `Atelier-Setup-….exe`.
+1. Dans les [Releases](https://github.com/RagnardRock/atelier-releases/releases) du dépôt public `RagnardRock/atelier-releases` (les installeurs seulement, le code de ce dépôt-ci est privé), télécharge le dernier `Atelier-Setup-….exe`.
 2. Double-clique-le. Windows peut afficher « Windows a protégé votre ordinateur » : l'installeur n'est pas signé par un certificat payant. Clique **Informations complémentaires**, puis **Exécuter quand même**.
 3. Depuis Atelier, installe les outils que tu veux d'un clic. Atelier signale ensuite les mises à jour (et celles en cours de fabrication).
 
@@ -59,6 +59,8 @@ Les installeurs sont fabriqués par GitHub, sur un PC Windows à lui (un fichier
 
 1. Quand la PR est fusionnée dans `main`, GitHub voit que l'étiquette (par exemple `tafl-v1.23.0`) n'existe pas encore : il fabrique l'installeur, crée l'étiquette et publie la Release, avec la liste des commits de l'outil depuis la version précédente. Compte environ 3 minutes.
 2. Atelier et l'outil installé la proposent ensuite.
+
+La Release est publiée dans le dépôt public `RagnardRock/atelier-releases`, avec le jeton du secret `RELEASES_TOKEN` (droit « Contents : Read and write » sur ce dépôt seulement). Pendant la fabrication, une Release vide `…-vX.Y.Z-preparation` (préversion) annonce la version à venir : Atelier affiche « en préparation » et propose d'attendre. Le mode d'emploi Tafl/Saga y est recopié dans la Release `manuel` (`.github/workflows/manuel.yml`).
 
 | Outil | Fichier de version | Étiquette |
 |---|---|---|
@@ -79,7 +81,7 @@ Les installeurs sont fabriqués par GitHub, sur un PC Windows à lui (un fichier
 
 Sur chaque PR, GitHub fabrique aussi l'installeur des outils touchés, sans le publier : il se télécharge depuis l'onglet **Checks** de la PR, rubrique « Artifacts ».
 
-> Seul Rune publie la Release marquée « Latest » : Rune cherche ses mises à jour dans la dernière Release du dépôt. Les autres outils filtrent les Releases par leur étiquette.
+> Seul Rune publie la Release marquée « Latest » : Rune cherche ses mises à jour dans la dernière Release de `RagnardRock/atelier-releases`. Les autres outils filtrent les Releases par leur étiquette.
 
 ## Développer
 

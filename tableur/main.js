@@ -231,7 +231,7 @@ handle('clipboard:read', async () => ({ text: clipboard.readText(), html: clipbo
 // - Lancé depuis le clone git (npm start) : git pull + npm install, confiés à tableur/mettre-a-jour.bat,
 //   lancé dans sa propre fenêtre APRÈS la fermeture de Reikna.
 
-const GITHUB_REPO = 'RagnardRock/atelier';
+const GITHUB_REPO = 'RagnardRock/atelier-releases'; // les installeurs seulement : le code est privé
 const REPO = path.join(__dirname, '..');
 
 function git(args) {

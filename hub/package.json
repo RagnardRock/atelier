@@ -1,7 +1,7 @@
 {
   "name": "atelier-hub",
   "productName": "Atelier",
-  "version": "0.25.1",
+  "version": "0.25.2",
   "description": "Atelier, le hub de mes outils : lance Rune, Skald et les suivants, les installe et les met à jour, et réunit mes widgets (notes…)",
   "main": "main.js",
   "scripts": {
@@ -52,7 +52,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+        "url": "https://github.com/RagnardRock/atelier-releases/releases/latest/download"
       }
     ]
   },
