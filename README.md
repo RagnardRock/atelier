@@ -6,7 +6,7 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 
 | Outil | Rôle | Dossier | Version |
 |---|---|---|---|
-| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.25.0 |
+| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.26.0 |
 | **Rune** ᚱ | IDE : Monaco, terminal, serveurs SSH, Git, aperçu Go Live, Vue, Emmet, Prettier, Bifrost, builder visuel (inspecteur, glisser-déposer, blocs) | [`ide/`](ide/README.md) | 1.8.1 |
 | **Bifrost** ᛒ | L'appli du CMS Bifrost : le Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, connexion gardée | [`bifrost/`](bifrost/README.md) | 0.1.1 |
 | **Drög** ᛟ | Maquettes de sites : dessin libre sur une toile, rendus croquis / maquette / final, PNG et PDF annoté pour le client, présentation, export du site flaggé Bifrost pour Rune | [`maquette/`](maquette/README.md) | 0.1.1 |
@@ -17,6 +17,7 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 | Relais de Saga | Petit serveur à poser sur un VPS pour jouer en ligne sans ouvrir de port (Saga 1.33) | [`relais/`](relais/README.md) | — |
 | **Mímir** ᛗ | Lecteur de documents : PDF (annoter, signer, remplir les formulaires), EPUB, BD (CBZ/CBR), Word, images, textes | [`lecteur/`](lecteur/README.md) | 0.3.0 |
 | **Kenning** ᚲ | Liseuse d'eBooks avec bibliothèque (couvertures, collections, progression) : EPUB, MOBI, AZW3, FB2, surlignages et notes | [`liseuse/`](liseuse/README.md) | 0.2.0 |
+| **Fehu** ᚠ | Comptes perso et pro : relevés bancaires (CSV, OFX, QIF), règles de classement, budget, tableau de bord | [`compta/`](compta/README.md) | 0.1.0 |
 | **Reikna** ᛞ | Tableur : xlsx, xls, ods, CSV, formules en français, graphiques, mise en forme conditionnelle | [`tableur/`](tableur/README.md) | 0.4.3 |
 | **Edda** ᛖ | Traitement de texte : docx, odt, RTF, Markdown, HTML, texte, avec images, vidéos et sons dans la page | [`texte/`](texte/README.md) | 0.6.0 |
 
@@ -73,6 +74,7 @@ Les installeurs sont fabriqués par GitHub, sur un PC Windows à lui (un fichier
 | Mímir | `lecteur/package.json` | `mimir-v…` |
 | Kenning | `liseuse/package.json` | `kenning-v…` |
 | Reikna | `tableur/package.json` | `reikna-v…` |
+| Fehu | `compta/package.json` | `fehu-v…` |
 | Edda | `texte/package.json` | `edda-v…` |
 
 **Numéros de version** : le troisième chiffre (x.y.**Z**) pour les corrections et petits ajouts, le deuxième (x.**Y**.0) pour une vraie nouveauté visible (une seule fois par session de travail), le premier (**X**.0.0) quand l'outil fait ce pour quoi il est prévu, puis pour une étape majeure. On ne redescend jamais un numéro : Atelier compare les versions pour proposer les mises à jour. Deux PR en parallèle qui montent le même outil : la seconde remonte sa version après la fusion de la première.

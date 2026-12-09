@@ -121,6 +121,17 @@ const OUTILS = [
     ouvreDossier: '0.1.0',
   },
   {
+    id: 'fehu',
+    categorie: 'bureautique',
+    nom: 'Fehu',
+    glyphe: 'ᚠ',
+    description: 'Comptes perso et pro : relevés bancaires, catégories, budget',
+    prefixe: 'fehu-v',
+    exe: 'Fehu.exe',
+    icone: 'fehu.svg',
+    dossier: 'compta',
+  },
+  {
     id: 'edda',
     nom: 'Edda',
     glyphe: 'ᛖ',
