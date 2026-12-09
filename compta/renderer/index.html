@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <!-- Sécurité : seuls les scripts locaux s'exécutent, rien n'est chargé depuis Internet. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:">
+  <title>Fehu</title>
+  <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
+  <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="glass">
+  <header id="titlebar">
+    <span id="brand"><img class="logo" src="fehu.svg" alt="">Fehu</span>
+    <nav id="vues" aria-label="Vues">
+      <button data-vue="tableau" title="Tableau de bord (Ctrl+1)"><i class="codicon codicon-dashboard"></i><span>Tableau de bord</span></button>
+      <button data-vue="operations" title="Opérations (Ctrl+2)"><i class="codicon codicon-list-flat"></i><span>Opérations</span><b id="badge-a-classer" hidden></b></button>
+      <button data-vue="comptes" title="Comptes (Ctrl+3)"><i class="codicon codicon-credit-card"></i><span>Comptes</span></button>
+      <button data-vue="categories" title="Catégories et règles (Ctrl+4)"><i class="codicon codicon-tag"></i><span>Catégories et règles</span></button>
+    </nav>
+    <div class="title-actions">
+      <div class="seg" id="seg-usage" title="Tout, seulement le perso, ou seulement le pro">
+        <button data-usage="tout">Tout</button><button data-usage="perso">Perso</button><button data-usage="pro">Pro</button>
+      </div>
+      <span class="sep"></span>
+      <button id="btn-annuler" class="icon-button" title="Annuler (Ctrl+Z)"><i class="codicon codicon-discard"></i></button>
+      <button id="btn-refaire" class="icon-button" title="Refaire (Ctrl+Y)"><i class="codicon codicon-redo"></i></button>
+      <button id="btn-importer" class="button primary small" title="Importer un relevé bancaire : CSV, OFX ou QIF (Ctrl+I)"><i class="codicon codicon-cloud-upload"></i><span>Importer un relevé</span></button>
+      <button id="btn-reglages" class="icon-button" title="Réglages de Fehu (Ctrl+,)"><i class="codicon codicon-gear"></i></button>
+      <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de Fehu"><i class="codicon codicon-cloud-download"></i></button>
+    </div>
+  </header>
+
+  <!-- Premier lancement : pas encore de compte -->
+  <section id="accueil" hidden>
+    <img class="welcome-logo" src="fehu.svg" alt="">
+    <h1>Fehu</h1>
+    <p class="welcome-sub">Tes comptes perso et pro au même endroit. Ajoute ton compte, importe un relevé téléchargé sur le site de ta banque, Fehu classe les opérations.</p>
+    <div class="welcome-actions">
+      <button id="accueil-compte" class="button primary"><i class="codicon codicon-add"></i> Ajouter un compte</button>
+      <button id="accueil-importer" class="button"><i class="codicon codicon-cloud-upload"></i> Importer un relevé</button>
+    </div>
+    <p class="welcome-note"><i class="codicon codicon-lock"></i> Tout reste sur ce PC.</p>
+    <p class="version">Version <span id="version"></span></p>
+  </section>
+
+  <main id="contenu" hidden>
+    <section id="vue-tableau" class="vue"></section>
+    <section id="vue-operations" class="vue"></section>
+    <section id="vue-comptes" class="vue"></section>
+    <section id="vue-categories" class="vue"></section>
+  </main>
+
+  <div id="modal-root"></div>
+
+  <script src="base.js"></script>
+  <script src="../commun/notifications.js" data-api="fehu"></script>
+  <script src="../commun/dialogues.js"></script>
+  <script src="modele.js"></script>
+  <script src="lecture.js"></script>
+  <script src="fenetres.js"></script>
+  <script src="import.js"></script>
+  <script src="tableau.js"></script>
+  <script src="operations.js"></script>
+  <script src="comptes.js"></script>
+  <script src="categories.js"></script>
+  <script src="app.js"></script>
+  <script src="../commun/mise-a-jour.js" data-api="fehu" data-nom="Fehu"></script>
+</body>
+</html>
