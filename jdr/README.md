@@ -63,6 +63,21 @@ npm start
   initiative, documents montrés aux joueurs, gabarits, règle partagée, Ctrl+Z / Ctrl+Y, journal de
   séance, revenir au hub pendant la séance.
 
+## Ce qu'apporte la 0.6
+
+- **Tableaux des joueurs** : chaque joueur a ses tableaux blancs dans sa page (bouton Tableaux en
+  haut). Il les partage à tous ou à certains (MJ compris), en lecture ou en modification, et peut
+  envoyer une copie de quelques cartes à un autre joueur ou au MJ (« Reçu de … »). Le MJ voit tous
+  les tableaux dans la section Tableaux et peut aussi partager les siens.
+- **Fiche des joueurs en HTML** (Règles › Fiche des joueurs) : le MJ écrit la mise en page (HTML +
+  CSS, avec `{{nom}}`, `data-bloc`, `data-jet`, `data-champ`…) et la voit en aperçu. Chaque joueur
+  peut ajouter son propre style (bouton « Mon style »). Pas de script ni d'adresse extérieure, et la
+  fiche est isolée du reste de la page.
+- **Équipe** (section Joueurs) : chaque joueur, son personnage et les anciens, sa présence aux
+  séances, tes notes. On peut inviter quelqu'un à l'avance, avec un personnage déjà prêt.
+- **Tableau de bord** (Accueil) : couverture, prochaine et dernière séance, l'équipe, les derniers
+  tableaux.
+
 ## Raccourcis
 
 Hub : Ctrl+K recherche · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
@@ -90,5 +105,5 @@ Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`).
 
 ## Les étapes suivantes
 
-Tableaux pour les joueurs (et partage) · fiches en HTML stylisables · équipe · tableau de bord · 0.6 import Tafl/Saga, export, bibliothèque du MJ et Loki · 0.7 enregistrement audio et transcription · 1.0 première
-vraie séance.
+0.7 Loki (qui connaît Völva), import Tafl/Saga, export, bibliothèque du MJ · 0.8 enregistrement audio et
+transcription · 1.0 première vraie séance.

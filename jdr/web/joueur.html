@@ -16,6 +16,10 @@
     <span class="marque"><img src="r/volva.svg" alt="">{{CAMPAGNE}}</span>
     <span id="scene-nom"></span>
     <span class="spacer"></span>
+    <nav id="bascule" class="bascule" hidden>
+      <button data-mode="carte" class="on" title="La table"><i class="codicon codicon-map"></i><span>Table</span></button>
+      <button data-mode="tableaux" title="Mes tableaux blancs"><i class="codicon codicon-pinned"></i><span>Tableaux</span></button>
+    </nav>
     <span id="statut" class="statut"><span class="point"></span><span id="statut-texte">Hors ligne</span></span>
     <button id="btn-son" class="icon-button" title="Son"><i class="codicon codicon-unmute"></i></button>
   </header>
@@ -56,6 +60,18 @@
       </div>
       <div id="tour" class="tour" hidden>C'est ton tour !</div>
     </div>
+    <div id="zone-tableaux" hidden>
+      <div class="tb-tete">
+        <select id="tb-liste" aria-label="Tableau"></select>
+        <button class="icon-button" id="tb-nouveau" title="Nouveau tableau"><i class="codicon codicon-add"></i></button>
+        <button class="icon-button" id="tb-plus" title="Renommer, partager, supprimer"><i class="codicon codicon-kebab-vertical"></i></button>
+        <button class="button small" id="tb-ajouter" title="Poser un élément que le MJ a montré"><i class="codicon codicon-library"></i><span>Ajouter</span></button>
+        <span id="tb-info" class="tb-info"></span>
+        <span class="spacer"></span>
+        <span id="tb-barre"></span>
+      </div>
+      <div id="tb-corps" class="tb-corps-joueur"></div>
+    </div>
     <aside id="panneau">
       <nav class="onglets">
         <button data-onglet="fiche" class="on" title="Ma fiche"><i class="codicon codicon-person"></i><span>Fiche</span></button>
@@ -95,6 +111,9 @@
   <script src="r/formules.js"></script>
   <script src="r/carte.js"></script>
   <script src="r/plateau.js"></script>
+  <script src="r/fiche-html.js"></script>
+  <script src="r/tableau.js"></script>
+  <script src="r/tableau-vue.js"></script>
   <script src="web/joueur.js"></script>
 </body>
 </html>

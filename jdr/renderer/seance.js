@@ -53,6 +53,7 @@ const Seance = (() => {
           const avant = new Set((S.reseau?.attente || []).map((a) => a.id));
           S.reseau = data;
           S.ouvert = data.ouvert;
+          noterEquipe(data);
           for (const a of data.attente) if (!avant.has(a.id)) notify(`${a.nom} demande à rejoindre la partie.`, 'info', 8000, [{ label: 'Voir', run: () => { if (S.seance) S.onglet = 'joueurs'; else ctx.aller('joueurs'); majVues(); } }]);
           // Un joueur connu sans fiche : la fiche PJ qui porte son nom de joueur lui revient.
           for (const c of data.clients) if (!c.fiche) {
@@ -93,8 +94,9 @@ const Seance = (() => {
     v.regles = scene === S.scene ? Object.values(S.regles) : [];
     return v;
   }
-  function fichePour(c) {
-    const f = ficheDe(c.fiche);
+  const fichePour = (c) => ficheVue(ficheDe(c.fiche));
+  // Une fiche telle que son joueur la voit (aussi pour l'aperçu de la mise en page dans le hub).
+  function ficheVue(f) {
     if (!f) return null;
     const regles = camp().regles, modeles = camp().modeles;
     const ctxv = Regles.contexte(f, regles, modeles, { nom: f.nom });
@@ -109,6 +111,7 @@ const Seance = (() => {
       macros: camp().macros.filter((m) => m.joueurs && (!m.fiche || m.fiche === f.id)).map((m) => ({ id: m.id, nom: m.nom, icone: m.icone, perso: Boolean(m.fiche) })),
       jets: regles.jets.map((j) => ({ nom: j.nom, formule: j.formule })),
       etats: (S.scene?.pions.find((p) => p.fiche === f.id)?.etats) || [],
+      mise: { html: modeles.mise?.html || '', css: modeles.mise?.css || '', stylesJoueurs: modeles.mise?.stylesJoueurs !== false, cssJoueur: f.styleJoueur || '' },
     };
   }
   const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id));
@@ -126,6 +129,7 @@ const Seance = (() => {
     if (S.document) f.push(S.document.fichier);
     const fiche = ficheDe(c.fiche);
     if (fiche?.image) f.push(fiche.image);
+    for (const r of Object.values(refsPour(c))) if (r.image) f.push(r.image);
     api.seancePermettre(c.id, f);
   }
   // Envoyer à un joueur tout ce qu'il doit avoir (à l'arrivée), ou seulement la vue.
@@ -138,6 +142,7 @@ const Seance = (() => {
     api.seanceEnvoyer(id, 'vue', vue);
     api.seanceEnvoyer(id, 'fiche', fichePour(c));
     if (tout) {
+      api.seanceEnvoyer(id, 'tableaux', tableauxPour(c));
       api.seanceEnvoyer(id, 'chat', { entrees: chatPour(c).slice(-150) });
       api.seanceEnvoyer(id, 'musique', S.musique);
       api.seanceEnvoyer(id, 'document', S.document);
@@ -286,6 +291,17 @@ const Seance = (() => {
         }
         break;
       }
+      case 'fiche_style': {
+        const f = ficheDe(c.fiche);
+        if (!f || camp().modeles.mise?.stylesJoueurs === false || typeof a.css !== 'string' || a.css.length > 40000) break;
+        f.styleJoueur = a.css;
+        ctx.sauverObjet('fiches', f);
+        api.seanceEnvoyer(c.id, 'fiche', fichePour(c));
+        break;
+      }
+      case 'tableau_nouveau': case 'tableau_maj': case 'tableau_supprimer': case 'tableau_partage': case 'tableau_envoyer':
+        await actionTableau(c, a);
+        break;
       case 'creer_fiche': {
         if (c.fiche) break;
         const d = a.fiche && typeof a.fiche === 'object' ? a.fiche : {};
@@ -303,6 +319,107 @@ const Seance = (() => {
       default: break;
     }
   }
+  // =========================================================================
+  // Les tableaux blancs : ceux du MJ, ceux des joueurs, ce qu'ils se partagent
+  // =========================================================================
+  // Ce qu'un joueur peut poser sur ses tableaux : ce que le MJ a rendu visible, et sa propre fiche.
+  function refsPour(c) {
+    const out = {};
+    const k = camp();
+    if (!k) return out;
+    const S_ = Biblio.SORTES;
+    for (const x of k.fiches) if (x.visible === 'tous' || x.id === c.fiche) out[`fiches:${x.id}`] = { nom: x.nom, sorte: x.sorte, icone: S_[x.sorte]?.icone, couleur: S_[x.sorte]?.couleur, ligne: Biblio.ligneFiche(x), image: x.image || '' };
+    for (const x of k.notes) if (x.visible === 'tous') out[`notes:${x.id}`] = { nom: x.nom, sorte: 'note', icone: 'note', couleur: S_.note.couleur, ligne: x.texte.replace(/[#*>`[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 220) };
+    for (const x of k.tables) if (x.visible === 'tous') out[`tables:${x.id}`] = { nom: x.nom, sorte: 'table', icone: S_.table.icone, couleur: S_.table.couleur, ligne: `${x.lignes.length} lignes` };
+    for (const m of k.medias) if (m.visible === 'tous' && Biblio.sorteMedia(m.fichier) === 'image') out[`medias:${m.fichier}`] = { nom: Biblio.nomMedia(m), sorte: 'image', icone: S_.image.icone, couleur: S_.image.couleur, image: m.fichier };
+    return out;
+  }
+  const equipe = () => camp()?.meta.equipe || [];
+  const nomJoueur = (j) => (j === 'mj' || !j ? 'MJ' : equipe().find((x) => x.joueur === j)?.nom || 'Un joueur');
+  function tableauxPour(c) {
+    const k = camp();
+    if (!k || !c.joueur) return { tableaux: [], refs: {}, joueurs: [] };
+    const liste = k.tableaux.filter((t) => Tableau.peutVoir(t, c.joueur));
+    return {
+      moi: c.joueur,
+      tableaux: liste.map((t) => ({ id: t.id, nom: t.nom, proprietaire: t.proprietaire, de: nomJoueur(t.proprietaire), mien: t.proprietaire === c.joueur, modifiable: Tableau.peutModifier(t, c.joueur), partage: t.partage, elements: t.elements, liens: t.liens, traits: t.traits, maj: t.maj })),
+      refs: refsPour(c),
+      joueurs: equipe().filter((x) => x.joueur !== c.joueur).map((x) => ({ joueur: x.joueur, nom: x.nom })),
+    };
+  }
+  let minuterieTableaux = null;
+  function envoyerTableaux() {
+    clearTimeout(minuterieTableaux);
+    minuterieTableaux = setTimeout(() => { for (const c of clientsListe()) if (c.connecte) { permissions(c, vuePour(c)); api.seanceEnvoyer(c.id, 'tableaux', tableauxPour(c)); } }, 120);
+  }
+  // Une copie de quelques cartes d'un tableau vers le tableau « Reçu de … » de quelqu'un.
+  async function envoyerMorceau(source, ids, deNom, a) {
+    const k = camp();
+    const proprietaire = a === 'mj' ? '' : a;
+    if (proprietaire && !equipe().some((x) => x.joueur === proprietaire)) return null;
+    const nom = `Reçu de ${deNom}`.slice(0, 80);
+    let cible = k.tableaux.find((t) => t.proprietaire === proprietaire && t.nom === nom);
+    if (!cible) cible = await ctx.nouvelObjet('tableaux', Tableau.norm({ nom, proprietaire }));
+    const m = Tableau.morceau(source, ids, cible);
+    cible.elements.push(...m.elements); cible.liens.push(...m.liens); cible.traits.push(...m.traits);
+    ctx.sauverObjet('tableaux', cible);
+    envoyerTableaux();
+    if (ctx.etat.vue === 'tableaux' && !S.seance) ctx.rafraichir();
+    return cible;
+  }
+  async function actionTableau(c, a) {
+    const k = camp();
+    if (!c.joueur) return;
+    const t = k.tableaux.find((x) => x.id === String(a.id || ''));
+    if (a.type === 'tableau_nouveau') {
+      if (k.tableaux.filter((x) => x.proprietaire === c.joueur).length >= 30) return;
+      const o = await ctx.nouvelObjet('tableaux', Tableau.norm({ nom: nomCourt(a.nom, 80) || 'Mon tableau', proprietaire: c.joueur }));
+      api.seanceEnvoyer(c.id, 'tableau_cree', { id: o.id });
+    } else if (!t) return;
+    else if (a.type === 'tableau_maj') {
+      if (!Tableau.peutModifier(t, c.joueur) || JSON.stringify(a).length > 600000) return;
+      const n = Tableau.norm({ ...t, nom: t.proprietaire === c.joueur && a.nom !== undefined ? a.nom : t.nom, elements: a.elements, liens: a.liens, traits: a.traits });
+      Object.assign(t, { nom: n.nom, elements: n.elements, liens: n.liens, traits: n.traits });
+      ctx.sauverObjet('tableaux', t);
+      VueTableaux.distant?.(t);
+    } else if (a.type === 'tableau_supprimer') {
+      if (t.proprietaire !== c.joueur) return;
+      await ctx.supprimerObjet('tableaux', t);
+      VueTableaux.distant?.(null);
+    } else if (a.type === 'tableau_partage') {
+      if (t.proprietaire !== c.joueur) return;
+      t.partage = Tableau.norm({ partage: { avec: a.avec, modifier: a.modifier } }).partage;
+      ctx.sauverObjet('tableaux', t);
+      VueTableaux.distant?.(t);
+    } else if (a.type === 'tableau_envoyer') {
+      if (!Tableau.peutVoir(t, c.joueur) || !Array.isArray(a.ids)) return;
+      const r = await envoyerMorceau(t, a.ids.map(String).slice(0, 500), c.nom, String(a.a || ''));
+      if (r && String(a.a) === 'mj') notify(`${c.nom} t'a envoyé un morceau de tableau (« ${r.nom} »).`, 'info', 6000);
+    }
+    envoyerTableaux();
+  }
+  // L'équipe de la campagne : chaque joueur venu, ses personnages, ses séances.
+  function noterEquipe(r) {
+    const m = camp()?.meta;
+    if (!m || !r) return;
+    const eq = m.equipe || (m.equipe = []);
+    let change = false;
+    for (const c of r.clients || []) {
+      if (!c.joueur) continue;
+      let x = eq.find((y) => y.joueur === c.joueur);
+      // Une invitation à ce prénom : c'est lui.
+      if (!x) { x = eq.find((y) => !y.joueur && y.nom.toLowerCase() === c.nom.toLowerCase()); if (x) { x.joueur = c.joueur; x.invite = false; change = true; } }
+      if (!x) { x = { joueur: c.joueur, nom: c.nom, fiches: [], seances: [], depuis: Date.now(), vu: 0, note: '' }; eq.push(x); change = true; }
+      // Un personnage donné d'avance par le MJ : il le reçoit en arrivant.
+      if (!c.fiche && x.fiche && camp().fiches.some((f) => f.id === x.fiche) && !r.clients.some((o) => o.fiche === x.fiche)) api.seanceAttribuer(c.id, x.fiche).catch(() => {});
+      if (x.nom !== c.nom) { x.nom = c.nom; change = true; }
+      if (c.fiche && x.fiche !== c.fiche) { x.fiche = c.fiche; if (!x.fiches.includes(c.fiche)) x.fiches.push(c.fiche); change = true; }
+      if (c.connecte && Date.now() - (x.vu || 0) > 60000) { x.vu = Date.now(); change = true; }
+      if (c.connecte && S.seance && !x.seances.includes(S.seance.id)) { x.seances.push(S.seance.id); change = true; }
+    }
+    if (change) { api.ecrireMeta(m).catch(() => {}); if (!S.seance && ctx?.etat.vue === 'joueurs') ctx.rafraichir(); }
+  }
+
   let minuterieRegles = null;
   function envoyerReglesBientot() { if (!minuterieRegles) minuterieRegles = setTimeout(() => { minuterieRegles = null; envoyerTout(); }, 80); }
   function ping(x, y, couleur = '#facc15', sauf = '') {
@@ -944,7 +1061,7 @@ const Seance = (() => {
     init(c) { ctx = c; brancher(); },
     lancer: (seance, c) => lancer_(seance, c),
     reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
-    clavier, terminer,
+    clavier, terminer, ficheVue, envoyerTableaux, envoyerMorceau, nomJoueur, equipe,
     ouvrirServeur, fermerServeur, ouvrirRelais, validerProposition, accepter,
     get S() { return S; },
     get enCours() { return Boolean(S.seance); },

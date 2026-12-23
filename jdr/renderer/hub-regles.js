@@ -88,7 +88,7 @@ const VueRegles = (() => {
         el('div', { className: 'regles-col etroite' },
           bloc('Vérification', '', zoneVerif),
           bloc('Essai sur une fiche', 'Les variables calculées pour cette fiche.', fiches.length ? choixEssai : '', zoneEssai)));
-    } else {
+    } else if (onglet === 'modele') {
       const m = c.modeles;
       const champs = el('div', { className: 'champs-modele' });
       for (const x of m.champs) {
@@ -124,6 +124,50 @@ const VueRegles = (() => {
               el('button', { className: 'button small primary', onclick: () => ajouterChamp({ nom: 'Nouveau champ', type: 'nombre', defaut: '0', pour: ['pj'] }) }, ico('add'), 'Ajouter un champ'),
               ...Regles.EXEMPLES_CHAMPS.map((x) => el('button', { className: 'button small', onclick: () => ajouterChamp(x) }, ico('lightbulb'), x.nom))))),
         el('div', { className: 'regles-col etroite' }, bloc('Vérification', '', zoneVerif)));
+    } else {
+      // --- La fiche des joueurs : mise en page HTML + CSS, et un aperçu sur une vraie fiche ---
+      const m = c.modeles;
+      const mise = m.mise;
+      const apercu = el('div', { className: 'fiche-hote apercu-fiche' });
+      const pjs = c.fiches.filter((x) => x.sorte === 'pj');
+      const choix = el('select', {}, ...pjs.map((f) => el('option', { value: f.id, textContent: f.nom, selected: f.id === essai })));
+      choix.addEventListener('change', () => { essai = choix.value; majApercu(); });
+      let minuterie = null;
+      function majApercu() {
+        const f = pjs.find((x) => x.id === essai) || pjs[0];
+        if (!f) { apercu.replaceChildren(el('p', { className: 'aide' }, 'Ajoute une fiche de personnage joueur pour voir l\'aperçu.')); return; }
+        const vue = Seance.ficheVue(f);
+        vue.cssJoueur = '';
+        const rien = () => {};
+        FicheHtml.monter(apercu, { html: mise.html, css: mise.css || undefined, fiche: vue, urlMedia: ctx.urlMedia, agir: { jet: rien, macro: rien, champ: rien },
+          blocs: FicheHtml.blocs(vue, { jet: rien, macro: rien, champ: rien }, ctx.urlMedia),
+          feuilles: $$('link[rel=stylesheet]').map((l) => l.href) });
+      }
+      const zoneCode = (cle, defaut, lignes) => {
+        const t = el('textarea', { className: 'code-fiche', spellcheck: false, rows: lignes, value: mise[cle] || defaut });
+        t.addEventListener('input', () => { mise[cle] = t.value; clearTimeout(minuterie); minuterie = setTimeout(() => { sauverModeles(); majApercu(); }, 250); });
+        t.addEventListener('keydown', (ev) => { if (ev.key === 'Tab') { ev.preventDefault(); const p = t.selectionStart; t.setRangeText('  ', p, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input')); } });
+        return t;
+      };
+      const libres = el('input', { type: 'checkbox', checked: mise.stylesJoueurs });
+      libres.addEventListener('change', () => { mise.stylesJoueurs = libres.checked; sauverModeles(); });
+      const variables = ['nom', 'classe', 'niveau', 'pv', 'pv_max', 'ca', 'vitesse', ...c.regles.caracs.flatMap((x) => [x.cle, `mod_${x.cle}`]), ...m.champs.filter((x) => x.pour.includes('pj')).map((x) => x.cle)];
+      corps = el('div', { className: 'regles-grille' },
+        el('div', { className: 'regles-col' },
+          bloc('HTML de la fiche', 'Ta mise en page. {{nom}} met une valeur ; data-bloc place un bloc tout fait de Völva ; data-jet fait un bouton de jet ; data-champ un champ du modèle. Pas de script, pas d\'adresse extérieure.',
+            zoneCode('html', FicheHtml.HTML_DEFAUT, 16),
+            el('div', { className: 'puces aide-code' }, ...FicheHtml.BLOCS.map((b) => el('code', {}, `data-bloc="${b}"`)), el('code', {}, 'data-jet="1d20 + @mod_dex"'), el('code', {}, 'data-macro="Attaque"'), el('code', {}, 'data-champ="cle"'), el('code', {}, 'src="media:image.png"')),
+            el('div', { className: 'puces aide-code' }, ...variables.slice(0, 40).map((x) => el('code', {}, `{{${x}}}`)))),
+          bloc('CSS de la fiche', 'Le style. Les couleurs de Völva sont dans --accent, --text, --muted, --plate.',
+            zoneCode('css', FicheHtml.CSS_DEFAUT, 12),
+            el('label', { className: 'champ case' }, libres, el('span', {}, 'Chaque joueur peut ajouter son propre style')),
+            el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: async () => {
+              if (!(await Dialogs.ask('Revenir à la fiche de Völva ?', 'Ton HTML et ton CSS sont remplacés par ceux de départ.', [{ label: 'Annuler', value: false }, { label: 'Revenir', value: true, primary: true, danger: true }]))) return;
+              mise.html = ''; mise.css = ''; sauverModeles(); ctx.rafraichir();
+            } }, ico('discard'), 'Revenir à celle de Völva')))),
+        el('div', { className: 'regles-col etroite' },
+          bloc('Aperçu', 'Comme le joueur la voit (les boutons ne font rien ici).', pjs.length > 1 ? choix : '', apercu)));
+      requestAnimationFrame(majApercu);
     }
 
     const changerBase = async (base) => {
@@ -142,7 +186,8 @@ const VueRegles = (() => {
         el('div', { className: 'section-titre' }, ico('law'), nom),
         el('div', { className: 'seg' },
           el('button', { className: onglet === 'regles' ? 'on' : '', onclick: () => { onglet = 'regles'; ctx.rafraichir(); } }, 'Règles'),
-          el('button', { className: onglet === 'modele' ? 'on' : '', onclick: () => { onglet = 'modele'; ctx.rafraichir(); } }, 'Modèle de fiche')),
+          el('button', { className: onglet === 'modele' ? 'on' : '', onclick: () => { onglet = 'modele'; ctx.rafraichir(); } }, 'Modèle de fiche'),
+          el('button', { className: onglet === 'mise' ? 'on' : '', onclick: () => { onglet = 'mise'; ctx.rafraichir(); } }, 'Fiche des joueurs')),
         el('span', { className: 'spacer' }),
         el('button', { className: 'button small', onclick: (ev) => ouvrirMenu(ev.currentTarget, [
           { icone: 'book', libelle: 'Repartir de D&D 5e (SRD)', faire: () => changerBase('dnd5e').catch(ctx.erreur) },

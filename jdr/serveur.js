@@ -23,7 +23,7 @@ const MAX_CLIENTS = 16, MAX_ATTENTE = 8, MAX_CORPS = 256 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.opus': 'audio/ogg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.pdf': 'application/pdf', '.json': 'application/json' };
 const SURETE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 // Les scripts de l'interface que la page des joueurs a le droit de charger.
-const SCRIPTS_PARTAGES = ['base.js', 'formules.js', 'regles.js', 'carte.js', 'plateau.js', 'volva.svg', 'partage.css'];
+const SCRIPTS_PARTAGES = ['base.js', 'formules.js', 'regles.js', 'carte.js', 'plateau.js', 'fiche-html.js', 'tableau.js', 'tableau-vue.js', 'volva.svg', 'partage.css'];
 
 function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donnees }) {
   let serveur = null, port = 0, campagne = null;
@@ -49,14 +49,16 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     } catch (err) { log('ERREUR', `Joueurs connus : ${err.message}`); }
   }
 
+  // Un identifiant stable pour un joueur (le même d'une séance à l'autre), sans jamais montrer son jeton.
+  const joueurDe = (jeton) => `p${crypto.createHash('sha256').update(`${campagne?.id || ''}:${jeton}`).digest('hex').slice(0, 12)}`;
   function etat() {
     return {
       ouvert: Boolean(serveur), port,
       liens: serveur ? adresses().map((a) => `http://${a}:${port}/`) : [],
       relais: relais?.lien || '',
-      clients: [...clients.values()].map((c) => ({ id: c.id, nom: c.nom, fiche: c.fiche, connecte: Boolean(c.flux), ip: c.ip })),
+      clients: [...clients.values()].map((c) => ({ id: c.id, joueur: joueurDe(c.jeton), nom: c.nom, fiche: c.fiche, connecte: Boolean(c.flux), ip: c.ip })),
       attente: [...attente.values()].map((a) => ({ id: a.id, nom: a.nom, ip: a.ip, depuis: a.depuis })),
-      connus: Object.entries(connus).map(([jeton, x]) => ({ jeton: jeton.slice(0, 6), nom: x.nom, fiche: x.fiche, vu: x.vu || 0 })),
+      connus: Object.entries(connus).map(([jeton, x]) => ({ jeton: jeton.slice(0, 6), joueur: joueurDe(jeton), nom: x.nom, fiche: x.fiche, vu: x.vu || 0 })),
     };
   }
   let prevenirMinuterie = null;
@@ -199,7 +201,7 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
       res.write('retry: 1500\n\n');
       c.flux = res;
       req.on('close', () => { if (c.flux === res) { c.flux = null; prevenir(); versMj('depart', { id: c.id }); } });
-      ecrireA(c, 'bienvenue', { id: c.id, nom: c.nom, campagne: campagne?.nom || '' });
+      ecrireA(c, 'bienvenue', { id: c.id, joueur: joueurDe(c.jeton), nom: c.nom, campagne: campagne?.nom || '' });
       prevenir();
       versMj('arrivee', { id: c.id, nom: c.nom, fiche: c.fiche });
       return;

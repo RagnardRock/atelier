@@ -70,6 +70,8 @@
     on('document', (d) => montrerDocument(d));
     on('question', (q) => poser(q));
     on('ping', (p) => plateau?.ping(p.x, p.y, p.couleur));
+    on('tableaux', (d) => recevoirTableaux(d));
+    on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
     on('fin', (d) => {
       flux?.close(); flux = null;
@@ -131,32 +133,36 @@
     const z = $('#onglet-fiche');
     const f = etat.fiche;
     if (!f) { z.replaceChildren(etat.jeu?.creation ? creation(etat.jeu.creation) : el('p', { className: 'aide' }, 'Le MJ ne t\'a pas encore donné de fiche.')); return; }
-    const pv = el('div', { className: 'pv-joueur' },
-      el('button', { className: 'icon-button', title: '−1 PV', onclick: () => envoyer({ type: 'fiche', champ: 'pv', valeur: (f.pv || 0) - 1 }) }, ico('remove')),
-      el('div', {}, el('small', {}, 'PV'), el('b', {}, `${f.pv} / ${f.pv_max}`)),
-      el('button', { className: 'icon-button', title: '+1 PV', onclick: () => envoyer({ type: 'fiche', champ: 'pv', valeur: Math.min(f.pv_max, (f.pv || 0) + 1) }) }, ico('add')));
-    const champs = f.champs.map((c) => {
-      let ctrl;
-      if (c.type === 'calcul' || c.modif !== 'joueur') ctrl = el('b', {}, c.type === 'case' ? (Number(c.valeur) ? 'oui' : 'non') : `${Formules.joli(Number(c.valeur) || 0)}${c.max !== null ? ` / ${c.max}` : ''}`);
-      else if (c.type === 'case') { ctrl = el('input', { type: 'checkbox', checked: Number(c.valeur) === 1 }); ctrl.addEventListener('change', () => envoyer({ type: 'fiche', champ: c.cle, valeur: ctrl.checked ? 1 : 0 })); }
-      else if (c.type === 'texte') { ctrl = el('input', { type: 'text', value: c.valeur ?? '' }); ctrl.addEventListener('change', () => envoyer({ type: 'fiche', champ: c.cle, valeur: ctrl.value })); }
-      else { ctrl = el('input', { type: 'number', value: Number(c.valeur) || 0 }); ctrl.addEventListener('change', () => envoyer({ type: 'fiche', champ: c.cle, valeur: Number(ctrl.value) })); if (c.max !== null) ctrl = el('span', { className: 'jauge' }, ctrl, el('span', {}, `/ ${c.max}`)); }
-      return el('label', { className: `champ${c.type === 'case' && c.modif === 'joueur' ? ' case' : ''}` }, el('span', { className: 'champ-nom' }, c.nom), ctrl);
+    const hote = el('div', { className: 'fiche-hote' });
+    const mise = f.mise || {};
+    const agir = {
+      jet: (nom, formule) => envoyer({ type: 'jet', nom: nom.slice(0, 80), formule: formule.slice(0, 200) }),
+      macro: (nom) => { const m = f.macros.find((x) => x.nom.toLowerCase() === nom.toLowerCase() || x.id === nom); if (m) envoyer({ type: 'macro', id: m.id }); else message(`Pas d'action « ${nom} » sur ta fiche.`, 'error'); },
+      champ: (cle, valeur) => envoyer({ type: 'fiche', champ: cle, valeur }),
+    };
+    FicheHtml.monter(hote, {
+      html: mise.html, css: mise.css || undefined, cssJoueur: styleEssai ?? mise.cssJoueur, fiche: f, urlMedia, agir,
+      blocs: FicheHtml.blocs(f, agir, urlMedia),
+      feuilles: $$('link[rel=stylesheet]').map((l) => l.href),
     });
-    z.replaceChildren(
-      el('div', { className: 'fiche-tete' }, f.image ? el('img', { src: urlMedia(f.image), alt: '' }) : el('span', { className: 'pastille grande' }, (f.nom || '?')[0]), el('div', {}, el('b', {}, f.nom), el('small', {}, [f.classe, f.classe ? `niv. ${f.niveau}` : ''].filter(Boolean).join(' ')))),
-      pv,
-      el('div', { className: 'mini-valeurs' }, el('span', {}, `CA ${f.ca}`), el('span', {}, `Vitesse ${f.vitesse} m`)),
-      f.etats.length ? el('div', { className: 'puces' }, ...f.etats.map((e) => el('span', { className: 'puce on' }, e))) : '',
-      el('div', { className: 'caracs' }, ...f.caracs.map((c) => el('button', { className: 'carac', title: `Test de ${c.nom}`, onclick: () => envoyer({ type: 'jet', nom: `Test de ${c.nom}`, formule: `1d20 + @mod_${c.cle}` }) }, el('span', {}, c.court), el('b', {}, String(c.valeur)), el('small', {}, c.mod === null || c.mod === undefined ? '' : (c.mod >= 0 ? `+${c.mod}` : String(c.mod)))))),
-      f.macros.length ? el('div', { className: 'sous-titre' }, 'Mes actions') : '',
-      el('div', { className: 'boutons-macros' }, ...f.macros.map((m) => el('button', { className: `button${m.perso ? ' primary' : ''}`, onclick: () => envoyer({ type: 'macro', id: m.id }) }, ico(m.icone), m.nom))),
-      f.jets.length ? el('div', { className: 'sous-titre' }, 'Jets') : '',
-      el('div', { className: 'boutons-macros' }, ...f.jets.map((j) => el('button', { className: 'button small', onclick: () => envoyer({ type: 'jet', nom: j.nom, formule: j.formule }) }, ico('symbol-event'), j.nom))),
-      champs.length ? el('div', { className: 'sous-titre' }, 'Ma fiche') : '',
-      ...champs,
-      f.calculees.length ? el('details', { className: 'replie' }, el('summary', {}, 'Valeurs calculées'), el('div', { className: 'calculees' }, ...f.calculees.map((c) => el('div', { className: 'valeur' }, el('span', {}, c.nom), el('b', {}, Formules.joli(c.valeur)))))) : '',
-      f.notes ? el('div', { className: 'notes-fiche' }, f.notes) : '');
+    z.replaceChildren(hote, mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style')));
+  }
+  // Le joueur habille sa fiche : son CSS s'ajoute à celui du MJ (rien qui sorte de la fiche).
+  let styleEssai = null;
+  function monStyle() {
+    const mise = etat.fiche?.mise || {};
+    const zone = el('textarea', { className: 'code-style', spellcheck: false, value: mise.cssJoueur || '/* Ton style, par-dessus celui du MJ. Exemples : */\n.fiche-perso { --accent: #f59e0b; }\n.identite h2 { font-family: Georgia, serif; font-size: 22px; }\n.caracs b { color: #fcd34d; }\n' });
+    const voile = el('div', { className: 'voile' });
+    const fermer = () => { styleEssai = null; voile.remove(); majFiche(); };
+    voile.append(el('div', { className: 'cadre-question large' }, el('b', {}, 'Le style de ma fiche'),
+      el('p', { className: 'aide' }, 'Du CSS. Seule ta fiche change, et seulement chez toi. Les images et polices extérieures ne passent pas.'),
+      zone,
+      el('div', { className: 'ajouts' },
+        el('button', { className: 'button', onclick: () => { styleEssai = zone.value; majFiche(); } }, ico('eye'), 'Essayer'),
+        el('button', { className: 'button primary', onclick: () => { envoyer({ type: 'fiche_style', css: zone.value }); fermer(); } }, 'Enregistrer'),
+        el('button', { className: 'button', onclick: () => { envoyer({ type: 'fiche_style', css: '' }); fermer(); } }, 'Style du MJ'),
+        el('button', { className: 'button', onclick: fermer }, 'Annuler'))));
+    document.body.append(voile);
   }
   // Créer son personnage (le MJ le valide).
   function creation(c) {
@@ -263,6 +269,118 @@
       $('#question-reponses').replaceChildren(n, el('button', { className: 'button primary', onclick: () => repondre(Number(n.value)) }, 'OK'), el('button', { className: 'button', onclick: () => repondre(null) }, 'Annuler'));
       setTimeout(() => n.focus(), 30);
     }
+  }
+
+  // --- Mes tableaux blancs (et ceux qu'on me partage) ---
+  // Le MJ garde les tableaux ; la page en reçoit une copie, et renvoie chaque changement (un peu après).
+  const tb = { liste: [], refs: {}, joueurs: [], moi: '', sel: localStorage.getItem('volva-tableau') || '', vue: null, attente: null, mode: 'carte' };
+  const tableauCourant = () => tb.liste.find((t) => t.id === tb.sel) || null;
+  function basculer(mode) {
+    tb.mode = mode;
+    for (const b of $$('#bascule button')) b.classList.toggle('on', b.dataset.mode === mode);
+    if (mode === 'tableaux') $('[data-mode=tableaux]').classList.remove('nouveau');
+    $('#zone-carte').hidden = mode !== 'carte';
+    $('#zone-tableaux').hidden = mode !== 'tableaux';
+    if (mode === 'tableaux') majTableaux(true);
+    else requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+  }
+  for (const b of $$('#bascule button')) b.addEventListener('click', () => basculer(b.dataset.mode));
+  function recevoirTableaux(d) {
+    const avant = new Set(tb.liste.map((t) => t.id));
+    tb.liste = (d.tableaux || []).map((x) => Object.assign(Tableau.norm(x), { id: x.id, de: x.de, mien: Boolean(x.mien), modifiable: Boolean(x.modifiable) }));
+    tb.refs = d.refs || {};
+    tb.joueurs = d.joueurs || [];
+    tb.moi = d.moi || '';
+    $('#bascule').hidden = false;
+    if (tb.mode !== 'tableaux' && avant.size && tb.liste.some((t) => !avant.has(t.id))) $('[data-mode=tableaux]').classList.add('nouveau');
+    if (!tableauCourant()) tb.sel = (tb.liste.find((t) => t.mien) || tb.liste[0])?.id || '';
+    if (tb.mode === 'tableaux') majTableaux(false);
+  }
+  const refEn = (cle) => {
+    const r = tb.refs[cle];
+    return r ? { ...r, image: r.image ? urlMedia(r.image) : '' } : null;
+  };
+  function envoyerTableau(t) {
+    clearTimeout(tb.attente);
+    tb.attente = setTimeout(() => { tb.attente = null; envoyer({ type: 'tableau_maj', id: t.id, elements: t.elements, liens: t.liens, traits: t.traits }); }, 400);
+  }
+  function texteePartage(t) {
+    if (t.partage.avec === 'tous') return `Partagé avec tous${t.partage.modifier ? ', modifiable' : ''}`;
+    const noms = t.partage.avec.map((j) => (j === 'mj' ? 'le MJ' : tb.joueurs.find((x) => x.joueur === j)?.nom)).filter(Boolean);
+    return noms.length ? `Partagé avec ${noms.join(', ')}${t.partage.modifier ? ', modifiable' : ''}` : 'Privé (le MJ voit tout)';
+  }
+  function majTableaux(force) {
+    const t = tableauCourant();
+    const groupe = (titre, ts) => (ts.length ? el('optgroup', { label: titre }, ...ts.map((x) => el('option', { value: x.id, selected: x.id === tb.sel }, x.nom))) : '');
+    $('#tb-liste').replaceChildren(groupe('Mes tableaux', tb.liste.filter((x) => x.mien)), groupe('Partagés avec moi', tb.liste.filter((x) => !x.mien)));
+    $('#tb-liste').hidden = !tb.liste.length;
+    $('#tb-plus').hidden = !t?.mien;
+    $('#tb-ajouter').hidden = !t?.modifiable || !Object.keys(tb.refs).length;
+    $('#tb-info').textContent = !t ? '' : t.mien ? texteePartage(t) : `De ${t.de}${t.modifiable ? '' : ' · lecture seule'}`;
+    if (!t) {
+      tb.vue = null;
+      $('#tb-barre').replaceChildren();
+      $('#tb-corps').replaceChildren(el('div', { className: 'ecran-centre' }, ico('pinned'), el('h2', {}, 'Tes tableaux blancs'),
+        el('p', { className: 'aide' }, 'Pour tes notes : pistes, suspects, plans. Tu peux les partager aux autres, ou leur envoyer un morceau.'),
+        el('button', { className: 'button primary', onclick: nouveauTableau }, ico('add'), 'Nouveau tableau')));
+      return;
+    }
+    const lecture = !t.modifiable;
+    if (!tb.vue) {
+      tb.vue = TableauVue.creer({
+        tableau: t, lecture, refEn,
+        changer: (t) => envoyerTableau(t),
+        vueChangee: (t) => localStorage.setItem(`volva-vue:${t.id}`, JSON.stringify(t.vue)),
+        actionsChoix: (ids, t) => [el('button', { className: 'button small', onclick: (ev) => envoyerMorceau(t, ids, ev.currentTarget) }, ico('send'), 'Envoyer à…')],
+      });
+      $('#tb-barre').replaceChildren(tb.vue.barre);
+      $('#tb-corps').replaceChildren(tb.vue.zone, tb.vue.aide);
+      force = true;
+    }
+    // Ce qui arrive du réseau n'écrase pas un geste en cours ni un changement pas encore parti.
+    if (!force && (tb.vue.occupe() || tb.attente)) return;
+    try { const v = JSON.parse(localStorage.getItem(`volva-vue:${t.id}`) || 'null'); if (v && typeof v.s === 'number') t.vue = v; } catch { /* rien */ }
+    tb.vue.afficher(t, { lecture });
+  }
+  $('#tb-liste').addEventListener('change', () => { tb.sel = $('#tb-liste').value; localStorage.setItem('volva-tableau', tb.sel); majTableaux(true); });
+  function demander(titre, valeur) {
+    return new Promise((fin) => {
+      const champ = el('input', { type: 'text', value: valeur, maxLength: 80 });
+      const voile = el('div', { className: 'voile' });
+      const fermer = (r) => { voile.remove(); fin(r); };
+      champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') fermer(champ.value.trim()); if (ev.key === 'Escape') fermer(null); });
+      voile.append(el('div', { className: 'cadre-question' }, el('b', {}, titre), champ,
+        el('div', { className: 'ajouts' }, el('button', { className: 'button primary', onclick: () => fermer(champ.value.trim()) }, 'OK'), el('button', { className: 'button', onclick: () => fermer(null) }, 'Annuler'))));
+      document.body.append(voile);
+      setTimeout(() => { champ.focus(); champ.select(); }, 30);
+    });
+  }
+  async function nouveauTableau() {
+    const nom = await demander('Nom du tableau', `Tableau ${tb.liste.filter((t) => t.mien).length + 1}`);
+    if (nom) envoyer({ type: 'tableau_nouveau', nom });
+  }
+  $('#tb-nouveau').addEventListener('click', nouveauTableau);
+  $('#tb-ajouter').addEventListener('click', (ev) => {
+    ouvrirMenu(ev.currentTarget, Object.keys(tb.refs).slice(0, 80).map((k) => ({ libelle: tb.refs[k].nom, icone: tb.refs[k].icone || 'note', faire: () => tb.vue?.ajouterRef(k) })));
+  });
+  $('#tb-plus').addEventListener('click', (ev) => {
+    const t = tableauCourant();
+    if (!t?.mien) return;
+    const p = t.partage;
+    const partager = (avec, modifier) => { t.partage = { avec, modifier }; envoyer({ type: 'tableau_partage', id: t.id, avec, modifier }); majTableaux(true); };
+    const inverser = (j) => { const liste = p.avec === 'tous' ? [] : p.avec; partager(liste.includes(j) ? liste.filter((x) => x !== j) : [...liste, j], p.modifier); };
+    ouvrirMenu(ev.currentTarget, [
+      { libelle: 'Renommer…', icone: 'edit', faire: async () => { const n = await demander('Nom du tableau', t.nom); if (n) { t.nom = n; envoyer({ type: 'tableau_maj', id: t.id, nom: n, elements: t.elements, liens: t.liens, traits: t.traits }); majTableaux(true); } } },
+      '-', { titre: 'Partager avec' },
+      { libelle: 'Tout le monde', coche: p.avec === 'tous', faire: () => partager(p.avec === 'tous' ? [] : 'tous', p.modifier) },
+      ...(p.avec === 'tous' ? [] : [{ libelle: 'Le MJ seulement', coche: p.avec.includes('mj'), faire: () => inverser('mj') }, ...tb.joueurs.map((j) => ({ libelle: j.nom, coche: p.avec.includes(j.joueur), faire: () => inverser(j.joueur) }))]),
+      { libelle: 'Ils peuvent le modifier', coche: p.modifier, faire: () => partager(p.avec, !p.modifier) },
+      '-', { libelle: 'Supprimer le tableau…', icone: 'trash', danger: true, faire: async () => { const n = await demander(`Écris « supprimer » pour effacer « ${t.nom} »`, ''); if (n?.toLowerCase() === 'supprimer') { envoyer({ type: 'tableau_supprimer', id: t.id }); tb.sel = ''; } } },
+    ]);
+  });
+  function envoyerMorceau(t, ids, ancre) {
+    ouvrirMenu(ancre, [{ titre: 'Envoyer une copie à' }, { libelle: 'Le MJ', icone: 'shield', faire: () => { envoyer({ type: 'tableau_envoyer', id: t.id, ids, a: 'mj' }); message('Envoyé au MJ.'); } },
+      ...tb.joueurs.map((j) => ({ libelle: j.nom, icone: 'person', faire: () => { envoyer({ type: 'tableau_envoyer', id: t.id, ids, a: j.joueur }); message(`Envoyé à ${j.nom}.`); } }))]);
   }
 
   // Revenir tout seul si on a déjà un jeton.

@@ -77,6 +77,7 @@ const Biblio = (() => {
     n.valeurs = f.valeurs && typeof f.valeurs === 'object' && !Array.isArray(f.valeurs) ? { ...f.valeurs } : {};
     n.etats = Array.isArray(f.etats) ? f.etats.map(String).slice(0, 30) : [];
     for (const k of ['pv', 'pv_max', 'ca', 'vitesse', 'niveau', 'nombre']) if (k in base) n[k] = nombre(n[k], base[k]);
+    if (n.styleJoueur !== undefined) n.styleJoueur = String(n.styleJoueur || '').slice(0, 40000);
     n.maj = nombre(f.maj, 0);
     return n;
   }

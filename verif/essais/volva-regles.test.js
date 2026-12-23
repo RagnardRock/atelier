@@ -137,3 +137,30 @@ test('Völva : le tableau blanc (liens entre cartes, traits, gomme)', () => {
   assert.equal(t.liens.length, 0, 'retirer une carte retire ses liens');
   assert.deepEqual({ ...T.cadreTout(t) }, { x: 0, y: 0, l: 400, h: 250 });
 });
+
+test('Völva : tableaux des joueurs (qui voit, qui modifie, envoyer un morceau)', () => {
+  const { Tableau: T } = charger('jdr/renderer', ['tableau.js']);
+  const a = 'p0123456789ab', b = 'p00000000000b';
+  const mj = T.norm({ nom: 'Pistes' });
+  const priv = T.norm({ proprietaire: a, partage: { avec: ['zz', b], modifier: false } });
+  assert.deepEqual([...priv.partage.avec], [b], 'un identifiant inconnu est retiré');
+  assert.ok(T.peutVoir(mj, 'mj') && T.peutModifier(mj, 'mj'));
+  assert.ok(!T.peutVoir(mj, a), 'le tableau du MJ est à lui seul par défaut');
+  assert.ok(T.peutVoir(priv, 'mj') && !T.peutModifier(priv, 'mj'), 'le MJ voit tout, sans modifier');
+  assert.ok(T.peutVoir(priv, b) && !T.peutModifier(priv, b));
+  const ouvert = T.norm({ proprietaire: a, partage: { avec: 'tous', modifier: true } });
+  assert.ok(T.peutModifier(ouvert, b) && T.peutModifier(ouvert, 'mj'));
+  const t = T.norm({ elements: [{ id: 'x', x: 0, y: 0 }, { id: 'y', x: 300, y: 0 }, { id: 'z', x: 600, y: 0 }], liens: [{ de: 'x', a: 'y' }, { de: 'y', a: 'z' }] });
+  const m = T.morceau(t, ['x', 'y'], T.norm({ elements: [{ x: 0, y: 0, l: 100, h: 100 }] }));
+  assert.equal(m.elements.length, 2); assert.equal(m.liens.length, 1, 'seuls les liens entre cartes envoyées');
+  assert.ok(m.elements.every((e) => !['x', 'y'].includes(e.id)), 'de nouveaux identifiants');
+  assert.ok(m.elements[0].y >= 180, 'posé sous ce qui est déjà là');
+});
+
+test('Völva : fiche en HTML (CSS nettoyé, valeurs)', () => {
+  const { FicheHtml: H } = charger('jdr/renderer', ['fiche-html.js']);
+  const css = H.nettoyerCss('@import url(x.css); a { background: url(https://x/y.png); } </style><script> b{behavior: url(x)}');
+  assert.ok(!/url\(|@import|<\/style/i.test(css), css);
+  const v = H.valeurs({ nom: 'Ysolde', caracs: [{ cle: 'dex', valeur: 16, mod: 3 }], calculees: [{ cle: 'mod_dex', valeur: 3 }], champs: [{ cle: 'or', type: 'nombre', valeur: 12, max: null }] });
+  assert.equal(H.remplir('{{nom}} {{mod_dex}} {{or}} {{rien}}', v), 'Ysolde +3 12 ');
+});

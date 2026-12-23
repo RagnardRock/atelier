@@ -360,7 +360,7 @@ const App = (() => {
   // Les sections dans leurs propres fichiers (hub-*.js).
   const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, tableaux: VueTableaux, joueurs: VueJoueurs };
 
-  // --- Accueil de la campagne ---
+  // --- Accueil de la campagne : le tableau de bord ---
   function vueAccueil() {
     const c = etat.camp;
     const liste = tous();
@@ -370,26 +370,100 @@ const App = (() => {
     nom.addEventListener('change', () => { c.meta.nom = nom.value.trim() || c.meta.nom; api.ecrireMeta(c.meta).catch(erreur); $('#camp-titre').textContent = c.meta.nom; });
     const desc = el('textarea', { className: 'description-campagne', value: c.meta.description || '', placeholder: 'Une phrase pour situer la campagne…', rows: 2 });
     desc.addEventListener('change', () => { c.meta.description = desc.value; api.ecrireMeta(c.meta).catch(erreur); });
+    const aller = (vue, plus = {}) => { Object.assign(etat, { vue, ...plus }); rafraichir(); };
+
+    // La couverture : une image de la bibliothèque.
+    const images = c.medias.filter((m) => B.sorteMedia(m.fichier) === 'image');
+    const couverture = c.meta.couverture && c.medias.some((m) => m.fichier === c.meta.couverture) ? c.meta.couverture : '';
+    const choisirCouverture = (ev) => ouvrirMenu(ev.currentTarget, images.length
+      ? [{ titre: 'Image de couverture' }, ...images.slice(0, 40).map((m) => ({ libelle: B.nomMedia(m), icone: 'file-media', coche: m.fichier === couverture, faire: () => { c.meta.couverture = m.fichier; api.ecrireMeta(c.meta).catch(erreur); rafraichir(); } })), couverture ? '-' : null, couverture ? { libelle: 'Sans couverture', icone: 'close', faire: () => { c.meta.couverture = ''; api.ecrireMeta(c.meta).catch(erreur); rafraichir(); } } : null]
+      : [{ libelle: 'Ajoute d\'abord des images à la bibliothèque', icone: 'info', inactif: true, faire: () => {} }]);
+    const tete = el('div', { className: `tete-campagne${couverture ? ' avec-image' : ''}` },
+      couverture ? el('div', { className: 'couverture', style: `background-image:url("${urlMedia(couverture)}")` }) : '',
+      el('div', { className: 'tete-texte' }, nom, desc),
+      el('button', { className: 'icon-button bouton-couverture', title: 'Image de couverture', onclick: choisirCouverture }, ico('file-media')));
+
+    // Les séances : la prochaine, la dernière.
+    const seances = [...c.seances].sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || a.maj - b.maj);
+    const prochaine = seances.find((s) => s.etat === 'en_cours') || seances.find((s) => s.etat === 'prevue');
+    const derniere = [...seances].reverse().find((s) => s.etat === 'terminee');
+    const jours = (d) => { if (!d) return ''; const j = Math.round((new Date(`${d}T12:00`) - new Date(new Date().toDateString())) / 864e5); return j === 0 ? 'aujourd\'hui' : j === 1 ? 'demain' : j > 1 ? `dans ${j} jours` : j === -1 ? 'hier' : `il y a ${-j} jours`; };
+    const dateLongue = (d) => (d ? new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+    const ouvrirSeance = (s) => { VueSeances.selSeance = s.id; VueSeances.selScene = null; aller('seances'); };
+    const carteProchaine = el('section', { className: 'panneau carte-accueil carte-seance' },
+      el('div', { className: 'panneau-tete' }, prochaine?.etat === 'en_cours' ? 'Séance en cours' : 'Prochaine séance'),
+      prochaine
+        ? el('div', { className: 'bloc-corps' },
+          el('b', { className: 'grand' }, prochaine.nom),
+          el('p', { className: 'aide' }, prochaine.date ? `${dateLongue(prochaine.date)} · ${jours(prochaine.date)}` : 'Pas encore de date'),
+          el('div', { className: 'mini-valeurs' }, el('span', {}, `${prochaine.scenes.length} scène${prochaine.scenes.length > 1 ? 's' : ''}`), prochaine.jouees.length ? el('span', {}, `${prochaine.jouees.length} jouée${prochaine.jouees.length > 1 ? 's' : ''}`) : ''),
+          el('div', { className: 'ajouts' },
+            el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('play'), prochaine.etat === 'en_cours' ? 'Reprendre' : 'Lancer'),
+            el('button', { className: 'button small', onclick: () => ouvrirSeance(prochaine) }, ico('edit'), 'Préparer')))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Aucune séance prévue.'),
+          el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('add'), 'Planifier une séance')));
+    const resume = derniere ? (derniere.notes || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' ') : '';
+    const jets = derniere ? derniere.journal.filter((j) => j.sorte === 'jet').length : 0;
+    const carteDerniere = el('section', { className: 'panneau carte-accueil carte-seance' },
+      el('div', { className: 'panneau-tete' }, 'Dernière séance'),
+      derniere
+        ? el('div', { className: 'bloc-corps' },
+          el('b', { className: 'grand' }, derniere.nom),
+          el('p', { className: 'aide' }, derniere.date ? `${dateLongue(derniere.date)} · ${jours(derniere.date)}` : ''),
+          resume ? el('p', { className: 'resume-seance' }, resume.slice(0, 280)) : '',
+          el('div', { className: 'mini-valeurs' }, el('span', {}, `${derniere.jouees.length} scène${derniere.jouees.length > 1 ? 's' : ''} jouée${derniere.jouees.length > 1 ? 's' : ''}`), el('span', {}, `${jets} jet${jets > 1 ? 's' : ''}`), el('span', {}, `${derniere.journal.length} lignes au journal`)),
+          el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: () => ouvrirSeance(derniere) }, ico('history'), 'Revoir')))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Pas encore de séance jouée.')));
+
+    // L'équipe : qui joue qui, et qui est là.
+    const eq = c.meta.equipe || [];
+    const enLigne = new Set((Seance.S.reseau?.clients || []).filter((k) => k.connecte).map((k) => k.joueur));
+    const terminees = seances.filter((s) => s.etat !== 'prevue');
+    const carteEquipe = el('section', { className: 'panneau carte-accueil' },
+      el('div', { className: 'panneau-tete' }, 'L\'équipe', el('span', { className: 'spacer' }), el('button', { className: 'button small', onclick: () => aller('joueurs') }, 'Gérer')),
+      eq.length
+        ? el('div', { className: 'bloc-corps equipe-mini' }, ...eq.map((x) => {
+          const f = c.fiches.find((y) => y.id === x.fiche);
+          const venu = terminees.filter((s) => x.seances.includes(s.id)).length;
+          return el('div', { className: 'membre' },
+            f?.image ? el('img', { src: urlMedia(f.image), alt: '' }) : el('span', { className: 'pastille' }, (x.nom || '?')[0].toUpperCase()),
+            el('div', {}, el('b', {}, x.nom, enLigne.has(x.joueur) ? el('span', { className: 'point en-ligne', title: 'En ligne' }) : ''), el('small', {}, f ? f.nom : x.invite && !x.joueur ? 'invité' : 'sans personnage')),
+            terminees.length ? el('small', { className: 'presence' }, `${venu}/${terminees.length}`) : '');
+        }))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Personne encore. Invite tes joueurs depuis la section Joueurs.'),
+          el('button', { className: 'button small', onclick: () => aller('joueurs') }, ico('person-add'), 'Inviter')));
+
+    // Les tableaux blancs : les derniers touchés (les tiens et ceux que les joueurs partagent).
+    const tableaux = [...c.tableaux].sort((a, b) => (b.maj || 0) - (a.maj || 0)).slice(0, 5);
+    const carteTableaux = el('section', { className: 'panneau carte-accueil' },
+      el('div', { className: 'panneau-tete' }, 'Tableaux blancs'),
+      tableaux.length
+        ? el('div', { className: 'liste' }, ...tableaux.map((t) => el('button', { className: 'ligne-element', onclick: () => { VueTableaux.ouvrir(t.id); aller('tableaux'); } },
+          ico('pinned'), el('span', { className: 'ligne-nom' }, t.nom), el('small', {}, t.proprietaire ? Seance.nomJoueur(t.proprietaire) : `${t.elements.length} carte${t.elements.length > 1 ? 's' : ''}`))))
+        : el('p', { className: 'aide' }, 'Pour réfléchir : pistes, intrigues, liens entre les PNJ.'));
+
     const tuiles = el('div', { className: 'tuiles' });
     for (const [id, libelle] of B.FILTRES.slice(1)) {
-      tuiles.append(el('button', { className: 'tuile', onclick: () => { Object.assign(etat, { vue: 'biblio', filtre: id, dans: '' }); rafraichir(); } },
+      tuiles.append(el('button', { className: 'tuile', onclick: () => aller('biblio', { filtre: id, dans: '' }) },
         el('b', {}, String(n[id])), el('span', {}, libelle)));
     }
     const recents = [...liste].sort((a, b) => b.maj - a.maj).slice(0, 8);
     const listeRecents = el('div', { className: 'liste' });
-    for (const e of recents) listeRecents.append(ligneElement(e, () => { etat.vue = 'biblio'; etat.sel = e.cle; rafraichir(); }));
+    for (const e of recents) listeRecents.append(ligneElement(e, () => aller('biblio', { sel: e.cle })));
     v.replaceChildren(el('div', { className: 'accueil-campagne' },
-      nom, desc,
+      tete,
+      el('div', { className: 'colonnes trois' }, carteProchaine, carteDerniere, carteEquipe),
       tuiles,
-      el('div', { className: 'colonnes' },
+      el('div', { className: 'colonnes trois' },
         el('section', { className: 'panneau carte-accueil' },
           el('div', { className: 'panneau-tete' }, 'Modifiés récemment'),
           recents.length ? listeRecents : el('p', { className: 'aide' }, 'Rien encore. Ouvre la Bibliothèque et ajoute une fiche, une note ou dépose des images.')),
+        carteTableaux,
         el('section', { className: 'panneau carte-accueil' },
           el('div', { className: 'panneau-tete' }, 'Ajouter'),
           el('div', { className: 'ajouts' },
-            ...['pj', 'pnj', 'monstre', 'objet', 'note', 'table'].map((s) => el('button', { className: 'button', onclick: () => creer(s).catch(erreur) }, ico(B.SORTES[s].icone), B.SORTES[s].libelle)),
-            el('button', { className: 'button', onclick: () => importer(api.choisirMedias()).catch(erreur) }, ico('file-media'), 'Médias…'))),
+            ...['pj', 'pnj', 'monstre', 'objet', 'note', 'table'].map((s) => el('button', { className: 'button small', onclick: () => creer(s).catch(erreur) }, ico(B.SORTES[s].icone), B.SORTES[s].libelle)),
+            el('button', { className: 'button small', onclick: () => importer(api.choisirMedias()).catch(erreur) }, ico('file-media'), 'Médias…'))),
       )));
   }
 
