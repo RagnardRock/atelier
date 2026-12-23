@@ -1,4 +1,4 @@
-// Le relais (relais/relais.js, v8) : les comptes joueur de « Mes parties », les comptes MJ.
+// Le relais (relais/relais.js, v9) : les comptes joueur de « Mes parties », les comptes MJ.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -44,7 +44,7 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
   const post = (route, corps, session) => fetch(`${BASE}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
 
-  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 8 });
+  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 9 });
   assert.match(await (await fetch(`${BASE}/`)).text(), /Mes parties/);
   assert.equal((await post('creer', { id: 'Ka', mdp: 'motdepasse' })).status, 400);
   assert.equal((await post('creer', { id: 'karruk', mdp: 'court' })).status, 400);

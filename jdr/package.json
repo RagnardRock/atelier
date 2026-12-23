@@ -1,7 +1,7 @@
 {
   "name": "atelier-jdr",
   "productName": "Volva",
-  "version": "0.12.7",
+  "version": "0.12.8",
   "description": "Völva, l'outil de jeu de rôle sur table de l'Atelier : le hub de campagne du MJ (bibliothèque de fiches, notes, médias et tables aléatoires), puis la séance en ligne",
   "main": "main.js",
   "scripts": {

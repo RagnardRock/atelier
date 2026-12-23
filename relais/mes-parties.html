@@ -169,6 +169,32 @@
     .dispo.on b { color: #c9f5d4; }
     .interrupteur { display: flex; align-items: center; gap: 10px; cursor: pointer; }
     .interrupteur input { width: 16px; height: 16px; accent-color: var(--accent); }
+    /* Völva 0.12.8 : le MJ de la partie, le profil (personnages, succès), la page du MJ. */
+    .carte-mj { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; margin-top: 4px; color: var(--muted); font-size: 12px; text-decoration: none; }
+    .carte-mj:hover { color: var(--text-strong); }
+    .carte-mj b { color: var(--text); font-weight: 600; }
+    .carte-mj img, .carte-mj .mini { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; }
+    .carte-mj .mini { display: inline-grid; place-items: center; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-size: 10px; font-weight: 700; }
+    .galerie { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px; margin-bottom: 22px; }
+    .perso { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; min-width: 0; }
+    .perso img, .perso .initiale { width: 88px; height: 88px; border-radius: 50%; object-fit: cover; border: 2px solid var(--plate-border); box-shadow: 0 6px 18px rgba(0, 0, 0, .35); }
+    .initiale { display: grid; place-items: center; font-size: 30px; font-weight: 700; color: #fff; background: linear-gradient(135deg, hsla(var(--t), 55%, 50%, .9), hsla(calc(var(--t) + 50), 55%, 35%, .9)); }
+    .perso b { color: var(--text-strong); font-weight: 600; font-size: 13px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .perso small { color: var(--muted); font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .succes-profil { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-bottom: 22px; }
+    .plaque.succes { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+    .plaque.succes > .i { width: 26px; height: 26px; flex: none; color: var(--accent-2); }
+    .plaque.succes b { display: block; color: var(--text-strong); font-weight: 600; font-size: 13px; }
+    .plaque.succes small { color: var(--muted); font-size: 11px; }
+    .badge-mj { margin-left: 10px; padding: 2px 8px; border-radius: 999px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-size: 12px; font-weight: 700; vertical-align: middle; }
+    .campagnes-mj { display: flex; flex-direction: column; gap: 12px; }
+    .campagne-mj { display: flex; gap: 16px; padding: 12px; }
+    .campagne-mj .vignette { width: 220px; flex: none; height: 120px; margin: 0; }
+    .campagne-mj-corps { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+    .table-mj { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; }
+    .joueur-mj { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 64px; }
+    .joueur-mj img, .joueur-mj .initiale { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; font-size: 18px; }
+    .joueur-mj small { color: var(--muted); font-size: 11px; max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     @media (max-width: 640px) {
       #recherche, #sous-titre, #moi-nom { display: none; }
       #btn-compte { padding: 0 3px; }
@@ -179,6 +205,8 @@
       .entete h1 { font-size: 22px; }
       .bonjour { flex-wrap: wrap; padding: 14px; gap: 12px; }
       .grille-bilan { grid-template-columns: 1fr 1fr; }
+      .campagne-mj { flex-direction: column; }
+      .campagne-mj .vignette { width: auto; }
       .bandeau-mj { flex-wrap: wrap; }
       .bonjour .pastille.grande { width: 52px; height: 52px; font-size: 20px; }
       .bonjour h1 { font-size: 20px; }

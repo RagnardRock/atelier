@@ -120,6 +120,10 @@ Connecté, tu rejoins une campagne avec ton compte : plus de prénom à taper, e
 
 La carte montre aussi la prochaine séance (« demain à 20:30 »). Si ton MJ propose des dates, touche celles où tu peux venir. Un mail te le rappelle la veille, si ton compte a un e-mail (Mon compte › Rappels pour le couper).
 
+Sous tes campagnes : **Tes personnages** (tous, d’une campagne à l’autre) et **Tes succès**. Sur une carte, **MJ** ouvre la page de ton MJ : ses campagnes et les personnages de chaque table.
+
+![Tes personnages et tes succès](profil-joueur.webp)
+
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
 ## Fin de séance

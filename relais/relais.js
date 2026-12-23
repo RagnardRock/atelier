@@ -38,6 +38,8 @@
 //   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
 //   FUSEAU            le fuseau horaire des mails de rappel (Europe/Paris)
 //
+// Völva 0.12.8 (relais v9) : la page d'un MJ vue par ses joueurs (GET /comptes/mj?id=), le MJ de chaque partie,
+// les succès d'une partie gardés avec elle (le profil du joueur les rassemble).
 // Völva 0.12.7 (relais v8) : la prochaine séance et le sondage de dates (/campagne/<id>/agenda), les
 // disponibilités des joueurs (/comptes/agenda) et le mail de rappel la veille (coupé dans Mon compte).
 // Völva 0.12.6 (relais v7) : les chiffres des campagnes d'un MJ suivent son compte (mj-stats), et Mes parties
@@ -301,7 +303,7 @@ async function ami(req, res, url, court = null) {
   if (salle.requetes.size >= MAX_EN_COURS) return fin(res, 503, 'Trop de demandes en même temps.');
   let corps = req.method === 'POST' ? await lire(req, MAX_CORPS_AMI) : Buffer.alloc(0);
   if (corps === null) return fin(res, 413);
-  // Völva 0.13 : un joueur connecté à son compte rejoint avec lui. Le relais seul dit qui il est (le champ
+  // Völva 0.12.8 : un joueur connecté à son compte rejoint avec lui. Le relais seul dit qui il est (le champ
   // « compte » venu du navigateur est jeté) ; le Völva du MJ ne le croit que venu par le relais.
   if (req.method === 'POST' && m[2] === '/rejoindre') {
     let d = null;
@@ -444,6 +446,36 @@ function agendaPour(chemin, compte) {
   if (!a || (!a.prochaine && !a.dates?.length)) return undefined;
   return { prochaine: a.prochaine > Date.now() - 6 * 3600e3 ? a.prochaine : 0, heure: a.heure !== false, titre: a.titre || '', dates: (a.dates || []).filter((x) => x > Date.now()), oui: a.dispo?.[compte] || null };
 }
+// Völva 0.12.8 : le MJ d'une partie (son compte), et sa page vue par ses joueurs.
+function mjDe(chemin) {
+  const k = campagnes[idDeChemin(chemin)]?.compte;
+  return k && comptes[k] && estMj(k, comptes[k]) ? { id: k, avatar: comptes[k].avatar || '' } : undefined;
+}
+function pageMj(mj, lecteur) {
+  const c = comptes[mj];
+  if (!c || !estMj(mj, c)) return null;
+  const ids = Object.keys(campagnes).filter((k) => campagnes[k].compte === mj);
+  const stats = statsMj(c);
+  // Les joueurs de chaque campagne : les comptes qui la suivent (leur personnage et son portrait).
+  const tables = Object.fromEntries(ids.map((k) => [k, []]));
+  for (const [cid, x] of Object.entries(comptes)) {
+    let l = [];
+    try { l = listes(x).parties; } catch { continue; }
+    for (const p of l) { const k = idDeChemin(p.chemin); if (tables[k] && !tables[k].some((y) => y.id === cid)) tables[k].push({ id: cid, avatar: x.avatar || '', perso: p.perso || '', portrait: p.portrait || '', campagne: p.campagne || '', couverture: p.couverture || '' }); }
+  }
+  if (lecteur !== mj && !ids.some((k) => tables[k].some((y) => y.id === lecteur))) return null;
+  const liste = ids.map((k) => {
+    const x = campagnes[k];
+    const st = stats[k] || {};
+    const t = tables[k];
+    return { nom: st.nom || t.find((y) => y.campagne)?.campagne || x.nom || '', couverture: t.find((y) => y.couverture)?.couverture || '', direct: Boolean(salles.get(k)?.flux),
+      prochaine: x.agenda?.prochaine > Date.now() ? x.agenda.prochaine : 0, seances: (st.seances || []).length, joue: st.joue || 0, vu: x.vu || 0,
+      joueurs: t.map(({ id, avatar, perso, portrait }) => ({ id, avatar, perso, portrait })) };
+  }).sort((a, b) => Number(b.direct) - Number(a.direct) || b.vu - a.vu);
+  return { id: mj, avatar: c.avatar || '', depuis: c.mj || c.cree || 0, campagnes: liste,
+    seances: Object.values(stats).reduce((n, x) => n + (x.seances || []).length, 0), joue: Object.values(stats).reduce((n, x) => n + (x.joue || 0), 0),
+    joueurs: new Set(liste.flatMap((x) => x.joueurs.map((y) => y.id))).size };
+}
 // Le mail de rappel, la veille : à chaque compte qui suit la campagne, a un e-mail et n'a pas coupé les rappels.
 const FUSEAU = process.env.FUSEAU || 'Europe/Paris';
 async function envoyerRappels() {
@@ -491,7 +523,7 @@ function normStatsMj(d) {
     jours,
   };
 }
-const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id), statsMj: Object.values(statsMj(c)) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin), agenda: agendaPour(x.chemin, id) })) }))(listes(c)), mail: Boolean(SMTP.hote), rappels: c.rappels !== false, cree: c.cree,
+const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id), statsMj: Object.values(statsMj(c)) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin), agenda: agendaPour(x.chemin, id), mj: mjDe(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), rappels: c.rappels !== false, cree: c.cree,
   sessions: (c.sessions || []).filter((s) => s.fin > Date.now()).map((s) => ({ id: s.h.slice(0, 12), appareil: s.appareil || 'Appareil', cree: s.cree || 0, vu: s.vu || s.cree || 0, actuelle: s.h === h })).sort((a, b) => b.vu - a.vu) });
 function normPartie(p) {
   const chemin = String(p?.chemin || '');
@@ -500,7 +532,9 @@ function normPartie(p) {
   const t = (v, n) => String(v ?? '').replace(/[\x00-\x1f]/g, ' ').slice(0, n);
   // Les vignettes (couverture de la campagne, portrait du personnage) : de petites images que la page a réduites.
   const img = (v, n) => (typeof v === 'string' && new RegExp(`^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]{20,${n}}$`).test(v) ? v : undefined);
-  return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now(), couverture: img(p.couverture, 40000), portrait: img(p.portrait, 12000) };
+  // Völva 0.12.8 : ses succès dans la campagne (pour son profil), tels que la page les a reçus.
+  const succes = Array.isArray(p.succes) ? p.succes.slice(0, 40).filter((x) => /^[a-z0-9-]{2,40}$/.test(String(x?.id))).map((x) => ({ id: x.id, nom: t(x.nom, 60), obtenu: Math.max(0, Math.round(Number(x.obtenu)) || 0) })) : undefined;
+  return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now(), couverture: img(p.couverture, 40000), portrait: img(p.portrait, 12000), succes };
 }
 
 // Le mail « mot de passe oublié » : un petit client SMTP (TLS direct, port 465), sans dépendance.
@@ -565,12 +599,18 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 async function routeComptes(req, res, url) {
   const p = url.pathname;
   const ip = ipDe(req);
-  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 8 });
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 9 });
   if (req.method === 'GET' && p === '/comptes/page.js') {
     const f = lireFichier('mes-parties.js');
     if (!f) return fin(res, 404);
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(f);
+  }
+  if (req.method === 'GET' && p === '/comptes/mj') {
+    const s = compteDeSession(req);
+    if (!s) return fin(res, 401, 'Connecte-toi.');
+    const v = pageMj(String(url.searchParams.get('id') || '').toLowerCase(), s.id);
+    return v ? json(res, 200, { mj: v }) : fin(res, 404, 'Ce MJ ne mène aucune de tes parties.');
   }
   if (req.method === 'GET' && p === '/comptes/moi') {
     const s = compteDeSession(req);
@@ -662,7 +702,7 @@ async function routeComptes(req, res, url) {
       const jour = new Date().toISOString().slice(0, 10);
       const seances = (avant?.seances || 0) + (d.enSeance && avant?.jour !== jour ? 1 : 0);
       const garde = (k) => n[k] || avant?.[k] || '';
-      parties = [{ ...avant, ...n, perso: garde('perso'), campagne: garde('campagne'), couverture: garde('couverture'), portrait: garde('portrait'), seances, jour: d.enSeance ? jour : avant?.jour || '' }, ...parties.filter((x) => x.chemin !== n.chemin)].slice(0, MAX_PARTIES);
+      parties = [{ ...avant, ...n, perso: garde('perso'), campagne: garde('campagne'), couverture: garde('couverture'), portrait: garde('portrait'), succes: n.succes || avant?.succes || [], seances, jour: d.enSeance ? jour : avant?.jour || '' }, ...parties.filter((x) => x.chemin !== n.chemin)].slice(0, MAX_PARTIES);
       oubliees = oubliees.filter((x) => x.chemin !== n.chemin);
     } else if (typeof d.oublier === 'string') {
       const x = parties.find((y) => y.chemin === d.oublier);
@@ -788,7 +828,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
     return res.end(pageMesParties);
   }
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 8, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 9, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
   return fin(res, 404);
 });
 
