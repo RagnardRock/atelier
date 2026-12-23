@@ -35,6 +35,11 @@ const VueJoueurs = (() => {
       if (lien) { await ctx.api.copier(lien); notify(`${v.nom.trim()} est dans l'équipe. Lien copié : envoie-le lui.`, 'success', 5000); }
       else notify(`${v.nom.trim()} est dans l'équipe. Ouvre l'accueil pour avoir le lien à lui envoyer.`, 'info', 5000);
     };
+    // Völva 0.12 : ses succès débloqués dans la campagne.
+    const succes = (x) => {
+      const l = x.joueur ? Succes.pourJoueur(c.stats, x.joueur).filter((u) => u.obtenu) : [];
+      return l.length ? el('div', { className: 'equipe-succes' }, ...l.map((u) => el('i', { className: `codicon codicon-${u.icone}`, title: `${u.nom} : ${u.texte}` })), el('small', {}, `${l.length}/${Succes.LISTE.length} succès`)) : '';
+    };
     const carte = (x) => {
       const en = r.clients.find((k) => k.joueur && k.joueur === x.joueur);
       const actuel = fiche(en?.fiche || x.fiche);
@@ -64,6 +69,7 @@ const VueJoueurs = (() => {
         jouees.length ? el('div', { className: 'equipe-presence', title: jouees.map((s) => `${s.nom} : ${x.seances.includes(s.id) ? 'présent' : 'absent'}`).join('\n') },
           ...jouees.slice(-16).map((s) => el('span', { className: `pt${x.seances.includes(s.id) ? ' on' : ''}` })),
           el('small', {}, `${venu} séance${venu > 1 ? 's' : ''} sur ${jouees.length}`)) : '',
+        succes(x),
         note);
     };
     return el('section', { className: 'panneau bloc-regles bloc-equipe' },

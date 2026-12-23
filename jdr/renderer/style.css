@@ -498,3 +498,6 @@ a.lien-interne { text-decoration: none; }
 .table-chiffres th { text-align: right; font-weight: 500; color: var(--muted); padding: 4px 8px; }
 .table-chiffres td { text-align: right; padding: 5px 8px; border-top: 1px solid rgba(255, 255, 255, 0.05); }
 .table-chiffres th:first-child, .table-chiffres td:first-child { text-align: left; color: var(--text-strong); }
+.equipe-succes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.equipe-succes .codicon { color: var(--accent-2); font-size: 15px; }
+.equipe-succes small { margin-left: 4px; color: var(--muted); }

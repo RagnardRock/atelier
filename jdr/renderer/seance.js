@@ -81,7 +81,7 @@ const Seance = (() => {
     for (const r of Object.values(tb.refs)) r.image = '';
     return {
       v: 1, t: Date.now(), campagne: camp().meta.nom, seance: camp().seances.filter((z) => z.etat === 'terminee').at(-1)?.nom || '',
-      nom: x.nom, fiche, tableaux: tb, suivi: Suivi.pourJoueur(camp().suivi),
+      nom: x.nom, fiche, tableaux: tb, suivi: Suivi.pourJoueur(camp().suivi), succes: Succes.pourJoueur(camp().stats, x.joueur),
       // Les documents écrits (notes, fiches, tables) ; les images et PDF ne passent pas par le coffre.
       documents: documentsPour(c).filter((d) => !d.fichier).map((d) => ({ ...d, image: '' })),
       chat: S.chat.filter((e) => e.pour === 'tous').slice(-60),
@@ -249,6 +249,7 @@ const Seance = (() => {
       api.seanceEnvoyer(id, 'musique', S.musique);
       api.seanceEnvoyer(id, 'document', S.document);
       api.seanceEnvoyer(id, 'suivi', Suivi.pourJoueur(camp().suivi));
+      api.seanceEnvoyer(id, 'succes', Succes.pourJoueur(camp().stats, c.joueur));
     }
   }
   // Völva 0.8 : le suivi (quêtes, factions, date du monde) a changé : chacun reçoit ce qu'il en voit.
@@ -288,16 +289,43 @@ const Seance = (() => {
     else if (S.seance) $('#seance-onglets [data-onglet=chat]')?.classList.add('nouveau');
     if (e.sorte === 'jet' && S.seance) {
       piste().montrer(e);
-      ctx.noterStats?.((st) => Stats.jet(st, { seance: S.seance.id, joueur: joueurDuClient(e.client), des: e.des, critique: e.critique }));
+      const joueur = joueurDuClient(e.client);
+      ctx.noterStats?.((st) => Stats.jet(st, { seance: S.seance.id, joueur, des: e.des, critique: e.critique }));
+      verifierSucces(joueur);
     }
   }
   // Völva 0.12 : à qui compter un jet (le joueur derrière un client).
   const joueurDuClient = (id) => (id && clientsListe().find((k) => k.id === id)?.joueur) || 'mj';
   // Völva 0.12 : les PV d'un personnage joueur qui baissent, en séance.
-  function noterDegats(fiche, n) {
+  function noterDegats(fiche, avant, apres) {
     const joueur = fiche?.sorte === 'pj' && equipe().find((x) => x.fiche === fiche.id)?.joueur;
-    if (!S.seance || !joueur || !(n > 0)) return;
-    ctx.noterStats?.((st) => Stats.degats(st, { seance: S.seance.id, joueur, n }));
+    if (!S.seance || !joueur || !(avant > apres)) return;
+    ctx.noterStats?.((st) => {
+      Stats.degats(st, { seance: S.seance.id, joueur, n: avant - apres });
+      if (avant > 0 && apres <= 0) Stats.ko(st, { seance: S.seance.id, joueur });
+    });
+    verifierSucces(joueur);
+  }
+  // Völva 0.12 : les succès. Ceux qui viennent d'être débloqués sont annoncés dans le chat et au joueur.
+  const presences = (joueur) => {
+    const x = equipe().find((m) => m.joueur === joueur);
+    const finies = new Set(camp().seances.filter((z) => z.etat === 'terminee').map((z) => z.id));
+    return x ? x.seances.filter((id) => finies.has(id)).length : 0;
+  };
+  function verifierSucces(joueur, annoncer = true) {
+    if (!joueur || joueur === 'mj' || !camp()?.stats) return [];
+    let ids = [];
+    ctx.noterStats?.((st) => { ids = Succes.nouveaux(st, joueur, presences(joueur)); });
+    if (!ids.length) return ids;
+    const nom = equipe().find((m) => m.joueur === joueur)?.nom || '?';
+    const liste = Succes.pourJoueur(camp().stats, joueur);
+    for (const c of clientsListe()) {
+      if (c.joueur !== joueur || !c.connecte) continue;
+      api.seanceEnvoyer(c.id, 'succes', liste);
+      if (annoncer) for (const id of ids) api.seanceEnvoyer(c.id, 'succes+', Succes.parId(id));
+    }
+    if (annoncer) for (const id of ids) dire({ sorte: 'info', de: '', texte: `${nom} débloque le succès « ${Succes.parId(id).nom} ».` });
+    return ids;
   }
   function contexteFiche(f, extra = {}) {
     return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
@@ -384,7 +412,7 @@ const Seance = (() => {
     const libre = ficheLibre();
     const faits = [];
     const noter = (nom, avant, apres) => { if (String(avant ?? '') !== String(apres ?? '')) faits.push(`${nom} ${avant ?? '—'} → ${apres ?? '—'}`); };
-    if ('pv' in d) { const v = nombreEntre(d.pv, -999, 9999, fiche.pv); noter('PV', fiche.pv, v); noterDegats(fiche, (Number(fiche.pv) || 0) - v); fiche.pv = v; }
+    if ('pv' in d) { const v = nombreEntre(d.pv, -999, 9999, fiche.pv); noter('PV', fiche.pv, v); noterDegats(fiche, Number(fiche.pv) || 0, v); fiche.pv = v; }
     for (const x of champs) {
       if (!d.valeurs || !(x.cle in d.valeurs) || x.modif !== 'joueur' || x.type === 'calcul' || x.visible === 'mj') continue;
       const avant = fiche.valeurs?.[x.cle];
@@ -449,7 +477,7 @@ const Seance = (() => {
   }
   // Changer une valeur d'une fiche (PV…) : la fiche est enregistrée, ses pions suivent, son joueur la reçoit.
   function changerFiche(fiche, champ, valeur) {
-    if (champ === 'pv') noterDegats(fiche, (Number(fiche.pv) || 0) - (Number(valeur) || 0));
+    if (champ === 'pv') noterDegats(fiche, Number(fiche.pv) || 0, Number(valeur) || 0);
     const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
     if (base) fiche[champ] = Number(valeur) || 0;
     else fiche.valeurs = { ...fiche.valeurs, [champ]: valeur };
@@ -866,9 +894,15 @@ const Seance = (() => {
   function envoyerRecap(seance) {
     ctx.ecrireStats?.();
     const r = recapDe(seance);
+    // Les distinctions comptent pour les succès ; puis chacun voit ceux qu'il vient de débloquer dans son récap.
+    if (r) ctx.noterStats?.((st) => Stats.titres(st, seance.id, r));
+    const nouveaux = {};
+    for (const x of equipe()) if (x.joueur) nouveaux[x.joueur] = verifierSucces(x.joueur, false).map((id) => Succes.parId(id));
+    ctx.ecrireStats?.();
     if (!r) return;
-    for (const c of clientsListe()) if (c.connecte) api.seanceEnvoyer(c.id, 'recap', { ...r.x, moi: r.joueurs[c.joueur] || null });
-    montrerRecap(r.x);
+    for (const c of clientsListe()) if (c.connecte) api.seanceEnvoyer(c.id, 'recap', { ...r.x, moi: r.joueurs[c.joueur] || null, succes: nouveaux[c.joueur] || [] });
+    const tous = Object.entries(nouveaux).flatMap(([j, l]) => l.map((s) => ({ ...s, qui: equipe().find((m) => m.joueur === j)?.nom || '?' })));
+    montrerRecap({ ...r.x, succes: tous });
   }
   function recapDe(seance) {
     const r = camp()?.stats && Stats.recap(camp().stats, seance.id);

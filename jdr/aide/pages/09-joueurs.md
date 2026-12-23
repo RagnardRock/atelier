@@ -69,6 +69,10 @@ Une carte par joueur :
 
 Retirer quelqu’un de l’équipe garde ses personnages et ses tableaux ; s’il revient, il réapparaît.
 
+## Succès
+
+Völva débloque les succès de chaque joueur d’après les statistiques de la campagne (dés, critiques, dégâts reçus, séances jouées). La carte du joueur dans L’équipe montre les siens ; la liste est dans [[Côté joueur]].
+
 ## Entre deux séances
 
 Avec le relais, chaque joueur rouvre le même lien hors séance et retrouve sa fiche, ses tableaux, ses macros, l’onglet Campagne et l’onglet Docs.

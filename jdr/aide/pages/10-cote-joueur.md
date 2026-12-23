@@ -66,6 +66,32 @@ L’ordre d’initiative et le round. « C’est ton tour ! » s’affiche quand
 
 Ce que le MJ te montre du suivi : la date du monde, les quêtes et leurs objectifs, les factions et ce qu’elles pensent du groupe, les événements à venir.
 
+## Succès
+
+En bas de l’onglet Campagne : tes succès dans la campagne, débloqués en couleur, les autres grisés. Un succès débloqué s’annonce en haut de l’écran et dans le chat ; ceux de la fin de séance sont dans le récap.
+
+![Un succès débloqué](270-joueur-succes-annonce.webp)
+
+| Succès | Pour |
+|---|---|
+| Première table | Jouer sa première séance |
+| Habitué | Jouer 10 séances |
+| Pilier de la table | Jouer 25 séances |
+| Marathon | Jouer une séance de plus de 5 heures |
+| Le premier 20 | Faire un 20 naturel |
+| Collectionneur de 20 | Faire 10 vingt naturels |
+| Coup double | Deux 20 naturels de suite |
+| Ça arrive | Faire un 1 naturel |
+| Jour sans | 3 échecs critiques dans la même séance |
+| Rouleur | Lancer 100 dés |
+| Avalanche | Lancer 1 000 dés |
+| Chouchou des dés | Être Béni des dés 3 fois |
+| Chat noir | Avoir les Dés maudits 3 fois |
+| Encaisseur | Recevoir 100 dégâts |
+| Dernier souffle | Tomber à 0 PV |
+| Increvable | Tomber à 0 PV 3 fois |
+
+
 ## Docs
 
 Tout ce que le MJ partage : notes, personnages, créatures, objets, tables, images, PDF, vidéos, rangés par sorte. Une pastille compte les nouveautés, un message annonce chaque partage. Un lien `[[…]]` dans une note ouvre l’autre document s’il est partagé.
