@@ -42,3 +42,29 @@ test('Völva : stats (temps, jets, dégâts) et récap de fin de séance', () =>
   // Relu tel qu'écrit.
   assert.equal(JSON.stringify(S.norm(JSON.parse(JSON.stringify(st)))), JSON.stringify(st));
 });
+
+test('Völva : succès des joueurs (débloqués une fois, d\'après les stats)', () => {
+  const { Stats: S, Succes: U } = charger('jdr/renderer', ['stats.js', 'succes.js']);
+  const st = S.norm({});
+  assert.equal(U.nouveaux(st, 'ael', 0).length, 0);
+  const d20 = (v) => [{ faces: 20, valeurs: [v], gardes: [true] }];
+  S.jet(st, { seance: 's1', joueur: 'ael', des: d20(20), critique: 'critique' });
+  S.jet(st, { seance: 's1', joueur: 'ael', des: d20(20), critique: 'critique' });
+  assert.equal(U.nouveaux(st, 'ael', 1).join(), 'premiere-table,premier-20,coup-double');
+  assert.equal(U.nouveaux(st, 'ael', 1).length, 0); // une seule fois
+  for (const v of [1, 1, 1]) S.jet(st, { seance: 's2', joueur: 'ael', des: d20(v), critique: 'echec' });
+  S.degats(st, { seance: 's2', joueur: 'ael', n: 120 });
+  S.ko(st, { seance: 's2', joueur: 'ael' });
+  assert.equal(U.nouveaux(st, 'ael', 2).join(), 'ca-arrive,jour-sans,encaisseur,dernier-souffle');
+  // Les distinctions : comptées une fois par séance.
+  const r = { chanceux: { joueur: 'bran', valeur: 15 } };
+  S.jet(st, { seance: 's3', joueur: 'bran', des: d20(15) });
+  for (const id of ['s3', 's3', 's4', 's5']) { st.seances[id] ||= st.seances.s3; S.titres(st, id, r); }
+  assert.equal(st.titres.bran.chanceux, 1);
+  assert.equal(U.nombre(st, 'ael'), 7);
+  assert.equal(U.pourJoueur(st, 'ael').length, U.LISTE.length);
+  assert.ok(U.pourJoueur(st, 'ael').find((x) => x.id === 'premier-20').obtenu > 0);
+  assert.equal(U.nouveaux(st, 'mj', 5).length, 0);
+  // Relu tel qu'écrit.
+  assert.equal(JSON.stringify(S.norm(JSON.parse(JSON.stringify(st)))), JSON.stringify(st));
+});

@@ -4,13 +4,14 @@
 //
 //   Stats.norm(x) → { prep, joue, des, critiques, echecs, degats, jours, seances, joueurs }
 //   Stats.temps(st, 'prep' | 'joue', ms, { seance, quand })
-//   Stats.jet(st, { seance, joueur, des, critique }) · Stats.degats(st, { seance, joueur, n })
+//   Stats.jet(st, { seance, joueur, des, critique }) · Stats.degats(st, { seance, joueur, n }) · Stats.ko(st, { seance, joueur })
+//   Stats.titres(st, seanceId, recap) : compte les distinctions de la séance (une fois)
 //   Stats.recap(st, seanceId) → le récap de fin de séance (chanceux, malchanceux, critiques, dégâts…)
 //   Stats.duree(ms) → « 3 h 12 »
 
 const Stats = (() => {
   const nb = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
-  const compteur = (x = {}) => ({ des: nb(x.des), critiques: nb(x.critiques), echecs: nb(x.echecs), degats: nb(x.degats), d20: nb(x.d20), somme20: nb(x.somme20), jets: nb(x.jets) });
+  const compteur = (x = {}) => ({ des: nb(x.des), critiques: nb(x.critiques), echecs: nb(x.echecs), degats: nb(x.degats), d20: nb(x.d20), somme20: nb(x.somme20), jets: nb(x.jets), ko: nb(x.ko), suite: nb(x.suite), suiteMax: nb(x.suiteMax) });
   const objet = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
   const parCle = (x, fn) => Object.fromEntries(Object.entries(objet(x)).filter(([k]) => typeof k === 'string' && k.length <= 120).map(([k, v]) => [k, fn(objet(v))]));
 
@@ -21,12 +22,15 @@ const Stats = (() => {
       joue: nb(s.joue),
       ...compteur(s),
       jours: parCle(s.jours, (j) => ({ prep: nb(j.prep), joue: nb(j.joue) })),
-      seances: parCle(s.seances, (x2) => ({ duree: nb(x2.duree), debut: nb(x2.debut), ...compteur(x2), joueurs: parCle(x2.joueurs, compteur) })),
+      seances: parCle(s.seances, (x2) => ({ duree: nb(x2.duree), debut: nb(x2.debut), titres: nb(x2.titres), ...compteur(x2), joueurs: parCle(x2.joueurs, compteur) })),
       joueurs: parCle(s.joueurs, compteur),
+      // Völva 0.12 : les distinctions gagnées (récaps) et les succès débloqués, par joueur.
+      titres: parCle(s.titres, (t) => ({ chanceux: nb(t.chanceux), malchanceux: nb(t.malchanceux), critique: nb(t.critique), amoche: nb(t.amoche) })),
+      succes: parCle(s.succes, (a) => Object.fromEntries(Object.entries(a).filter(([k, v]) => k.length <= 60 && nb(v)).map(([k, v]) => [k, nb(v)]))),
     };
   }
   const jour = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const seanceDe = (st, id) => { if (!id) return null; st.seances[id] ||= { duree: 0, debut: Date.now(), ...compteur(), joueurs: {} }; return st.seances[id]; };
+  const seanceDe = (st, id) => { if (!id) return null; st.seances[id] ||= { duree: 0, debut: Date.now(), titres: 0, ...compteur(), joueurs: {} }; return st.seances[id]; };
 
   // Du temps passé : la préparation, ou le jeu (et alors la séance).
   function temps(st, sorte, ms, { seance = '', quand = Date.now() } = {}) {
@@ -45,7 +49,7 @@ const Stats = (() => {
     if (critique === 'echec') c.echecs += 1;
     const d20 = (des || []).find((d) => d.faces === 20);
     const v = d20 && (Array.isArray(d20.gardes) ? d20.valeurs.find((_, i) => d20.gardes[i]) : d20.valeurs[0]);
-    if (Number.isFinite(v)) { c.d20 += 1; c.somme20 += v; }
+    if (Number.isFinite(v)) { c.d20 += 1; c.somme20 += v; c.suite = critique === 'critique' ? c.suite + 1 : 0; c.suiteMax = Math.max(c.suiteMax, c.suite); }
   }
   function jet(st, { seance = '', joueur = 'mj', des = [], critique = null }) {
     ajouterJet(st, des, critique);
@@ -63,6 +67,20 @@ const Stats = (() => {
     (st.joueurs[joueur] ||= compteur()).degats += d;
     const s = seanceDe(st, seance);
     if (s) { s.degats += d; (s.joueurs[joueur] ||= compteur()).degats += d; }
+  }
+  // Un personnage joueur tombe à 0 PV (ou moins).
+  function ko(st, { seance = '', joueur = '' }) {
+    if (!joueur) return;
+    (st.joueurs[joueur] ||= compteur()).ko += 1;
+    const s = seanceDe(st, seance);
+    if (s) (s.joueurs[joueur] ||= compteur()).ko += 1;
+  }
+  // Les distinctions d'un récap, comptées une fois par séance.
+  function titres(st, id, r) {
+    const s = st.seances[id];
+    if (!s || !r || s.titres) return;
+    s.titres = 1;
+    for (const k of ['chanceux', 'malchanceux', 'critique', 'amoche']) if (r[k]) { const t = (st.titres[r[k].joueur] ||= { chanceux: 0, malchanceux: 0, critique: 0, amoche: 0 }); t[k] += 1; }
   }
   const moyenne = (c) => (c.d20 ? c.somme20 / c.d20 : null);
   // Le récap d'une séance : les totaux, et qui s'est distingué (parmi les joueurs, pas le MJ).
@@ -117,10 +135,11 @@ const Stats = (() => {
         chiffre(x.echecs, pl(x.echecs, 'échec')),
         x.degats ? chiffre(x.degats, `${pl(x.degats, 'dégât')} ${pl(x.degats, 'reçu')}`) : ''),
       x.distinctions.length ? n('div', 'recap-distinctions', ...x.distinctions.map((d) => n('div', 'recap-distinction', ico(d.icone), n('div', '', n('small', '', d.titre), n('b', '', d.nom), n('span', '', d.valeur))))) : '',
+      x.succes?.length ? n('div', 'recap-succes', n('small', '', 'Succès débloqués'), n('div', 'puces-succes', ...x.succes.map((u) => n('span', 'puce-succes', ico(u.icone), n('b', '', u.nom), u.qui ? n('span', '', u.qui) : '')))) : '',
       moi ? n('div', 'recap-moi', n('small', '', 'Toi'), n('span', '', `${moi.des} ${pl(moi.des, 'dé')} · ${moi.critiques} ${pl(moi.critiques, 'critique')} · ${moi.echecs} ${pl(moi.echecs, 'échec')}${moi.moyenne !== null ? ` · ${moi.moyenne.toLocaleString('fr-FR')} au d20` : ''}${moi.degats ? ` · ${moi.degats} ${pl(moi.degats, 'dégât')} ${pl(moi.degats, 'reçu')}` : ''}`)) : '');
   }
 
-  return { norm, temps, jet, degats, recap, resume, carte, duree, jour, moyenne };
+  return { norm, temps, jet, degats, ko, titres, recap, resume, carte, duree, jour, moyenne };
 })();
 
 if (typeof module !== 'undefined') module.exports = Stats;

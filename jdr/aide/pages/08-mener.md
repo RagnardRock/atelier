@@ -123,6 +123,6 @@ Durée, dés lancés, critiques, échecs, dégâts reçus, puis les distinctions
 | Roi du critique | le plus de critiques |
 | Souffre-douleur | le plus de dégâts reçus (PV de son personnage qui baissent) |
 
-Chaque joueur voit aussi ses propres chiffres. Le récap se rouvre depuis l’Accueil (**Récap**).
+Chaque joueur voit aussi ses propres chiffres et les succès qu’il vient de débloquer. Le récap se rouvre depuis l’Accueil (**Récap**).
 
 ![Le récap de fin de séance](260-mj-recap.webp)

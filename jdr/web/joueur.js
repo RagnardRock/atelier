@@ -86,12 +86,22 @@
     on('documents', (d) => recevoirDocuments(d));
     on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
-    on('recap', (r) => montrerRecap(r));
+    on('recap', (r) => { piste.vider(); montrerRecap(r); });
+    on('succes', (l) => { etat.succes = l; majCampagne(); });
+    on('succes+', (x) => annoncerSucces(x));
     on('fin', (d) => {
       flux?.close(); flux = null;
       if (d.raison === 'oublie') { localStorage.removeItem(CLE); etat.jeton = ''; ecran('rejoindre'); $('#msg-rejoindre').textContent = 'Le MJ t\'a retiré de la campagne.'; }
       else { statut('Séance fermée'); $('#sans-scene').hidden = false; $('#sans-scene-titre').textContent = 'Le MJ a fermé la table'; $('#sans-scene-texte').textContent = 'Reviens par le même lien à la prochaine séance.'; $('#outils').hidden = true; setTimeout(() => rejoindre(etat.nom), 15000); }
     });
+  }
+  // Völva 0.12 : un succès débloqué, annoncé en haut de l'écran.
+  function annoncerSucces(x) {
+    if (!x) return;
+    const a = el('div', { className: 'annonce-succes' }, ico(x.icone), el('div', {}, el('small', {}, 'Succès débloqué'), el('b', {}, x.nom), el('span', {}, x.texte)));
+    document.body.append(a);
+    setTimeout(() => a.remove(), 4600);
+    if (etat.onglet !== 'campagne') $('[data-onglet=campagne]')?.classList.add('nouveau');
   }
   // Völva 0.12 : le récap de fin de séance.
   function montrerRecap(r) {
@@ -387,7 +397,9 @@
   function majCampagne() {
     const s = etat.suivi;
     const z = $('#onglet-campagne');
-    if (!s) { z.replaceChildren(el('p', { className: 'aide' }, 'Rien pour l\'instant.')); return; }
+    const l = etat.succes || [];
+    const succes = l.length ? [el('div', { className: 'sous-titre' }, `Succès · ${l.filter((x) => x.obtenu).length}/${l.length}`), Succes.grille(l)] : [];
+    if (!s) { z.replaceChildren(...(succes.length ? succes : [el('p', { className: 'aide' }, 'Rien pour l\'instant.')])); return; }
     const aVenir = s.evenements.filter((e) => !e.passe);
     const quand = (n) => (n === 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : `dans ${n} jours`);
     z.replaceChildren(
@@ -401,7 +413,8 @@
       s.factions.length ? el('div', { className: 'sous-titre' }, 'Factions') : '',
       ...s.factions.map((f) => el('div', { className: `faction-joueur att${f.attitude}` }, el('b', {}, f.nom), el('small', {}, f.etiquette), f.texte ? el('p', { className: 'aide' }, f.texte) : '')),
       aVenir.length ? el('div', { className: 'sous-titre' }, 'À venir') : '',
-      ...aVenir.map((e) => el('div', { className: 'evenement-joueur' }, el('small', {}, `${e.date} · ${quand(e.dans)}`), el('span', {}, e.texte))));
+      ...aVenir.map((e) => el('div', { className: 'evenement-joueur' }, el('small', {}, `${e.date} · ${quand(e.dans)}`), el('span', {}, e.texte))),
+      ...succes);
   }
 
   // --- Sur téléphone (Völva 0.8) : la carte en grand, le panneau en tiroir (replié, moitié, plein) ---
@@ -867,6 +880,7 @@
     etat.fiche = c?.fiche || null;
     etat.chat = c?.chat || [];
     etat.suivi = c?.suivi || null;
+    etat.succes = c?.succes || etat.succes || null;
     if (c?.documents) recevoirDocuments(c.documents);
     majCarte(); majChat(); majFiche(); majInitiative(); majCampagne();
     $('#scene-nom').textContent = '';
