@@ -160,7 +160,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .caracs.petites .carac b { color: var(--text-strong); font-size: 14px; }
 
 /* --- Le plateau --- */
-.zone-plateau, #zone-carte { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border-radius: 10px; background: #08080c; }
+.zone-plateau, #zone-carte { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border: 1px solid var(--plate-border); border-radius: 12px; background: rgba(255, 255, 255, 0.02); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
 .zone-plateau.cible, #zone-carte.cible { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .plateau-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 .barre-outils { display: flex; align-items: center; gap: 2px; padding: 4px; }

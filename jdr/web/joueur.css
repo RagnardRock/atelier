@@ -1,7 +1,7 @@
 /* Völva : la page des joueurs (navigateur, ordinateur ou téléphone). */
 html, body { height: 100%; }
 body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden; }
-#tete { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 14px; flex-shrink: 0; border-bottom: 1px solid var(--plate-border); background: rgba(16, 16, 22, .7); backdrop-filter: blur(20px); }
+#tete { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 14px; flex-shrink: 0; border-bottom: 0; background: transparent; }
 .marque { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-strong); white-space: nowrap; }
 .marque img { width: 22px; height: 22px; }
 #scene-nom { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
@@ -17,11 +17,11 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 #form-rejoindre .button { height: 36px; }
 .msg-erreur { color: var(--error); min-height: 18px; }
 .sablier .codicon { font-size: 36px; color: var(--accent); }
-#table { flex: 1; display: flex; gap: 8px; min-height: 0; padding: 8px; }
+#table { flex: 1; display: flex; gap: 10px; min-height: 0; padding: 4px 10px 10px; }
 #zone-carte { flex: 1; display: flex; flex-direction: column; }
 #sans-scene { position: absolute; inset: 0; z-index: 2; }
 .tour { position: absolute; z-index: 4; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-weight: 700; box-shadow: var(--shadow); animation: pop .25s ease-out; }
-#panneau { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); overflow: hidden; }
+#panneau { width: 360px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); overflow: hidden; }
 .onglet { flex: 1; min-height: 0; }
 #onglet-chat { display: flex; flex-direction: column; }
 #onglet-chat[hidden] { display: none; }

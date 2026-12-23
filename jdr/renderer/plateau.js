@@ -92,7 +92,7 @@ const Plateau = (() => {
       g.translate(vue.x, vue.y);
       g.scale(vue.s, vue.s);
       // Fond
-      g.fillStyle = '#0b0b0f';
+      g.fillStyle = 'rgba(14, 14, 20, 0.92)';
       g.fillRect(0, 0, c.largeur, c.hauteur);
       const fond = media(c.image);
       if (pret(fond)) g.drawImage(fond, 0, 0, c.largeur, c.hauteur);
