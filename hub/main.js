@@ -373,13 +373,37 @@ async function readUninstallRegistry() {
 }
 
 // Version d'une app Electron installée, lue dans son package.json (si le registre ne la donne pas).
-// Electron sait lire dans les archives app.asar comme dans un dossier.
-async function versionInFolder(folder) {
-  for (const file of [path.join(folder, 'resources', 'app.asar', 'package.json'), path.join(folder, 'resources', 'app', 'package.json')]) {
-    const pkg = await readJson(file, null);
-    if (pkg?.version) return pkg.version;
+// Attention : lire « …\app.asar\package.json » avec le fs d'Electron ouvre l'archive et la garde
+// ouverte jusqu'à la fermeture d'Atelier. L'installeur de la mise à jour ne peut alors plus déplacer
+// l'ancienne version (« Échec de désinstallation des anciens fichiers : 2 »). On lit donc l'archive
+// nous-mêmes, avec original-fs (le fs de Node, sans la gestion des .asar), et on la referme aussitôt.
+// Format asar : 16 octets d'en-tête (taille du sommaire JSON à l'octet 12), le sommaire, puis les fichiers.
+const originalFs = (() => { try { return require('original-fs').promises; } catch { return fs; } })();
+async function packageJsonDansAsar(archive) {
+  const handle = await originalFs.open(archive, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    const debut = Buffer.alloc(16);
+    await handle.read(debut, 0, 16, 0);
+    const tailleEntete = debut.readUInt32LE(4), tailleJson = debut.readUInt32LE(12);
+    if (tailleJson > 50 * 1024 * 1024) return null;
+    const json = Buffer.alloc(tailleJson);
+    await handle.read(json, 0, tailleJson, 16);
+    const fichier = JSON.parse(json.toString('utf8')).files?.['package.json'];
+    if (!fichier?.size || fichier.unpacked || fichier.size > 1024 * 1024) return null;
+    const contenu = Buffer.alloc(fichier.size);
+    await handle.read(contenu, 0, fichier.size, 8 + tailleEntete + Number(fichier.offset));
+    return JSON.parse(contenu.toString('utf8'));
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
   }
-  return null;
+}
+async function versionInFolder(folder) {
+  const pkg = (await packageJsonDansAsar(path.join(folder, 'resources', 'app.asar')))
+    || (await readJson(path.join(folder, 'resources', 'app', 'package.json'), null));
+  return pkg?.version || null;
 }
 
 // Dossier où les installeurs mettent les outils par défaut.
@@ -399,7 +423,8 @@ function dossiersCandidats(tool, registry) {
   const entries = registry.filter((e) => e.DisplayName === tool.nom).sort((a, b) => a.pourTous - b.pourTous);
   for (const entry of entries) {
     if (entry.InstallLocation) candidats.push({ folder: entry.InstallLocation.replace(/^"|"$/g, ''), entry, exact: true });
-    if (entry.DisplayIcon) candidats.push({ folder: path.dirname(entry.DisplayIcon.replace(/^"|"$/g, '').replace(/,\d+$/, '')), entry });
+    // electron-builder ne met pas InstallLocation dans cette clé, mais DisplayIcon (« …\Rune.exe,0 »).
+    if (entry.DisplayIcon) candidats.push({ folder: path.dirname(entry.DisplayIcon.replace(/^"|"$/g, '').replace(/,\d+$/, '')), entry, exact: true });
   }
   candidats.push({ folder: path.join(defaultToolsFolder(), tool.nom), entry: entries.find((e) => !e.pourTous) || null, pourTous: false });
   for (const dossier of dossiersPourTous()) candidats.push({ folder: path.join(dossier, tool.nom), entry: entries.find((e) => e.pourTous) || null, pourTous: true });
@@ -695,9 +720,14 @@ handle('outils:installer', async (_event, id) => {
 
     const already = await findInstalled(tool, await readUninstallRegistry());
     progress('installation');
-    log('INFO', `Lancement de ${setupName}${already ? ' en silence (mise à jour)' : ''}`);
+    // Mise à jour : les options que donne aussi electron-updater. --updated : l'installeur et le
+    // désinstalleur de l'ancienne version ferment l'outil s'il tourne encore, sans s'arrêter en erreur.
+    // /currentuser ou /allusers : on met à jour la copie qu'Atelier a trouvée, même si l'outil est
+    // installé deux fois (pour moi et pour tous) ; sinon l'installeur choisit seul.
+    const options = already ? ['--updated', '/S', already.pourTous ? '/allusers' : '/currentuser'] : [];
+    log('INFO', `Lancement de ${setupName}${already ? ` en silence (mise à jour de ${already.folder}, ${options.join(' ')})` : ''}`);
     const code = await new Promise((resolve, reject) => {
-      const child = spawn(file, already ? ['/S'] : [], { detached: false, stdio: 'ignore' });
+      const child = spawn(file, options, { detached: false, stdio: 'ignore' });
       child.on('error', reject);
       child.on('exit', resolve);
     });
