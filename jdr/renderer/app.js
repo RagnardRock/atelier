@@ -1332,6 +1332,9 @@ const App = (() => {
     });
     for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
     $('#btn-fermer').addEventListener('click', () => fermer());
+    // Völva 0.9 : les bords des colonnes de la bibliothèque se tirent.
+    $('#dossiers').after(Object.assign(Panneaux.separateur($('#dossiers'), { cle: 'hub-dossiers', sens: 1, min: 150, max: 420 }), { id: 'sep-dossiers' }));
+    $('#detail').before(Object.assign(Panneaux.separateur($('#detail'), { cle: 'hub-detail', sens: -1, min: 280, max: 760 }), { id: 'sep-detail' }));
     $('#btn-retour').addEventListener('click', () => { if (etat.retour) ouvrir(etat.retour.dossier).catch(erreur); });
     $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
     $('#btn-sauvegardes').addEventListener('click', () => fenetreSauvegardes().catch(erreur));
