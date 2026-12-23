@@ -25,6 +25,8 @@
     corbeille: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>',
     retour: '<path d="M10 3 5 8l5 5"/>',
     archive: '<rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 8.5h3"/>',
+    medaille: '<circle cx="8" cy="10" r="3.8"/><path d="M5.5 7.2 3.5 1.8h3L8 5.5l1.5-3.7h3l-2 5.4M8 8.3v3.4"/>',
+    groupe: '<circle cx="5.5" cy="5.5" r="2.3"/><circle cx="11" cy="6" r="1.9"/><path d="M1.5 13c.4-2.4 2-3.7 4-3.7s3.6 1.3 4 3.7M10 9.4c1.9 0 3.5 1.1 4 3.6"/>',
     cloche: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8zM6.5 14h3"/>',
     horloge: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
     mj: '<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M8 1.8 5 9.5h6zM2.5 5 5 9.5 2.5 11M13.5 5 11 9.5l2.5 1.5M5 9.5 8 14.2l3-4.7"/>',
@@ -78,7 +80,7 @@
     const c = etat.compte;
     $('#moi').hidden = !c;
     $('#recherche').hidden = !c || vue !== 'parties' || c.parties.length < 4;
-    $('#sous-titre').textContent = vue === 'compte' ? 'Mon compte' : vue === 'bilan' ? 'Bilan de MJ' : 'Mes parties';
+    $('#sous-titre').textContent = vue === 'compte' ? 'Mon compte' : vue === 'bilan' ? 'Bilan de MJ' : vue === 'mj' ? 'Page du MJ' : 'Mes parties';
     $('#btn-compte').classList.toggle('on', vue === 'compte');
     if (c) { $('#moi-nom').textContent = c.id; remplirAvatar($('#moi-initiale'), c); }
   }
@@ -203,6 +205,8 @@
       el('span', { className: 'carte-nom' }, nom),
       el('span', { className: 'carte-ligne' }, qui || 'Pas encore de personnage'),
       el('span', { className: 'carte-ligne' }, [p.seances ? `${p.seances} séance${p.seances > 1 ? 's' : ''}` : '', p.vu ? `ouverte ${quand(p.vu)}` : ''].filter(Boolean).join(' · ').replace(/^o/, 'O') || p.chemin),
+      p.mj && p.mj.id !== etat.compte?.id ? el('a', { className: 'carte-mj', href: `#mj/${encodeURIComponent(p.mj.id)}`, title: 'La page du MJ', onclick: (ev) => ev.stopPropagation() },
+        p.mj.avatar ? el('img', { src: p.mj.avatar, alt: '' }) : el('span', { className: 'mini' }, p.mj.id[0].toUpperCase()), 'MJ ', el('b', {}, p.mj.id)) : '',
       agendaCarte(p));
     if (p.direct) c.classList.add('en-direct');
     if (etat.compte && !p.local) {
@@ -298,7 +302,7 @@
   }
   // Les tables qui s'ouvrent : la liste se met à jour toute seule.
   setInterval(async () => {
-    if (!etat.compte || location.hash.startsWith('#compte') || location.hash.startsWith('#bilan') || document.hidden) return;
+    if (!etat.compte || location.hash.startsWith('#compte') || location.hash.startsWith('#bilan') || location.hash.startsWith('#mj') || document.hidden) return;
     try {
       const avant = JSON.stringify(etat.compte.parties.map((p) => p.direct));
       etat.compte = (await api('moi', null, 'GET')).compte;
@@ -318,7 +322,58 @@
       titreSection(f ? 'Trouvées' : 'Tes campagnes', parties.length),
       parties.length ? grille(parties)
         : el('div', { className: 'plaque vide' }, ico('carte'), el('b', {}, f ? 'Aucune campagne ne correspond' : 'Pas encore de campagne'),
-          f ? '' : el('span', {}, 'Ouvre le lien que ton MJ t\'a donné : la partie s\'ajoute ici toute seule.'))));
+          f ? '' : el('span', {}, 'Ouvre le lien que ton MJ t\'a donné : la partie s\'ajoute ici toute seule.')),
+      f ? '' : galerie(c.parties),
+      f ? '' : succesDe(c.parties)));
+  }
+  // Völva 0.12.8 : le profil du joueur. Ses personnages de toutes ses campagnes, et ses succès.
+  function galerie(parties) {
+    const l = parties.filter((p) => p.perso);
+    if (!l.length) return '';
+    return el('div', {}, titreSection('Tes personnages', l.length),
+      el('div', { className: 'galerie' }, ...l.map((p) => el('div', { className: 'perso', title: nomDe(p) },
+        p.portrait ? el('img', { src: p.portrait, alt: '' }) : el('span', { className: 'initiale', style: `--t:${teinte(p.perso)}` }, p.perso[0].toUpperCase()),
+        el('b', {}, p.perso), el('small', {}, nomDe(p))))));
+  }
+  function succesDe(parties) {
+    const l = parties.flatMap((p) => (p.succes || []).map((x) => ({ ...x, campagne: nomDe(p) }))).sort((a, b) => b.obtenu - a.obtenu);
+    if (!l.length) return '';
+    return el('div', {}, titreSection('Tes succès', l.length),
+      el('div', { className: 'succes-profil' }, ...l.map((x) => el('div', { className: 'plaque succes', title: x.obtenu ? `Le ${new Date(x.obtenu).toLocaleDateString('fr-FR')}` : '' },
+        ico('medaille'), el('div', {}, el('b', {}, x.nom), el('small', {}, x.campagne))))));
+  }
+  // La page d'un MJ, vue par ses joueurs : ses campagnes, leurs tables, ses chiffres.
+  async function ecranMj(id) {
+    barre('mj');
+    let m;
+    try { m = (await api(`mj?id=${encodeURIComponent(id)}`, null, 'GET')).mj; } catch (err) {
+      zone.replaceChildren(el('main', {}, el('a', { className: 'retour', href: '#' }, ico('retour'), 'Mes parties'), el('div', { className: 'plaque vide' }, ico('mj'), el('b', {}, err.message))));
+      return;
+    }
+    const photo = el('span', { className: 'pastille grande' });
+    remplirAvatar(photo, m);
+    const chiffre = (v, t) => el('span', { className: 'chiffre' }, el('b', {}, v), ` ${t}`);
+    zone.replaceChildren(el('main', { className: 'page-mj' },
+      el('a', { className: 'retour', href: '#' }, ico('retour'), 'Mes parties'),
+      el('section', { className: 'plaque bonjour' }, photo, el('div', { className: 'bonjour-texte' },
+        el('h1', {}, m.id, el('span', { className: 'badge-mj' }, 'MJ')),
+        el('div', { className: 'chiffres' }, chiffre(String(m.campagnes.length), `campagne${m.campagnes.length > 1 ? 's' : ''}`),
+          m.seances ? chiffre(fr(m.seances), `séance${m.seances > 1 ? 's' : ''} menée${m.seances > 1 ? 's' : ''}`) : '',
+          m.joue ? chiffre(heures(m.joue), 'de jeu') : '', chiffre(String(m.joueurs), `joueur${m.joueurs > 1 ? 's' : ''}`),
+          m.depuis ? el('span', { className: 'chiffre' }, `MJ depuis ${new Date(m.depuis).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' })}`) : ''))),
+      titreSection('Ses campagnes', m.campagnes.length),
+      el('div', { className: 'campagnes-mj' }, ...m.campagnes.map((x) => {
+        const v = el('div', { className: `vignette${x.couverture ? ' image' : ''}` }, x.couverture ? el('img', { className: 'couverture', src: x.couverture, alt: '' }) : el('b', {}, (x.nom[0] || 'ᚹ').toUpperCase()),
+          x.direct ? el('span', { className: 'direct' }, el('i'), 'Table ouverte') : '');
+        v.style.setProperty('--t', teinte(x.nom || '?'));
+        return el('section', { className: 'plaque campagne-mj' }, v,
+          el('div', { className: 'campagne-mj-corps' },
+            el('b', { className: 'carte-nom' }, x.nom || 'Campagne'),
+            el('span', { className: 'carte-ligne' }, [x.seances ? `${x.seances} séance${x.seances > 1 ? 's' : ''}` : '', x.joue ? `${heures(x.joue)} de jeu` : '', x.prochaine ? `prochaine ${rebours(x.prochaine, true)}` : ''].filter(Boolean).join(' · ')),
+            el('div', { className: 'table-mj' }, ...x.joueurs.map((j) => el('div', { className: 'joueur-mj', title: j.perso ? `${j.perso} (@${j.id})` : `@${j.id}` },
+              j.portrait ? el('img', { src: j.portrait, alt: '' }) : j.avatar ? el('img', { src: j.avatar, alt: '' }) : el('span', { className: 'initiale', style: `--t:${teinte(j.id)}` }, j.id[0].toUpperCase()),
+              el('small', {}, j.perso || j.id))))));
+      }))));
   }
   // La photo de profil, ou l'initiale sur le dégradé de Völva.
   function remplirAvatar(n, c) {
@@ -469,7 +524,9 @@
   function route() {
     if (!etat.compte) return;
     const bilan = location.hash.match(/^#bilan(?:\/(\d{4}))?$/);
+    const mj = location.hash.match(/^#mj\/([a-z0-9._-]{3,32})$/);
     if (location.hash === '#compte') ecranCompte();
+    else if (mj) ecranMj(mj[1]);
     else if (bilan && etat.compte.mj) ecranBilan(Number(bilan[1]) || new Date().getFullYear());
     else ecranParties();
     window.scrollTo(0, 0);
@@ -478,7 +535,7 @@
   $('#filtre').addEventListener('input', (ev) => { etat.filtre = ev.target.value; ecranParties(); $('#filtre').focus(); });
   document.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'k' || ev.key === 'f') && !$('#recherche').hidden) { ev.preventDefault(); $('#filtre').focus(); }
-    if (ev.key === 'Escape' && (location.hash === '#compte' || location.hash.startsWith('#bilan'))) location.hash = '';
+    if (ev.key === 'Escape' && (location.hash === '#compte' || location.hash.startsWith('#bilan') || location.hash.startsWith('#mj'))) location.hash = '';
   });
   $('#btn-deconnexion').addEventListener('click', async () => {
     try { await api('deconnexion'); } catch { /* déjà fermée */ }

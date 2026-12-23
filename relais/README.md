@@ -167,6 +167,13 @@ sudo systemctl restart saga-relais
 curl -s http://127.0.0.1:8790/sante   # "version":6
 ```
 
+## La page du MJ et le profil du joueur (Völva 0.12.8, version 9)
+
+Chaque partie d'un compte dit qui en est le MJ (le compte qui ouvre sa salle). `GET /comptes/mj?id=` donne la
+page d'un MJ (ses campagnes, leurs joueurs et leurs personnages, ses chiffres) à ceux qui jouent à une de ses
+tables. La page du joueur garde aussi ses succès avec la partie : Mes parties montre ses personnages et ses succès.
+Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":9`.
+
 ## La prochaine séance et le sondage (Völva 0.12.7, version 8)
 
 Völva envoie la date de la prochaine séance et les dates proposées (`PUT /campagne/<id>/agenda`). Mes parties

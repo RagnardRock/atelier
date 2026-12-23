@@ -87,7 +87,7 @@
     on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
     on('recap', (r) => { piste.vider(); montrerRecap(r); });
-    on('succes', (l) => { etat.succes = l; majCampagne(); });
+    on('succes', (l) => { etat.succes = l; majCampagne(); noterPartie(); });
     on('succes+', (x) => annoncerSucces(x));
     on('fin', (d) => {
       flux?.close(); flux = null;
@@ -778,7 +778,8 @@
   async function noterPartie() {
     if (!etat.jeton) return;
     const partie = { chemin: location.pathname, jeton: etat.jeton, campagne: etat.jeu?.campagne || document.title.replace(/ · Völva$/, ''), perso: etat.fiche?.nom || '', joueur: etat.nom || '',
-      couverture: await vignette('couverture', etat.jeu?.couverture, 480, 200), portrait: await vignette('portrait', etat.fiche?.image, 96, 96) };
+      couverture: await vignette('couverture', etat.jeu?.couverture, 480, 200), portrait: await vignette('portrait', etat.fiche?.image, 96, 96),
+      ...(etat.succes ? { succes: etat.succes.filter((x) => x.obtenu).map((x) => ({ id: x.id, nom: x.nom, obtenu: x.obtenu })) } : {}) };
     const enSeance = Boolean(etat.jeu?.enSeance);
     const cle = JSON.stringify([partie, enSeance]);
     if (cle === compte.envoye) return;
@@ -881,6 +882,7 @@
     etat.chat = c?.chat || [];
     etat.suivi = c?.suivi || null;
     etat.succes = c?.succes || etat.succes || null;
+    noterPartie();
     if (c?.documents) recevoirDocuments(c.documents);
     majCarte(); majChat(); majFiche(); majInitiative(); majCampagne();
     $('#scene-nom').textContent = '';
