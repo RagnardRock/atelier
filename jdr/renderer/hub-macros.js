@@ -22,7 +22,7 @@ const VueMacros = (() => {
       if (!ms.length) liste.append(el('p', { className: 'aide' }, 'Aucune pour l\'instant.'));
       for (const m of ms) {
         liste.append(el('div', { className: `ligne${m.id === sel ? ' on' : ''}`, onclick: () => { sel = m.id; sorties = []; ctx.rafraichir(); } },
-          ico(m.icone || 'symbol-event'), el('span', { className: 'ligne-nom' }, m.nom), m.joueurs ? el('small', { title: 'Visible des joueurs' }, ico('eye')) : ''));
+          ico(m.icone || 'symbol-event'), el('span', { className: 'ligne-nom' }, m.nom), m.auteur === 'joueur' ? el('small', { title: 'Écrite par le joueur' }, ico('account')) : '', m.joueurs ? el('small', { title: 'Visible des joueurs' }, ico('eye')) : ''));
       }
     }
     const nouvelle = (base) => {
@@ -69,6 +69,9 @@ const VueMacros = (() => {
             if (!(await Dialogs.ask('Supprimer la macro ?', `« ${macro.nom} » sera supprimée.`, [{ label: 'Annuler', value: false }, { label: 'Supprimer', value: true, primary: true, danger: true }]))) return;
             c.macros.splice(c.macros.indexOf(macro), 1); sel = null; sauver(); ctx.rafraichir();
           } }, ico('trash'), 'Supprimer')),
+        macro.auteur === 'joueur' ? el('div', { className: 'alerte' }, ico('account'),
+          el('span', { className: 'spacer' }, 'Écrite ou retouchée par le joueur : elle ne lit que ce qu\'il voit, ne tire que les tables visibles et ne change que ce qu\'il peut changer.'),
+          el('button', { className: 'button small', title: 'La macro a alors les mêmes droits que les tiennes', onclick: () => { delete macro.auteur; sauver(); ctx.rafraichir(); } }, ico('check'), 'Lui faire confiance')) : '',
         el('div', { className: 'rangee' }, ctx.champ('Pour', fiche), el('label', { className: 'champ case' }, joueurs, el('span', {}, 'Le joueur la voit et la lance')), icone),
         el('div', { className: 'colonnes-macro' },
           el('div', { className: 'blocs-racine defile' }, editeurBlocs(macro.blocs, ctx, sauver, ficheDe(macro)?.sorte || 'pj')),
@@ -106,63 +109,15 @@ const VueMacros = (() => {
     return el('div', { className: 'sortie' }, s.texte);
   }
 
-  // --- L'éditeur de blocs (récursif) ---
+  // --- L'éditeur de blocs : macros-editeur.js (partagé avec la page des joueurs, Völva 0.10) ---
   function editeurBlocs(liste, ctx, sauver, sorte) {
     const c = ctx.etat.camp;
-    const zone = el('div', { className: 'blocs' });
-    const redessiner = () => { zone.replaceWith(editeurBlocs(liste, ctx, sauver, sorte)); };
-    const change = () => { sauver(); };
-    const texte = (b, cle, props = {}) => { const i = el('input', { type: 'text', value: b[cle] ?? '', ...props }); i.addEventListener('input', () => { b[cle] = i.value; change(); }); return i; };
-    const formule = (b, cle) => {
-      const i = el('input', { type: 'text', className: 'formule', value: b[cle] ?? '', spellcheck: false });
-      const montrer = () => { const e = i.value.trim() ? Formules.verifier(i.value) : 'formule vide'; i.classList.toggle('faux', Boolean(e)); i.title = e || ''; };
-      i.addEventListener('input', () => { b[cle] = i.value; montrer(); change(); });
-      montrer();
-      const at = el('button', { className: 'icon-button', title: 'Insérer une variable', onclick: (ev) => ouvrirMenu(ev.currentTarget, Regles.nomsVariables(c.regles, c.modeles, sorte).map((x) => ({ icone: 'symbol-variable', libelle: `@${x.cle} · ${x.nom}`, faire: () => { i.value += `@${x.cle}`; i.dispatchEvent(new Event('input')); i.focus(); } }))) }, ico('symbol-variable'));
-      return el('span', { className: 'formule-cadre' }, i, at);
-    };
-    const ajouter = (cible, apres) => el('button', { className: 'button small ajout-bloc', onclick: (ev) => ouvrirMenu(ev.currentTarget,
-      Object.entries(Macros.SORTES).map(([t, s]) => ({ icone: s.icone, libelle: s.libelle, faire: () => { cible.push(Macros.bloc(t)); change(); apres(); } }))) }, ico('add'), 'Bloc');
-
-    liste.forEach((b, i) => {
-      const s = Macros.SORTES[b.type];
-      const outils = el('span', { className: 'bloc-outils' },
-        el('button', { className: 'icon-button', title: 'Monter', disabled: i === 0, onclick: () => { liste.splice(i - 1, 0, ...liste.splice(i, 1)); change(); redessiner(); } }, ico('arrow-up')),
-        el('button', { className: 'icon-button', title: 'Descendre', disabled: i === liste.length - 1, onclick: () => { liste.splice(i + 1, 0, ...liste.splice(i, 1)); change(); redessiner(); } }, ico('arrow-down')),
-        el('button', { className: 'icon-button', title: 'Retirer', onclick: () => { liste.splice(i, 1); change(); redessiner(); } }, ico('close')));
-      const tete = el('div', { className: 'bloc-tete' }, ico(s.icone), el('b', {}, s.libelle), el('span', { className: 'spacer' }), outils);
-      const corps = el('div', { className: 'bloc-champs' });
-      const sous = (titre, cible) => el('div', { className: 'sous-blocs' }, el('div', { className: 'sous-titre-bloc' }, titre), editeurBlocs(cible, ctx, sauver, sorte));
-      if (b.type === 'jet') corps.append(el('div', { className: 'rangee' }, ctx.champ('Libellé', texte(b, 'libelle')), ctx.champ('Formule', formule(b, 'formule')), ctx.champ('Garder dans', texte(b, 'variable', { placeholder: 'resultat' }))));
-      else if (b.type === 'annonce') corps.append(ctx.champ('Texte', texte(b, 'texte'), '{1d6} pour un dé, @variable pour une valeur'));
-      else if (b.type === 'si') corps.append(ctx.champ('Si', formule(b, 'condition'), 'ex. @attaque >= 15, ou @pv <= 0 et @inconscient = 0'), sous('Alors', b.alors), sous('Sinon', b.sinon));
-      else if (b.type === 'choix') {
-        corps.append(ctx.champ('Question', texte(b, 'question')));
-        b.options.forEach((o, j) => {
-          corps.append(el('div', { className: 'sous-blocs' },
-            el('div', { className: 'sous-titre-bloc' }, el('span', {}, 'Réponse'), texte(o, 'libelle'), el('button', { className: 'icon-button', title: 'Retirer la réponse', onclick: () => { b.options.splice(j, 1); change(); redessiner(); } }, ico('close'))),
-            editeurBlocs(o.blocs, ctx, sauver, sorte)));
-        });
-        corps.append(el('button', { className: 'button small ajout-bloc', onclick: () => { b.options.push({ libelle: 'Autre', blocs: [] }); change(); redessiner(); } }, ico('add'), 'Réponse'));
-      } else if (b.type === 'nombre') corps.append(el('div', { className: 'rangee' }, ctx.champ('Question', texte(b, 'question')), ctx.champ('Garder dans', texte(b, 'variable')), ctx.champ('Par défaut', texte(b, 'defaut'))));
-      else if (b.type === 'repeter') corps.append(ctx.champ('Combien de fois', formule(b, 'fois'), '@tour vaut 1, 2, 3… à chaque passage'), sous('Blocs', b.blocs));
-      else if (b.type === 'variable') corps.append(el('div', { className: 'rangee' }, ctx.champ('Variable', texte(b, 'variable')), ctx.champ('Formule', formule(b, 'formule'))));
-      else if (b.type === 'table') {
-        const t = el('select', {}, el('option', { value: '', textContent: '(choisir)' }), ...c.tables.map((x) => el('option', { value: x.nom, textContent: x.nom, selected: x.nom === b.table })));
-        t.addEventListener('change', () => { b.table = t.value; change(); });
-        corps.append(el('div', { className: 'rangee' }, ctx.champ('Table', t), ctx.champ('Garder dans', texte(b, 'variable', { placeholder: '(facultatif)' }))));
-      } else if (b.type === 'fiche') {
-        const champs = [['pv', 'PV'], ['pv_max', 'PV max'], ['ca', 'CA'], ...Regles.champsPour(c.modeles, sorte).filter((x) => x.type !== 'calcul' && x.type !== 'texte').map((x) => [x.cle, x.nom])];
-        const ch = el('select', {}, ...champs.map(([k, l]) => el('option', { value: k, textContent: l, selected: b.champ === k })));
-        ch.addEventListener('change', () => { b.champ = ch.value; change(); });
-        const op = el('select', {}, el('option', { value: 'ajouter', textContent: 'Ajouter', selected: b.operation === 'ajouter' }), el('option', { value: 'fixer', textContent: 'Fixer à', selected: b.operation === 'fixer' }));
-        op.addEventListener('change', () => { b.operation = op.value; change(); });
-        corps.append(el('div', { className: 'rangee' }, ctx.champ('Valeur', ch), ctx.champ('Opération', op), ctx.champ('Formule', formule(b, 'formule'), 'ex. -1d6 pour des dégâts')));
-      }
-      zone.append(el('div', { className: `bloc bloc-${b.type}` }, tete, corps));
+    return EditeurMacros.blocs(liste, {
+      change: sauver, champ: ctx.champ,
+      variables: Regles.nomsVariables(c.regles, c.modeles, sorte),
+      champsFiche: [['pv', 'PV'], ['pv_max', 'PV max'], ['ca', 'CA'], ...Regles.champsPour(c.modeles, sorte).filter((x) => x.type !== 'calcul' && x.type !== 'texte').map((x) => [x.cle, x.nom])],
+      tables: c.tables.map((x) => x.nom),
     });
-    zone.append(ajouter(liste, redessiner));
-    return zone;
   }
 
   return { rendre, sortie, get sel() { return sel; }, set sel(v) { sel = v; } };

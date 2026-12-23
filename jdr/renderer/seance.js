@@ -82,6 +82,8 @@ const Seance = (() => {
     return {
       v: 1, t: Date.now(), campagne: camp().meta.nom, seance: camp().seances.filter((z) => z.etat === 'terminee').at(-1)?.nom || '',
       nom: x.nom, fiche, tableaux: tb, suivi: Suivi.pourJoueur(camp().suivi),
+      // Les documents écrits (notes, fiches, tables) ; les images et PDF ne passent pas par le coffre.
+      documents: documentsPour(c).filter((d) => !d.fichier).map((d) => ({ ...d, image: '' })),
       chat: S.chat.filter((e) => e.pour === 'tous').slice(-60),
     };
   }
@@ -98,7 +100,7 @@ const Seance = (() => {
     return r;
   }
   // Ce que les joueurs ont changé hors séance : rejoué comme en direct (mêmes vérifications), sans jets.
-  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'tableau_maj', 'tableau_partage']);
+  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'fiche_modifier', 'macro_joueur', 'macro_joueur_suppr', 'tableau_maj', 'tableau_partage']);
   async function releverHors() {
     const liste = await api.coffreRelever();
     const bilan = [];
@@ -186,15 +188,23 @@ const Seance = (() => {
       caracs: regles.caracs.map((x) => ({ cle: x.cle, court: x.court, nom: x.nom, valeur: f.carac?.[x.cle] ?? 10, mod: val(`mod_${x.cle}`) })),
       champs,
       calculees: Regles.calculees(f, regles, modeles).filter((x) => !x.erreur).map((x) => ({ cle: x.cle, nom: x.nom, valeur: x.valeur })),
-      macros: camp().macros.filter((m) => m.joueurs && (!m.fiche || m.fiche === f.id)).map((m) => ({ id: m.id, nom: m.nom, icone: m.icone, perso: Boolean(m.fiche) })),
+      macros: camp().macros.filter((m) => m.joueurs && (!m.fiche || m.fiche === f.id)).map((m) => ({ id: m.id, nom: m.nom, icone: m.icone, perso: Boolean(m.fiche), ...(m.fiche === f.id && modeles.mise?.macrosJoueurs !== false ? { blocs: m.blocs, auteur: m.auteur || '' } : {}) })),
       jets: regles.jets.map((j) => ({ nom: j.nom, formule: j.formule })),
       etats: (S.scene?.pions.find((p) => p.fiche === f.id)?.etats) || [],
       // L'inventaire (avec le jet de l'objet relié) et les capacités ; un objet relié que le joueur ne voit
       // pas garde seulement le nom écrit sur la fiche.
-      inventaire: (f.inventaire || []).map((x, i) => { const o = x.ref ? Biblio.resoudre(Biblio.elements(camp()), x.ref) : null; return { i, nom: x.nom || o?.nom || x.ref, quantite: x.quantite, equipe: x.equipe, jet: o?.sorte === 'objet' ? o.ref.jet || '' : '', resume: o?.sorte === 'objet' && o.ref.visible === 'tous' ? o.ref.resume || '' : '' }; }),
+      inventaire: (f.inventaire || []).map((x, i) => { const o = x.ref ? Biblio.resoudre(Biblio.elements(camp()), x.ref) : null; return { i, nom: x.nom || o?.nom || x.ref, quantite: x.quantite, equipe: x.equipe, notes: x.notes || '', relie: Boolean(x.ref), jet: o?.sorte === 'objet' ? o.ref.jet || '' : '', resume: o?.sorte === 'objet' && o.ref.visible === 'tous' ? o.ref.resume || '' : '' }; }),
       or: f.or || 0,
-      capacites: (f.capacites || []).map((x, i) => ({ i, nom: x.nom || x.ref, sorte: x.sorte, jet: x.jet, max: x.max, restant: x.restant })),
+      capacites: (f.capacites || []).map((x, i) => ({ i, nom: x.nom || x.ref, sorte: x.sorte, jet: x.jet, max: x.max, restant: x.restant, notes: x.notes || '' })),
       mise: { html: modeles.mise?.html || '', css: modeles.mise?.css || '', stylesJoueurs: modeles.mise?.stylesJoueurs !== false, cssJoueur: f.styleJoueur || '' },
+      // Völva 0.10 : ce que le joueur peut modifier lui-même, et de quoi écrire ses macros.
+      edition: {
+        libre: modeles.mise?.ficheJoueurs !== 'verrou',
+        macros: modeles.mise?.macrosJoueurs !== false,
+        variables: Regles.nomsVariables(regles, modeles, f.sorte).filter((x) => !Regles.champsPour(modeles, f.sorte).some((y) => y.visible === 'mj' && (x.cle === y.cle || x.cle === `${y.cle}_max`))),
+        champsFiche: [['pv', 'PV'], ...(modeles.mise?.ficheJoueurs !== 'verrou' ? [['pv_max', 'PV max'], ['ca', 'CA']] : []), ...champs.filter((x) => x.modif === 'joueur' && x.type !== 'calcul' && x.type !== 'texte').map((x) => [x.cle, x.nom])],
+        tables: camp().tables.filter((x) => x.visible === 'tous').map((x) => x.nom),
+      },
     };
   }
   const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id));
@@ -215,6 +225,7 @@ const Seance = (() => {
     const fiche = ficheDe(c.fiche);
     if (fiche?.image) f.push(fiche.image);
     for (const r of Object.values(refsPour(c))) if (r.image) f.push(r.image);
+    for (const d of documentsPour(c)) { if (d.fichier) f.push(d.fichier); if (d.image) f.push(d.image); }
     api.seancePermettre(c.id, f);
   }
   // Envoyer à un joueur tout ce qu'il doit avoir (à l'arrivée), ou seulement la vue.
@@ -228,6 +239,7 @@ const Seance = (() => {
     api.seanceEnvoyer(id, 'fiche', fichePour(c));
     if (tout) {
       api.seanceEnvoyer(id, 'tableaux', tableauxPour(c));
+      api.seanceEnvoyer(id, 'documents', documentsPour(c));
       api.seanceEnvoyer(id, 'chat', { entrees: chatPour(c).slice(-150) });
       api.seanceEnvoyer(id, 'musique', S.musique);
       api.seanceEnvoyer(id, 'document', S.document);
@@ -307,10 +319,13 @@ const Seance = (() => {
       api.seanceEnvoyer(cl, 'question', { qid, titre: m.nom, ...q });
     });
     try {
+      const limite = m.auteur === 'joueur' && fiche ? limitesJoueur(fiche) : null;
       const r = await ctx.executerMacro(m, fiche, {
         appliquer: true,
+        limites: limite,
         ...(cl ? { demanderChoix: (question, options) => demander({ question, options }), demanderNombre: (question, defaut) => demander({ question, nombre: defaut }) } : {}),
         modifierFiche: async (champ, operation, valeur) => {
+          if (limite && !limite.champ(champ)) throw new Error(`${champ} : le joueur ne peut pas changer cette valeur`);
           instantane();
           const cible = pion && (!fiche || ficheDe(fiche.id)?.sorte !== 'pj') ? pion : null;
           if (cible && (champ === 'pv' || champ === 'pv_max')) {
@@ -329,6 +344,92 @@ const Seance = (() => {
     } catch (err) {
       if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${m.nom} : ${err.message}` }); else notify(`${m.nom} : ${err.message}`, 'error');
     }
+  }
+  // =========================================================================
+  // Völva 0.10 : le joueur modifie sa fiche et écrit ses macros (en séance comme entre deux séances)
+  // =========================================================================
+  const miseJoueurs = () => camp().modeles.mise || {};
+  const ficheLibre = () => miseJoueurs().ficheJoueurs !== 'verrou';
+  const macrosLibres = () => miseJoueurs().macrosJoueurs !== false;
+  // Ce qu'une macro écrite par le joueur peut lire, tirer et changer.
+  function limitesJoueur(fiche) {
+    const champs = Regles.champsPour(camp().modeles, fiche.sorte);
+    const caches = new Set(champs.filter((x) => x.visible === 'mj').flatMap((x) => [x.cle, `${x.cle}_max`]));
+    return {
+      variable: (n) => !caches.has(n),
+      table: (t) => t.visible === 'tous',
+      champ: (k) => k === 'pv' || (ficheLibre() && ['pv_max', 'ca', 'niveau'].includes(k)) || champs.some((x) => x.cle === k && x.modif === 'joueur' && x.type !== 'calcul' && x.visible !== 'mj'),
+    };
+  }
+  const nombreEntre = (v, min, max, defaut) => { const n = Number(v); return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n))) : defaut; };
+  // Le brouillon envoyé par le joueur : chaque valeur est revue ici, ce qu'il n'a pas le droit de toucher est ignoré.
+  function modifierFicheJoueur(fiche, d) {
+    const champs = Regles.champsPour(camp().modeles, fiche.sorte);
+    const libre = ficheLibre();
+    const faits = [];
+    const noter = (nom, avant, apres) => { if (String(avant ?? '') !== String(apres ?? '')) faits.push(`${nom} ${avant ?? '—'} → ${apres ?? '—'}`); };
+    if ('pv' in d) { const v = nombreEntre(d.pv, -999, 9999, fiche.pv); noter('PV', fiche.pv, v); fiche.pv = v; }
+    for (const x of champs) {
+      if (!d.valeurs || !(x.cle in d.valeurs) || x.modif !== 'joueur' || x.type === 'calcul' || x.visible === 'mj') continue;
+      const avant = fiche.valeurs?.[x.cle];
+      const v = x.type === 'texte' ? nomCourt(d.valeurs[x.cle], 2000) : x.type === 'case' ? (d.valeurs[x.cle] ? 1 : 0) : nombreEntre(d.valeurs[x.cle], -99999, 99999, avant);
+      noter(x.nom, avant, v);
+      fiche.valeurs = { ...fiche.valeurs, [x.cle]: v };
+    }
+    if (libre) {
+      for (const [k, nom, min, max] of [['pv_max', 'PV max', 0, 9999], ['ca', 'CA', 0, 99], ['niveau', 'Niveau', 1, 30], ['or', 'Or', 0, 9999999]]) {
+        if (!(k in d)) continue;
+        const v = nombreEntre(d[k], min, max, fiche[k]); noter(nom, fiche[k], v); fiche[k] = v;
+      }
+      if ('classe' in d) { const v = nomCourt(d.classe, 60); noter('Classe', fiche.classe, v); fiche.classe = v; }
+      if ('resume' in d) { const v = nomCourt(d.resume, 600); if (v !== (fiche.resume || '')) faits.push('Résumé'); fiche.resume = v; }
+      if ('notes' in d) { const v = String(d.notes ?? '').slice(0, 20000); if (v !== (fiche.notes || '')) faits.push('Notes'); fiche.notes = v; }
+      if (d.carac && typeof d.carac === 'object') {
+        for (const x of camp().regles.caracs) {
+          if (!(x.cle in d.carac)) continue;
+          const v = nombreEntre(d.carac[x.cle], 0, 99, fiche.carac?.[x.cle] ?? 10);
+          noter(x.court || x.nom, fiche.carac?.[x.cle], v);
+          fiche.carac = { ...fiche.carac, [x.cle]: v };
+        }
+      }
+      // L'inventaire et les capacités : une ligne déjà là garde son lien à la bibliothèque (i = sa place).
+      if (Array.isArray(d.inventaire)) {
+        const avant = fiche.inventaire || [];
+        fiche.inventaire = d.inventaire.slice(0, 200).map((x) => {
+          const vieux = Number.isInteger(x?.i) ? avant[x.i] : null;
+          return { ref: vieux?.ref || '', nom: nomCourt(x?.nom, 80) || vieux?.nom || '', quantite: nombreEntre(x?.quantite, 0, 99999, 1), equipe: Boolean(x?.equipe), notes: nomCourt(x?.notes ?? vieux?.notes, 300) };
+        }).filter((x) => x.nom || x.ref);
+        if (JSON.stringify(avant) !== JSON.stringify(fiche.inventaire)) faits.push('Inventaire');
+      }
+      if (Array.isArray(d.capacites)) {
+        const avant = fiche.capacites || [];
+        const sortes = ['sort', 'aptitude', 'pouvoir', 'autre'];
+        fiche.capacites = d.capacites.slice(0, 200).map((x) => {
+          const vieux = Number.isInteger(x?.i) ? avant[x.i] : null;
+          const max = nombreEntre(x?.max, 0, 99, vieux?.max || 0);
+          return { ref: vieux?.ref || '', nom: nomCourt(x?.nom, 80) || vieux?.nom || '', sorte: sortes.includes(x?.sorte) ? x.sorte : vieux?.sorte || 'aptitude', jet: nomCourt(x?.jet, 200), max, restant: Math.min(max, vieux ? vieux.restant : max), recharge: vieux?.recharge || 'long', notes: nomCourt(x?.notes ?? vieux?.notes, 300) };
+        }).filter((x) => x.nom || x.ref);
+        if (JSON.stringify(avant) !== JSON.stringify(fiche.capacites)) faits.push('Capacités');
+      }
+    }
+    return faits;
+  }
+  // Une macro du joueur : il ne touche qu'aux macros de sa fiche. Retouchée par lui, elle passe en « écrite par le joueur ».
+  function macroJoueur(fiche, d) {
+    if (!d || typeof d !== 'object') return null;
+    const k = camp();
+    const n = Macros.norm({ ...d, fiche: fiche.id, joueurs: true, auteur: 'joueur' });
+    const vieille = d.id ? k.macros.find((m) => m.id === d.id) : null;
+    if (vieille) {
+      if (vieille.fiche !== fiche.id) return null;
+      Object.assign(vieille, { nom: n.nom, icone: n.icone, blocs: n.blocs, joueurs: true, auteur: 'joueur' });
+      return vieille;
+    }
+    if (k.macros.filter((m) => m.fiche === fiche.id).length >= 60) return null;
+    // Une nouvelle macro arrive avec l'id choisi par la page (hors séance, on la retouche avant que le MJ l'ait reçue).
+    if (!n.id) n.id = Biblio.uid(n.nom || 'macro', new Set(k.macros.map((m) => m.id)));
+    k.macros.push(n);
+    return n;
   }
   // Changer une valeur d'une fiche (PV…) : la fiche est enregistrée, ses pions suivent, son joueur la reçoit.
   function changerFiche(fiche, champ, valeur) {
@@ -416,6 +517,37 @@ const Seance = (() => {
         api.seanceEnvoyer(c.id, 'fiche', fichePour(c));
         break;
       }
+      case 'fiche_modifier': {
+        if (!fiche || !a.fiche || typeof a.fiche !== 'object') break;
+        const faits = modifierFicheJoueur(fiche, a.fiche);
+        if (!faits.length) { api.seanceEnvoyer(c.id, 'fiche', fichePour(c)); break; }
+        ctx.sauverFiche(fiche);
+        if (fiche.sorte === 'pj') for (const s of camp().scenes) for (const p of s.pions) if (p.fiche === fiche.id) { p.pv = fiche.pv; p.pv_max = fiche.pv_max; }
+        for (const x of clientsListe()) if (x.fiche === fiche.id && x.connecte) api.seanceEnvoyer(x.id, 'fiche', fichePour(x));
+        journal('info', de, `${c.nom} modifie sa fiche${hors ? ' (hors séance)' : ''} : ${faits.join(', ')}.`);
+        if (S.scene) { dessiner(); envoyerTout(); }
+        majPanneau();
+        break;
+      }
+      case 'macro_joueur': case 'macro_joueur_suppr': {
+        if (!fiche || !macrosLibres()) break;
+        let texte = '';
+        if (a.type === 'macro_joueur') {
+          const m = macroJoueur(fiche, a.macro);
+          if (!m) break;
+          texte = `${c.nom} enregistre sa macro « ${m.nom} »`;
+        } else {
+          const i = camp().macros.findIndex((m) => m.id === a.id && m.fiche === fiche.id);
+          if (i < 0) break;
+          texte = `${c.nom} supprime sa macro « ${camp().macros[i].nom} »`;
+          camp().macros.splice(i, 1);
+        }
+        ctx.sauverFichier('macros');
+        for (const x of clientsListe()) if (x.fiche === fiche.id && x.connecte) api.seanceEnvoyer(x.id, 'fiche', fichePour(x));
+        journal('info', de, `${texte}${hors ? ' (hors séance)' : ''}.`);
+        if (!S.seance && ctx.etat.vue === 'macros') ctx.rafraichir();
+        break;
+      }
       case 'tableau_nouveau': case 'tableau_maj': case 'tableau_supprimer': case 'tableau_partage': case 'tableau_envoyer':
         await actionTableau(c, a);
         break;
@@ -450,6 +582,35 @@ const Seance = (() => {
     for (const x of k.tables) if (x.visible === 'tous') out[`tables:${x.id}`] = { nom: x.nom, sorte: 'table', icone: S_.table.icone, couleur: S_.table.couleur, ligne: `${x.lignes.length} lignes` };
     for (const m of k.medias) if (m.visible === 'tous' && Biblio.sorteMedia(m.fichier) === 'image') out[`medias:${m.fichier}`] = { nom: Biblio.nomMedia(m), sorte: 'image', icone: S_.image.icone, couleur: S_.image.couleur, image: m.fichier };
     return out;
+  }
+  // Völva 0.10 : les documents que le MJ partage (tout ce qui est « visible de tous »), pour l'onglet Docs du joueur.
+  // Rangés par sorte ; maj sert à la pastille « nouveau ». Les liens [[…]] vers ce qui reste caché ne montrent rien.
+  function documentsPour(c) {
+    const k = camp();
+    if (!k) return [];
+    const els = Biblio.elements(k);
+    const visible = (e) => e && (e.ref.visible === 'tous' || (e.sorte === 'pj' && e.ref.id === c.fiche));
+    const lien = (ref, texte) => { const e = Biblio.resoudre(els, ref); return visible(e) ? `<a data-doc="${Biblio.echapper(e.cle)}">${texte || Biblio.echapper(e.nom)}</a>` : texte || '…'; }; // texte : déjà échappé
+    const md = (texte) => Biblio.markdown(String(texte || '').slice(0, 60000), lien);
+    const out = [];
+    for (const f of k.fiches) {
+      if (f.visible !== 'tous' || f.id === c.fiche) continue;
+      const details = f.sorte === 'objet' ? [['Prix', f.prix], ['Poids', f.poids], ['Jet', f.jet]].filter(([, v]) => v) : f.sorte === 'monstre' ? [['FP', f.fp]].filter(([, v]) => v) : f.sorte === 'pnj' ? [['Rôle', f.role]].filter(([, v]) => v) : [['Classe', f.classe], ['Niveau', f.niveau]].filter(([, v]) => v);
+      out.push({ cle: `fiches:${f.id}`, sorte: f.sorte, nom: f.nom, maj: f.maj || 0, image: f.image || '', ligne: nomCourt(f.resume, 160), html: md(f.resume), details });
+    }
+    for (const n of k.notes) if (n.visible === 'tous') out.push({ cle: `notes:${n.id}`, sorte: 'note', nom: n.nom, maj: n.maj || 0, ligne: n.texte.replace(/[#*>`[\]]/g, '').replace(/\s+/g, ' ').trim().slice(0, 160), html: md(n.texte) });
+    for (const x of k.tables) if (x.visible === 'tous') out.push({ cle: `tables:${x.id}`, sorte: 'table', nom: x.nom, maj: x.maj || 0, ligne: `${x.lignes.length} lignes`, lignes: x.lignes.slice(0, 300).map((l) => nomCourt(l.texte, 300)) });
+    for (const m of k.medias) {
+      const sorte = Biblio.sorteMedia(m.fichier);
+      if (m.visible !== 'tous' || !['image', 'video', 'document'].includes(sorte)) continue;
+      out.push({ cle: `medias:${m.fichier}`, sorte, nom: Biblio.nomMedia(m), maj: m.maj || m.ajout || 0, fichier: m.fichier });
+    }
+    return out;
+  }
+  let minuterieDocs = null;
+  function documentsChange() {
+    clearTimeout(minuterieDocs);
+    minuterieDocs = setTimeout(() => { if (!camp()) return; for (const c of clientsListe()) if (c.connecte) { permissions(c, vuePour(c)); api.seanceEnvoyer(c.id, 'documents', documentsPour(c)); } }, 400);
   }
   const equipe = () => camp()?.meta.equipe || [];
   const nomJoueur = (j) => (j === 'mj' || !j ? 'MJ' : equipe().find((x) => x.joueur === j)?.nom || 'Un joueur');
@@ -1178,8 +1339,8 @@ const Seance = (() => {
   function panneauMusique() {
     const m = S.musique;
     const musiques = camp().medias.filter((x) => Biblio.sorteMedia(x.fichier) === 'musique');
-    const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: m.volume });
-    vol.addEventListener('input', () => { S.musique.volume = Number(vol.value); if (audio) audio.volume = S.musique.volume; });
+    const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: m.volume, title: `${Math.round(m.volume * 100)} %` });
+    vol.addEventListener('input', () => { S.musique.volume = Number(vol.value); vol.title = `${Math.round(S.musique.volume * 100)} %`; if (audio) audio.volume = S.musique.volume; });
     vol.addEventListener('change', syncMusique);
     const boucle = el('input', { type: 'checkbox', checked: m.boucle });
     boucle.addEventListener('change', () => { S.musique.boucle = boucle.checked; syncMusique(); });
@@ -1248,7 +1409,7 @@ const Seance = (() => {
     lancer: (seance, c) => lancer_(seance, c),
     reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
     clavier, terminer, ficheVue, envoyerTableaux, envoyerMorceau, nomJoueur, equipe,
-    ouvrirServeur, fermerServeur, ouvrirRelais, campagneOuverte, validerProposition, accepter, deposerCopies, releverHors, suiviChange, dateChange,
+    ouvrirServeur, fermerServeur, ouvrirRelais, campagneOuverte, validerProposition, accepter, deposerCopies, releverHors, suiviChange, documentsChange, dateChange,
     get S() { return S; },
     get enCours() { return Boolean(S.seance); },
   };

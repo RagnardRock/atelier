@@ -77,6 +77,8 @@ const Macros = (() => {
       icone: /^[a-z0-9-]{1,40}$/.test(String(d.icone || '')) ? d.icone : 'symbol-event',
       fiche: String(d.fiche || ''),
       joueurs: d.joueurs !== false,
+      // Écrite (ou retouchée) par le joueur de la fiche : elle ne lit ni ne change que ce qu'il a le droit de voir.
+      ...(d.auteur === 'joueur' ? { auteur: 'joueur' } : {}),
       blocs: normBlocs(d.blocs),
     };
   }

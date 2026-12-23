@@ -132,3 +132,56 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 body.panneau-gauche #panneau { order: -2; }
 body.panneau-gauche #table > .separateur { order: -1; }
 @media (max-width: 760px) { .onglets .outil-onglets { display: none; } }
+
+/* --- Völva 0.10 : modifier sa fiche, écrire ses macros --- */
+.pied-fiche { gap: 6px; flex-wrap: wrap; }
+.cadre-question.edition { display: flex; flex-direction: column; gap: 6px; width: min(720px, 100%); max-height: calc(100dvh - 40px); }
+.cadre-question.edition > .defile { flex: 1; min-height: 0; overflow: auto; padding-right: 4px; }
+.cadre-question.edition input[type=text], .cadre-question.edition input[type=number] { width: 100%; margin-top: 0; }
+.cadre-question.edition .rangee { flex-wrap: wrap; }
+.cadre-question.edition .rangee > .champ { flex: 1 1 110px; }
+.grille-champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 8px; }
+.lignes-edition { display: flex; flex-direction: column; gap: 4px; }
+.ligne-edition { display: flex; align-items: flex-end; gap: 6px; padding: 2px 6px 4px; border: 1px solid var(--plate-border); border-radius: 9px; background: rgba(255, 255, 255, .02); }
+.ligne-edition > .champ { flex: 1 1 0; margin: 2px 0; }
+.ligne-edition > .champ:has(.court) { flex: 0 0 64px; }
+.ligne-edition > .icon-button { margin-bottom: 4px; }
+.tete-macro { align-items: center !important; }
+.tete-macro .titre-macro { flex: 1; font-size: 15px; font-weight: 600; }
+.liste-mes-macros { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.ligne-macro { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--plate-border); border-radius: 9px; background: rgba(255, 255, 255, .03); color: var(--text); text-align: left; cursor: pointer; }
+.ligne-macro:hover { border-color: var(--accent); }
+.ligne-macro > span { flex: 1; }
+.ligne-macro small { color: var(--muted); }
+@media (max-width: 640px) { .ligne-edition { flex-wrap: wrap; } .ligne-edition > .champ { flex: 1 1 40%; } }
+.ligne-edition input.formule { height: 30px; }
+
+/* --- Völva 0.10 : l'onglet Docs --- */
+.onglets .pastille-nb { position: absolute; top: 2px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: #12121a; font-size: 10px; font-weight: 700; line-height: 16px; }
+.groupe-docs { padding: 0 10px 6px; }
+.groupe-docs .sous-titre { display: flex; align-items: center; gap: 6px; }
+.groupe-docs .sous-titre small { margin-left: auto; font-weight: 500; }
+.ligne-doc { display: flex; align-items: center; gap: 10px; width: 100%; margin: 3px 0; padding: 7px 9px; border: 1px solid var(--plate-border); border-radius: 9px; background: rgba(255, 255, 255, .03); color: var(--text); text-align: left; cursor: pointer; }
+.ligne-doc:hover { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+.ligne-doc.neuf { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.ligne-doc > img { width: 34px; height: 34px; border-radius: 7px; object-fit: cover; flex: none; }
+.ligne-doc > .codicon { flex: none; width: 34px; text-align: center; color: var(--muted); font-size: 18px; }
+.doc-texte { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.doc-texte b { color: var(--text-strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-texte small { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.puce-neuf { flex: none; padding: 1px 7px; border-radius: 9px; background: var(--accent); color: #12121a; font-size: 10.5px; font-style: normal; font-weight: 700; }
+.doc-lecture { display: flex; flex-direction: column; gap: 10px; line-height: 1.55; }
+.doc-image { max-width: 100%; max-height: 320px; align-self: center; border-radius: 10px; }
+.doc-details { display: flex; flex-wrap: wrap; gap: 6px; }
+.doc-details span { display: flex; flex-direction: column; padding: 4px 10px; border: 1px solid var(--plate-border); border-radius: 8px; }
+.doc-details small { color: var(--muted); font-size: 10.5px; }
+.doc-html h2, .doc-html h3, .doc-html h4 { margin: 10px 0 4px; color: var(--text-strong); }
+.doc-html p { margin: 0 0 8px; }
+.doc-html a[data-doc] { color: var(--accent); cursor: pointer; text-decoration: underline dotted; }
+.doc-lignes { margin: 0; padding-left: 22px; }
+.doc-lignes li { padding: 2px 0; }
+
+/* --- Völva 0.10 : le volume, un curseur continu --- */
+.reglage-son { position: fixed; z-index: 60; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 10px; background: rgba(30, 31, 40, .94); backdrop-filter: blur(30px) saturate(150%); box-shadow: var(--shadow); animation: pop .1s ease-out; }
+.reglage-son input[type=range] { width: 150px; accent-color: var(--accent); }
+.reglage-son b { min-width: 38px; text-align: right; color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }

@@ -25,6 +25,7 @@ const App = (() => {
       const camp = etat.camp;
       if (!camp) return;
       const valeur = nom === 'macros' ? { macros: camp.macros } : camp[nom];
+      if (nom === 'medias') Seance.documentsChange?.();
       api.ecrireFichier(nom, JSON.stringify(valeur, null, 2)).catch(erreur);
     });
   }
@@ -51,12 +52,13 @@ const App = (() => {
   const trouverTable = (nom) => etat.camp.tables.find((t) => B.sansAccents(t.nom).toLowerCase() === B.sansAccents(String(nom)).toLowerCase()) || null;
   // Lancer une macro dans le hub (essai) : les questions passent par des fenêtres ; la fiche n'est
   // changée que si appliquer est vrai (en séance).
-  async function executerMacro(macro, fiche, { appliquer = false, demanderChoix, demanderNombre, modifierFiche } = {}) {
+  async function executerMacro(macro, fiche, { appliquer = false, demanderChoix, demanderNombre, modifierFiche, limites = null } = {}) {
     const camp = etat.camp;
     const copie = fiche ? structuredClone(fiche) : { nom: 'Sans fiche', sorte: 'pj' };
     const vars = () => Regles.contexte(copie, camp.regles, camp.modeles, { nom: copie.nom });
     return Macros.executer(macro, {
-      variable: (n) => vars().variable(n),
+      // limites : une macro écrite par un joueur ne lit pas ce que le MJ cache, ne tire pas ses tables cachées.
+      variable: (n) => { if (limites && !limites.variable(n)) throw new Error(`@${n} n'est pas visible du joueur`); return vars().variable(n); },
       demanderChoix: demanderChoix || (async (question, libelles) => {
         const r = await Dialogs.ask(macro.nom, question, [...libelles.map((l, i) => ({ label: l, value: i, primary: i === 0 })), { label: 'Arrêter', value: -1 }]);
         return r === undefined || r === null ? -1 : Number(r);
@@ -65,7 +67,7 @@ const App = (() => {
         const v = await Dialogs.form({ title: macro.nom, okLabel: 'Continuer', fields: [{ key: 'n', label: question, type: 'number', value: defaut }] });
         return v ? Number(v.n) : null;
       }),
-      tirerTable: (nom) => { const t = trouverTable(nom); return t ? B.tirer(t, camp.tables).texte : null; },
+      tirerTable: (nom) => { const t = trouverTable(nom); if (t && limites && !limites.table(t)) return null; return t ? B.tirer(t, camp.tables).texte : null; },
       modifierFiche: async (champ, operation, valeur) => {
         const ecrireDans = (f) => {
           const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
@@ -273,6 +275,7 @@ const App = (() => {
   function sauver(e) {
     const ref = e.ref;
     noterChangement(e);
+    Seance.documentsChange?.();
     ref.maj = Date.now();
     const g = groupe(e.cle);
     ecrire(e.cle, () => {

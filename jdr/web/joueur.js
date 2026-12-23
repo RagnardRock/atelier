@@ -81,6 +81,7 @@
     on('ping', (p) => plateau?.ping(p.x, p.y, p.couleur));
     on('tableaux', (d) => recevoirTableaux(d));
     on('suivi', (d) => { const nouveau = etat.suivi && JSON.stringify(d.quetes) !== JSON.stringify(etat.suivi.quetes); etat.suivi = d; majCampagne(); if (nouveau && etat.onglet !== 'campagne') $('[data-onglet=campagne]').classList.add('nouveau'); });
+    on('documents', (d) => recevoirDocuments(d));
     on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
     on('fin', (d) => {
@@ -166,7 +167,11 @@
       feuilles: $$('link[rel=stylesheet]').map((l) => l.href),
     });
     // La boîte de la fiche reste dans la page (la retirer puis la remettre recharge ses feuilles de style).
-    const pied = mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style'));
+    const ed = f.edition || {};
+    const pied = el('div', { className: 'pied-fiche' },
+      el('button', { className: 'button small', onclick: modifierFiche }, ico('edit'), 'Modifier'),
+      ed.macros ? el('button', { className: 'button small', onclick: () => mesMacros() }, ico('symbol-event'), 'Mes macros') : '',
+      mise.stylesJoueurs === false ? '' : el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style'));
     if (z.firstChild === hote) { while (hote.nextSibling) hote.nextSibling.remove(); if (pied) z.append(pied); } else z.replaceChildren(hote, pied);
   }
   // Le joueur habille sa fiche : son CSS s'ajoute à celui du MJ (rien qui sorte de la fiche).
@@ -185,6 +190,118 @@
         el('button', { className: 'button', onclick: () => { envoyer({ type: 'fiche_style', css: '' }); fermer(); } }, 'Style du MJ'),
         el('button', { className: 'button', onclick: fermer }, 'Annuler'))));
     document.body.append(voile);
+  }
+  // --- Völva 0.10 : le joueur modifie sa fiche (le MJ revérifie tout, et le journal le note) ---
+  const champ = (nom, controle, aide) => el('label', { className: 'champ' }, el('span', { className: 'champ-nom' }, nom), controle, aide ? el('span', { className: 'champ-aide' }, aide) : '');
+  const saisie = (valeur, props = {}) => el('input', { type: 'text', value: valeur ?? '', ...props });
+  const nombre = (valeur, props = {}) => el('input', { type: 'number', value: valeur ?? 0, ...props });
+  function fenetre(titre, aide, ...corps) {
+    const voile = el('div', { className: 'voile' });
+    const cadre = el('div', { className: 'cadre-question large edition' }, el('b', {}, titre), aide ? el('p', { className: 'aide' }, aide) : '', ...corps);
+    voile.append(cadre);
+    voile.addEventListener('pointerdown', (ev) => { if (ev.target === voile) voile.remove(); });
+    document.body.append(voile);
+    return { voile, cadre, fermer: () => voile.remove() };
+  }
+  function modifierFiche() {
+    const f = etat.fiche;
+    if (!f) return;
+    const libre = f.edition?.libre !== false;
+    const lire = [];
+    const garder = (cle, controle, conv = Number) => { lire.push((d) => { d[cle] = conv(controle.value); }); return controle; };
+    const corps = el('div', { className: 'edition-corps' });
+    corps.append(el('div', { className: 'rangee' },
+      champ('PV', garder('pv', nombre(f.pv))),
+      ...(libre ? [champ('PV max', garder('pv_max', nombre(f.pv_max, { min: 0 }))), champ('CA', garder('ca', nombre(f.ca, { min: 0 }))), champ('Niveau', garder('niveau', nombre(f.niveau, { min: 1, max: 30 })))] : [])));
+    if (libre) {
+      corps.append(el('div', { className: 'rangee' }, champ('Classe', garder('classe', saisie(f.classe, { maxLength: 60 }), String)), champ('Or', garder('or', nombre(f.or, { min: 0 })))));
+      if (f.caracs?.length) {
+        const carac = {};
+        lire.push((d) => { d.carac = Object.fromEntries(Object.entries(carac).map(([k, i]) => [k, Number(i.value)])); });
+        corps.append(el('div', { className: 'sous-titre' }, 'Caractéristiques'),
+          el('div', { className: 'caracs' }, ...f.caracs.map((x) => { const i = nombre(x.valeur, { min: 0, max: 99 }); carac[x.cle] = i; return el('label', { className: 'carac', title: x.nom }, el('span', {}, x.court || x.nom), i); })));
+      }
+    }
+    // Les champs du modèle que le MJ laisse au joueur.
+    const champsLibres = (f.champs || []).filter((x) => x.modif === 'joueur' && x.type !== 'calcul');
+    if (champsLibres.length) {
+      const valeurs = {};
+      lire.push((d) => { d.valeurs = Object.fromEntries(Object.entries(valeurs).map(([k, [i, type]]) => [k, type === 'case' ? (i.checked ? 1 : 0) : type === 'texte' ? i.value : Number(i.value)])); });
+      corps.append(el('div', { className: 'sous-titre' }, 'Champs de la fiche'), el('div', { className: 'grille-champs' }, ...champsLibres.map((x) => {
+        const i = x.type === 'case' ? el('input', { type: 'checkbox', checked: Boolean(x.valeur) }) : x.type === 'texte' ? saisie(x.valeur) : nombre(x.valeur);
+        valeurs[x.cle] = [i, x.type];
+        return x.type === 'case' ? el('label', { className: 'champ case' }, i, el('span', {}, x.nom)) : champ(x.nom, i);
+      })));
+    }
+    if (libre) {
+      // Inventaire et capacités : des lignes qu'on ajoute, change ou retire.
+      const liste = (titre, lignes, colonnes, vide) => {
+        const zone = el('div', { className: 'lignes-edition' });
+        const ajouter = (x) => {
+          const champs = colonnes.map(([cle, , fab]) => [cle, fab(x[cle])]);
+          const ligne = el('div', { className: 'ligne-edition' }, ...champs.map(([, c], k) => el('label', { className: 'champ' }, el('span', { className: 'champ-nom' }, colonnes[k][1]), c)),
+            el('button', { className: 'icon-button', type: 'button', title: 'Retirer', onclick: () => ligne.remove() }, ico('close')));
+          ligne.lire = () => ({ ...(Number.isInteger(x.i) ? { i: x.i } : {}), ...(x.equipe !== undefined ? { equipe: x.equipe } : {}), ...Object.fromEntries(champs.map(([cle, c]) => [cle, c.type === 'number' ? Number(c.value) : c.value])) });
+          zone.append(ligne);
+        };
+        lignes.forEach(ajouter);
+        corps.append(el('div', { className: 'sous-titre' }, titre), zone, el('button', { className: 'button small', type: 'button', onclick: () => ajouter({ ...vide }) }, ico('add'), 'Ajouter'));
+        return () => [...zone.children].map((l) => l.lire());
+      };
+      const inv = liste('Inventaire', f.inventaire || [], [['nom', 'Objet', (v) => saisie(v, { maxLength: 80 })], ['quantite', 'Qté', (v) => nombre(v ?? 1, { min: 0, className: 'court' })], ['notes', 'Notes', (v) => saisie(v, { maxLength: 300 })]], { nom: '', quantite: 1, notes: '' });
+      const sortes = [['aptitude', 'Aptitude'], ['sort', 'Sort'], ['pouvoir', 'Pouvoir'], ['autre', 'Autre']];
+      const choixSorte = (v) => el('select', {}, ...sortes.map(([k, l]) => el('option', { value: k, textContent: l, selected: k === (v || 'aptitude') })));
+      const cap = liste('Capacités', f.capacites || [], [['nom', 'Nom', (v) => saisie(v, { maxLength: 80 })], ['sorte', 'Sorte', choixSorte], ['jet', 'Jet', (v) => saisie(v, { maxLength: 200, placeholder: '1d20 + @mod_sag', className: 'formule' })], ['max', 'Util.', (v) => nombre(v ?? 0, { min: 0, max: 99, className: 'court', title: 'Utilisations (0 = illimité)' })]], { nom: '', sorte: 'aptitude', jet: '', max: 0 });
+      lire.push((d) => { d.inventaire = inv(); d.capacites = cap(); });
+      const notes = el('textarea', { rows: 5, value: f.notes || '' });
+      lire.push((d) => { d.notes = notes.value; });
+      corps.append(champ('Notes', notes));
+    }
+    const w = fenetre('Modifier ma fiche', libre ? 'Ton MJ voit chaque changement dans son journal.' : 'Ton MJ a verrouillé la fiche : seuls les PV et les champs qu\'il te laisse se changent ici.',
+      el('div', { className: 'defile' }, corps),
+      el('div', { className: 'ajouts' },
+        el('button', { className: 'button primary', onclick: () => { const d = {}; for (const l of lire) l(d); envoyer({ type: 'fiche_modifier', fiche: d }); w.fermer(); if (!hors.actif) message('Fiche envoyée.'); } }, ico('check'), 'Enregistrer'),
+        el('button', { className: 'button', onclick: () => w.fermer() }, 'Annuler')));
+  }
+  // --- Völva 0.10 : les macros du joueur (le même éditeur en blocs que celui du MJ) ---
+  const ICONES_MACRO = ['symbol-event', 'flame', 'heart', 'shield', 'zap', 'eye', 'wand', 'star-full', 'target', 'compass', 'beaker', 'flash', 'person', 'book'];
+  function mesMacros(ouvrir = null) {
+    const f = etat.fiche;
+    if (!f?.edition?.macros) return;
+    const ed = f.edition;
+    const miennes = f.macros.filter((m) => m.blocs);
+    const w = fenetre('Mes macros', null);
+    const montrer = (m) => {
+      const copie = structuredClone(m);
+      const nom = saisie(copie.nom, { maxLength: 60, className: 'titre-macro' });
+      nom.addEventListener('input', () => { copie.nom = nom.value; });
+      const icone = el('button', { className: 'button small', type: 'button', title: 'Icône', onclick: (ev) => ouvrirMenu(ev.currentTarget, ICONES_MACRO.map((i) => ({ icone: i, libelle: i, faire: () => { copie.icone = i; icone.firstChild.replaceWith(ico(i)); } }))) }, ico(copie.icone || 'symbol-event'));
+      const erreurs = el('div', {});
+      const verifier = () => { const e = Macros.verifier(copie); erreurs.replaceChildren(e.length ? el('div', { className: 'alerte' }, ico('warning'), el('ul', {}, ...e.map((x) => el('li', {}, x)))) : ''); };
+      const blocs = EditeurMacros.blocs(copie.blocs, { change: verifier, variables: ed.variables || [], champsFiche: ed.champsFiche || [['pv', 'PV']], tables: ed.tables || [] });
+      verifier();
+      w.cadre.replaceChildren(
+        el('div', { className: 'rangee tete-macro' }, el('button', { className: 'icon-button', title: 'Mes macros', onclick: () => liste() }, ico('arrow-left')), icone, nom),
+        copie.auteur === '' && m.id ? el('p', { className: 'aide' }, 'Écrite par ton MJ : si tu la changes, elle ne lira plus que ce que tu vois.') : '',
+        el('div', { className: 'defile blocs-racine' }, blocs),
+        erreurs,
+        el('div', { className: 'ajouts' },
+          el('button', { className: 'button primary', onclick: () => {
+            if (Macros.verifier(copie).length && !confirm('La macro a des erreurs. L\'enregistrer quand même ?')) return;
+            envoyer({ type: 'macro_joueur', macro: { id: copie.id, nom: copie.nom || 'Macro', icone: copie.icone, blocs: copie.blocs } });
+            w.fermer();
+          } }, ico('check'), 'Enregistrer'),
+          m.id && !m.nouvelle ? el('button', { className: 'button danger', onclick: () => { if (!confirm(`Supprimer « ${copie.nom} » ?`)) return; envoyer({ type: 'macro_joueur_suppr', id: m.id }); w.fermer(); } }, ico('trash'), 'Supprimer') : '',
+          el('button', { className: 'button', onclick: () => w.fermer() }, 'Fermer')));
+    };
+    const liste = () => {
+      const nouvelle = () => montrer({ id: `${(etat.fiche.nom || 'perso').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'perso'}-${Math.random().toString(36).slice(2, 8)}`, nouvelle: true, nom: 'Ma macro', icone: 'symbol-event', auteur: 'joueur', blocs: [{ type: 'jet', libelle: 'Jet', formule: '1d20', variable: 'resultat' }] });
+      w.cadre.replaceChildren(el('b', {}, 'Mes macros'),
+        el('p', { className: 'aide' }, 'Les macros de ton personnage. Ton MJ les voit, et peut les changer aussi.'),
+        el('div', { className: 'liste-mes-macros' }, ...(miennes.length ? miennes.map((m) => el('button', { className: 'ligne-macro', onclick: () => montrer(m) }, ico(m.icone || 'symbol-event'), el('span', {}, m.nom), m.auteur === 'joueur' ? '' : el('small', {}, 'du MJ'), ico('edit'))) : [el('p', { className: 'aide' }, 'Aucune pour l\'instant.')])),
+        el('div', { className: 'ajouts' }, el('button', { className: 'button primary', onclick: nouvelle }, ico('add'), 'Nouvelle macro'), el('button', { className: 'button', onclick: () => w.fermer() }, 'Fermer')));
+    };
+    if (ouvrir) montrer(ouvrir); else liste();
   }
   // Créer son personnage (le MJ le valide).
   function creation(c) {
@@ -322,7 +439,7 @@
       etat.onglet = b.dataset.onglet;
       b.classList.remove('nouveau');
       for (const x of $$('.onglets [data-onglet]')) x.classList.toggle('on', x === b);
-      for (const o of ['fiche', 'chat', 'initiative', 'campagne']) $(`#onglet-${o}`).hidden = o !== etat.onglet;
+      for (const o of ['fiche', 'chat', 'initiative', 'campagne', 'docs']) $(`#onglet-${o}`).hidden = o !== etat.onglet;
       if (etat.onglet === 'chat') $('#chat').scrollTop = 1e9;
     });
   }
@@ -342,10 +459,26 @@
       if (audio.readyState >= 1) aller(); else audio.addEventListener('loadedmetadata', aller, { once: true });
     } else audio.pause();
   }
-  $('#btn-son').addEventListener('click', (ev) => ouvrirMenu(ev.currentTarget, [
-    { icone: etat.muet ? 'unmute' : 'mute', libelle: etat.muet ? 'Remettre le son' : 'Couper le son', faire: () => { etat.muet = !etat.muet; localStorage.setItem('volva-muet', etat.muet ? '1' : '0'); majMusique(); } },
-    ...[1, 0.6, 0.3].map((v) => ({ icone: 'unmute', coche: etat.volume === v, libelle: `Volume ${Math.round(v * 100)} %`, faire: () => { etat.volume = v; localStorage.setItem('volva-volume', String(v)); majMusique(); } })),
-  ]));
+  // Le son : un curseur continu (Völva 0.10, plus de paliers fixes) et un bouton pour couper.
+  function majBoutonSon() { $('#btn-son').firstElementChild.className = `codicon codicon-${etat.muet || etat.volume === 0 ? 'mute' : 'unmute'}`; }
+  $('#btn-son').addEventListener('click', (ev) => {
+    const ancien = $('.reglage-son');
+    if (ancien) { ancien.remove(); return; }
+    const r = ev.currentTarget.getBoundingClientRect();
+    const valeur = el('b', {}, `${Math.round(etat.volume * 100)} %`);
+    const curseur = el('input', { type: 'range', min: 0, max: 100, step: 1, value: Math.round(etat.volume * 100), title: 'Volume' });
+    const couper = el('button', { className: 'icon-button', title: etat.muet ? 'Remettre le son' : 'Couper le son' }, ico(etat.muet ? 'mute' : 'unmute'));
+    const appliquer = () => { valeur.textContent = `${curseur.value} %`; couper.replaceChildren(ico(etat.muet ? 'mute' : 'unmute')); couper.title = etat.muet ? 'Remettre le son' : 'Couper le son'; majBoutonSon(); majMusique(); };
+    curseur.addEventListener('input', () => { etat.volume = Number(curseur.value) / 100; localStorage.setItem('volva-volume', String(etat.volume)); if (etat.muet && etat.volume > 0) { etat.muet = false; localStorage.setItem('volva-muet', '0'); } appliquer(); });
+    couper.addEventListener('click', () => { etat.muet = !etat.muet; localStorage.setItem('volva-muet', etat.muet ? '1' : '0'); appliquer(); });
+    const boite = el('div', { className: 'reglage-son' }, couper, curseur, valeur);
+    boite.style.top = `${r.bottom + 6}px`;
+    boite.style.right = `${Math.max(6, window.innerWidth - r.right)}px`;
+    document.body.append(boite);
+    const fermer = (e) => { if (!boite.contains(e.target) && !e.target.closest('#btn-son')) { boite.remove(); document.removeEventListener('pointerdown', fermer, true); } };
+    document.addEventListener('pointerdown', fermer, true);
+  });
+  majBoutonSon();
 
   // --- Document montré par le MJ ---
   function montrerDocument(d) {
@@ -356,6 +489,60 @@
     $('#document-corps').replaceChildren(d.sorte === 'video' ? el('video', { src: url, controls: true, autoplay: true }) : d.sorte === 'document' ? el('iframe', { src: url, title: d.nom }) : el('img', { src: url, alt: d.nom }));
   }
   $('#document-fermer').addEventListener('click', () => { $('#document').hidden = true; });
+
+  // --- Völva 0.10 : l'onglet Docs, ce que le MJ partage (rangé par sorte, pastille quand c'est nouveau) ---
+  const SORTES_DOCS = [
+    ['note', 'Notes', 'note'], ['pnj', 'Personnages', 'account'], ['pj', 'Autres héros', 'person'], ['monstre', 'Créatures', 'bug'],
+    ['objet', 'Objets', 'package'], ['table', 'Tables', 'symbol-event'], ['image', 'Images', 'file-media'], ['document', 'PDF', 'file-pdf'], ['video', 'Vidéos', 'device-camera-video'],
+  ];
+  const CLE_VUS = `volva-docs-vus:${location.pathname}`;
+  let docs = null; // null = pas encore reçus (pas d'annonce au premier envoi)
+  const vus = () => lireJson(CLE_VUS) || {};
+  const estNouveau = (d) => (vus()[d.cle] || 0) < d.maj;
+  function recevoirDocuments(liste) {
+    const avant = docs;
+    docs = Array.isArray(liste) ? liste : [];
+    // Au tout premier envoi, ce qui est déjà là compte comme vu : la pastille ne sert qu'aux nouveautés.
+    if (!avant && !localStorage.getItem(CLE_VUS)) ecrireJson(CLE_VUS, Object.fromEntries(docs.map((d) => [d.cle, d.maj])));
+    if (avant) {
+      const neufs = docs.filter((d) => { const a = avant.find((x) => x.cle === d.cle); return !a || a.maj < d.maj; }).filter(estNouveau);
+      const maj = (d) => avant.some((x) => x.cle === d.cle);
+      if (neufs.length) message(neufs.length > 1 ? `Le MJ partage ${neufs.length} documents.` : maj(neufs[0]) ? `Le MJ a mis à jour « ${neufs[0].nom} ».` : `Le MJ partage « ${neufs[0].nom} ».`);
+    }
+    majDocs();
+  }
+  function majDocs() {
+    const z = $('#onglet-docs');
+    const liste = docs || [];
+    const nb = liste.filter(estNouveau).length;
+    $('#docs-nb').hidden = !nb;
+    $('#docs-nb').textContent = nb > 9 ? '9+' : String(nb);
+    if (!liste.length) { z.replaceChildren(el('p', { className: 'aide' }, 'Ton MJ n\'a encore rien partagé.')); return; }
+    z.replaceChildren(...SORTES_DOCS.map(([sorte, titre, icone]) => {
+      const l = liste.filter((d) => d.sorte === sorte).sort((a, b) => b.maj - a.maj);
+      if (!l.length) return '';
+      return el('section', { className: 'groupe-docs' },
+        el('div', { className: 'sous-titre' }, ico(icone), ` ${titre}`, el('small', {}, String(l.length))),
+        ...l.map((d) => el('button', { className: `ligne-doc${estNouveau(d) ? ' neuf' : ''}`, dataset: { cle: d.cle }, onclick: () => ouvrirDoc(d) },
+          d.image && !hors.actif ? el('img', { src: urlMedia(d.image), alt: '' }) : d.sorte === 'image' && !hors.actif ? el('img', { src: urlMedia(d.fichier), alt: '' }) : ico(icone),
+          el('span', { className: 'doc-texte' }, el('b', {}, d.nom), d.ligne ? el('small', {}, d.ligne) : ''),
+          estNouveau(d) ? el('em', { className: 'puce-neuf' }, 'Nouveau') : '')));
+    }));
+  }
+  function ouvrirDoc(d) {
+    ecrireJson(CLE_VUS, { ...vus(), [d.cle]: d.maj });
+    majDocs();
+    if (d.fichier) { montrerDocument({ fichier: d.fichier, nom: d.nom, sorte: d.sorte }); return; }
+    const corps = el('div', { className: 'doc-lecture' });
+    if (d.image && !hors.actif) corps.append(el('img', { className: 'doc-image', src: urlMedia(d.image), alt: '' }));
+    if (d.details?.length) corps.append(el('div', { className: 'doc-details' }, ...d.details.map(([k, v]) => el('span', {}, el('small', {}, k), el('b', {}, String(v))))));
+    if (d.html) { const h = el('div', { className: 'doc-html' }); h.innerHTML = d.html; corps.append(h); }
+    if (d.lignes) corps.append(el('ol', { className: 'doc-lignes' }, ...d.lignes.map((x) => el('li', {}, x))));
+    if (!corps.childNodes.length) corps.append(el('p', { className: 'aide' }, 'Rien d\'écrit pour l\'instant.'));
+    // Un lien vers un autre document partagé l'ouvre à la place.
+    corps.addEventListener('click', (ev) => { const a = ev.target.closest('a[data-doc]'); if (!a) return; ev.preventDefault(); const x = (docs || []).find((y) => y.cle === a.dataset.doc); if (x) { w.fermer(); ouvrirDoc(x); } });
+    const w = fenetre(d.nom, null, el('div', { className: 'defile' }, corps), el('div', { className: 'ajouts' }, el('button', { className: 'button', onclick: () => w.fermer() }, 'Fermer')));
+  }
 
   // --- Une question d'une macro ---
   function poser(q) {
@@ -525,8 +712,8 @@
     localStorage.removeItem(CLE_ATTENTE);
   }
   // Ce qu'on peut changer hors séance (le MJ revérifie tout à la séance suivante).
-  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'tableau_maj', 'tableau_partage']);
-  const cleAction = (a) => ({ fiche: `fiche:${a.champ}`, equiper: `equiper:${a.i}`, fiche_style: 'style', tableau_maj: `tb:${a.id}`, tableau_partage: `tp:${a.id}` })[a.type] || '';
+  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'fiche_modifier', 'macro_joueur', 'macro_joueur_suppr', 'tableau_maj', 'tableau_partage']);
+  const cleAction = (a) => ({ fiche: `fiche:${a.champ}`, equiper: `equiper:${a.i}`, fiche_style: 'style', fiche_modifier: 'fiche-entiere', macro_joueur: `macro:${a.macro?.id}`, macro_joueur_suppr: `macro:${a.id}`, tableau_maj: `tb:${a.id}`, tableau_partage: `tp:${a.id}` })[a.type] || '';
   // Un seul changement gardé par champ, objet ou tableau (le dernier) ; les utilisations s'ajoutent.
   const fusionner = (liste, a) => { const k = cleAction(a); return [...(k ? liste.filter((x) => cleAction(x) !== k) : liste), a]; };
   function appliquer(copie, a) {
@@ -538,6 +725,19 @@
     } else if (a.type === 'equiper' && f) { const x = f.inventaire?.find((y) => y.i === a.i); if (x) x.equipe = Boolean(a.oui); }
     else if (a.type === 'capacite' && f) { const x = f.capacites?.find((y) => y.i === a.i); if (x?.max && x.restant > 0) x.restant -= 1; }
     else if (a.type === 'fiche_style' && f?.mise) f.mise.cssJoueur = a.css;
+    else if (a.type === 'fiche_modifier' && f) {
+      // La même chose que le MJ fera à la prochaine séance (il revérifie tout) : la copie suit.
+      const d = a.fiche || {};
+      for (const k of ['pv', 'pv_max', 'ca', 'niveau', 'or']) if (k in d) f[k] = Number(d[k]) || 0;
+      for (const k of ['classe', 'notes']) if (k in d) f[k] = String(d[k] ?? '');
+      if (d.carac) for (const x of f.caracs || []) if (x.cle in d.carac) x.valeur = Number(d.carac[x.cle]);
+      if (d.valeurs) for (const x of f.champs || []) if (x.cle in d.valeurs) x.valeur = d.valeurs[x.cle];
+      if (Array.isArray(d.inventaire)) { const avant = f.inventaire || []; f.inventaire = d.inventaire.filter((x) => x.nom).map((x, i) => { const v = avant.find((y) => y.i === x.i); return { ...(v || {}), ...x, quantite: Number(x.quantite) || 0, equipe: Boolean(x.equipe), i }; }); }
+      if (Array.isArray(d.capacites)) { const avant = f.capacites || []; f.capacites = d.capacites.filter((x) => x.nom).map((x, i) => { const v = avant.find((y) => y.i === x.i); const max = Number(x.max) || 0; return { ...x, max, restant: Math.min(max, v ? v.restant : max), i }; }); }
+    } else if (a.type === 'macro_joueur' && f && a.macro) {
+      const m = f.macros.find((x) => x.id === a.macro.id);
+      if (m) Object.assign(m, a.macro, { auteur: 'joueur' }); else f.macros.push({ ...a.macro, perso: true, auteur: 'joueur' });
+    } else if (a.type === 'macro_joueur_suppr' && f) f.macros = f.macros.filter((x) => x.id !== a.id);
     else if (a.type === 'tableau_maj' || a.type === 'tableau_partage') {
       const t = copie?.tableaux?.tableaux?.find((x) => x.id === a.id);
       if (!t) return;
@@ -574,6 +774,7 @@
     etat.fiche = c?.fiche || null;
     etat.chat = c?.chat || [];
     etat.suivi = c?.suivi || null;
+    if (c?.documents) recevoirDocuments(c.documents);
     majCarte(); majChat(); majFiche(); majInitiative(); majCampagne();
     $('#scene-nom').textContent = '';
     $('#tour').hidden = true;

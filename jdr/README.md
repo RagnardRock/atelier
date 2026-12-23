@@ -133,6 +133,14 @@ npm start
 - **Panneau à gauche ou à droite** : dans la séance et sur la page du joueur.
 - La disposition est gardée d'une séance à l'autre ; « Disposition d'origine » remet tout en place.
 
+## Ce qu'apporte la 0.10
+
+- **Le joueur modifie sa fiche** : bouton « Modifier » sous la fiche (PV, PV max, CA, niveau, classe, or, caractéristiques, champs qu'on lui laisse, inventaire, capacités, notes). Le MJ revérifie tout et chaque changement est écrit dans le journal. Règles › Fiche des joueurs : « Le joueur modifie sa fiche » décoché, il ne change que les PV et les champs « modifiables par le joueur ».
+- **Les macros du joueur** : « Mes macros » ouvre le même éditeur en blocs que celui du MJ (macros-editeur.js). Une macro écrite ou retouchée par le joueur ne lit que ce qu'il voit, ne tire que les tables visibles et ne change que ce qu'il peut changer ; dans Macros, « Lui faire confiance » lui rend tous les droits.
+- **Entre deux séances aussi** : fiche et macros se changent hors séance et arrivent au MJ à la séance suivante.
+- **Onglet Docs** : tout ce que le MJ rend « visible de tous » (notes, personnages, créatures, objets, tables, images, PDF, vidéos), rangé par sorte ; une pastille compte les nouveautés et un message annonce chaque partage. Les liens [[…]] d'une note ouvrent l'autre document s'il est partagé.
+- **Volume** : un curseur continu sur la page du joueur (et au pourcent près pour le MJ) au lieu de paliers fixes.
+
 ## Raccourcis
 
 Hub : Ctrl+K recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
@@ -162,5 +170,5 @@ automatiques) et `coffres.json` (les clés des copies des joueurs entre deux sé
 
 ## Les étapes suivantes
 
-0.10 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
+0.11 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
 1.0 première vraie séance.
