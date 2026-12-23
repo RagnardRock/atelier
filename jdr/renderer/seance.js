@@ -6,6 +6,8 @@
 
 const Seance = (() => {
   let ctx = null;
+  // Les onglets du panneau de la séance : [id, icône, titre].
+  const ONGLETS = [['chat', 'comment-discussion', 'Chat et jets'], ['initiative', 'list-ordered', 'Initiative'], ['fiche', 'person', 'Fiche'], ['musique', 'music', 'Musique'], ['biblio', 'library', 'Bibliothèque'], ['joueurs', 'organization', 'Joueurs'], ['journal', 'history', 'Journal']];
   const S = {
     ouvert: false, reseau: null, // l'état du serveur (liens, joueurs, demandes)
     seance: null, scene: null, // la séance et la scène jouées (null hors séance)
@@ -247,7 +249,7 @@ const Seance = (() => {
     S.seance.journal.push({ t: Date.now(), sorte, de, texte: nomCourt(texte, 2000), detail: nomCourt(detail, 600), pour: '' });
     if (S.seance.journal.length > 3000) S.seance.journal.splice(0, S.seance.journal.length - 3000);
     ctx.sauverObjet('seances', S.seance);
-    if (S.onglet === 'journal') majPanneau();
+    majPanneau('journal');
   }
   function dire(entree) {
     const e = { id: Carte.id(), t: Date.now(), pour: 'tous', ...entree };
@@ -256,7 +258,7 @@ const Seance = (() => {
     for (const c of clientsListe()) if (c.connecte && (e.pour === 'tous' || e.pour === c.id || e.client === c.id)) api.seanceEnvoyer(c.id, 'chat+', e);
     if (S.seance && e.pour !== 'mj') journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte, e.detail || '');
     else if (S.seance) journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, `(caché) ${e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte}`, e.detail || '');
-    if (S.onglet === 'chat') majPanneau();
+    if (S.onglet === 'chat' || detachesOnglets().includes('chat')) majPanneau('chat');
     else if (S.seance) $('#seance-onglets [data-onglet=chat]')?.classList.add('nouveau');
     if (e.sorte === 'jet' && S.seance) piste().montrer(e);
   }
@@ -681,7 +683,7 @@ const Seance = (() => {
       if (audio.readyState >= 1) aller(); else audio.addEventListener('loadedmetadata', aller, { once: true });
     } else audio.pause();
     for (const c of clientsListe()) if (c.connecte) { permissions(c, vuePour(c)); api.seanceEnvoyer(c.id, 'musique', { ...m, position: positionMusique(), depuis: Date.now() }); }
-    if (S.onglet === 'musique') majPanneau();
+    majPanneau('musique');
   }
   function montrer(fichier) {
     const m = camp().medias.find((x) => x.fichier === fichier);
@@ -796,11 +798,35 @@ const Seance = (() => {
       el('button', { className: 'icon-button', title: 'Tout voir', onclick: () => plateau?.centrer() }, ico('screen-full')));
     const centre = el('div', { className: 'centre-plateau seance-centre' }, carte ? zonePlateau : el('div', { className: 'vide-centre' }, ico('map'), el('p', {}, scene ? 'Cette scène n\'a pas de carte.' : 'Ajoute une scène à la séance (à gauche).')), carte ? barre : '');
     // --- Droite : onglets ---
-    const ONGLETS = [['chat', 'comment-discussion', 'Chat et jets'], ['initiative', 'list-ordered', 'Initiative'], ['fiche', 'person', 'Fiche'], ['musique', 'music', 'Musique'], ['biblio', 'library', 'Bibliothèque'], ['joueurs', 'organization', 'Joueurs'], ['journal', 'history', 'Journal']];
-    const droite = el('aside', { className: 'panneau seance-droite' },
-      el('div', { id: 'seance-onglets', className: 'onglets' }, ...ONGLETS.map(([id, i, t]) => el('button', { className: S.onglet === id ? 'on' : '', title: t, dataset: { onglet: id }, onclick: (ev) => { S.onglet = id; ev.currentTarget.classList.remove('nouveau'); construire(); } }, ico(i)))),
+    // Völva 0.9 : un onglet se détache en fenêtre flottante ; le panneau passe à gauche ou à droite.
+    const detaches = detachesOnglets();
+    if (detaches.includes(S.onglet)) S.onglet = ONGLETS.map(([id]) => id).find((id) => !detaches.includes(id)) || S.onglet;
+    const tousDetaches = ONGLETS.every(([id]) => detaches.includes(id));
+    const ongletsAGauche = Panneaux.lire('seance-onglets-gauche') === true;
+    const droite = el('aside', { className: 'panneau seance-droite', hidden: tousDetaches },
+      el('div', { id: 'seance-onglets', className: 'onglets' },
+        ...ONGLETS.map(([id, i, t]) => {
+          const d = detaches.includes(id);
+          return el('button', { className: `${S.onglet === id && !d ? 'on' : ''}${d ? ' detache' : ''}`, title: d ? `${t} (dans sa fenêtre)` : t, dataset: { onglet: id },
+            onclick: (ev) => { if (d) { $(`.flottant[data-fenetre="seance-${id}"]`)?.devant(); return; } S.onglet = id; ev.currentTarget.classList.remove('nouveau'); construire(); },
+            oncontextmenu: (ev) => { ev.preventDefault(); if (!d) detacherOnglet(id); } }, ico(i));
+        }),
+        el('button', { className: 'outil-onglets', title: 'Disposition du panneau', onclick: (ev) => ouvrirMenu(ev.currentTarget, [
+          { icone: 'link-external', libelle: `Détacher « ${ONGLETS.find(([id]) => id === S.onglet)?.[2]} » dans une fenêtre`, faire: () => detacherOnglet(S.onglet) },
+          { icone: 'arrow-swap', libelle: ongletsAGauche ? 'Mettre le panneau à droite' : 'Mettre le panneau à gauche', faire: () => { Panneaux.ecrire('seance-onglets-gauche', !ongletsAGauche || null); construire(); } },
+          { icone: 'discard', libelle: 'Disposition d\'origine', faire: () => { for (const c of ['largeur:seance-scenes', 'largeur:seance-droite', 'seance-onglets-gauche', 'seance-detaches']) Panneaux.ecrire(c, null); construire(); } },
+        ]) }, ico('layout'))),
       el('div', { id: 'seance-panneau', className: 'seance-panneau' }));
-    v.replaceChildren(tete, el('div', { className: 'seance-corps' }, gauche, centre, droite));
+    const sepGauche = Panneaux.separateur(gauche, { cle: 'seance-scenes', sens: ongletsAGauche ? -1 : 1, min: 150, max: 420 });
+    const sepDroite = tousDetaches ? '' : Panneaux.separateur(droite, { cle: 'seance-droite', sens: ongletsAGauche ? 1 : -1, min: 260, max: 760 });
+    const flottants = detaches.map((id, n) => {
+      const [, i, titre] = ONGLETS.find(([x]) => x === id);
+      const f = Panneaux.flottant({ cle: `seance-${id}`, titre, icone: i, defaut: { x: window.innerWidth - 440 - 40 * n, y: 120 + 40 * n, w: 380, h: 460 },
+        raccrocher: () => { Panneaux.ecrire('seance-detaches', detachesOnglets().filter((x) => x !== id)); S.onglet = id; construire(); } });
+      f.corps().classList.add('seance-panneau');
+      return f;
+    });
+    v.replaceChildren(tete, el('div', { className: 'seance-corps' }, ...(ongletsAGauche ? [droite, sepDroite, centre, sepGauche, gauche] : [gauche, sepGauche, centre, sepDroite, droite])), ...flottants);
     plateau?.outil(S.outil, S.optionsOutil);
     dessiner();
     majPanneau();
@@ -1022,10 +1048,24 @@ const Seance = (() => {
   // =========================================================================
   // Le panneau de droite (onglets)
   // =========================================================================
-  function majPanneau() {
+  function detachesOnglets() {
+    const d = Panneaux.lire('seance-detaches');
+    return Array.isArray(d) ? d.filter((x) => ONGLETS.some(([id]) => id === x)) : [];
+  }
+  function detacherOnglet(id) {
+    Panneaux.ecrire('seance-detaches', [...new Set([...detachesOnglets(), id])]);
+    construire();
+  }
+  // Le contenu d'un onglet, dans le panneau ou dans sa fenêtre. quoi : ne refaire que cet onglet.
+  function majPanneau(quoi = null) {
+    if (!S.seance) return;
+    const places = [];
     const z = $('#seance-panneau');
-    if (!z || !S.seance) return;
-    const o = S.onglet;
+    if (z && !detachesOnglets().includes(S.onglet)) places.push([S.onglet, z]);
+    for (const id of detachesOnglets()) { const f = $(`.flottant[data-fenetre="seance-${id}"] .flottant-corps`); if (f) places.push([id, f]); }
+    for (const [o, zone] of places) if (!quoi || quoi === o) remplirOnglet(o, zone);
+  }
+  function remplirOnglet(o, z) {
     let contenu;
     if (o === 'chat') contenu = panneauChat();
     else if (o === 'initiative') contenu = panneauInitiative();
@@ -1154,7 +1194,7 @@ const Seance = (() => {
   }
 
   function majVues() {
-    if (S.seance) { majJoueurs(); if (S.onglet === 'joueurs') majPanneau(); }
+    if (S.seance) { majJoueurs(); majPanneau('joueurs'); }
     else if (ctx?.etat.vue === 'joueurs') ctx.rafraichir();
   }
 

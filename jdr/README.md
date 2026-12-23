@@ -126,6 +126,13 @@ npm start
   vraie carte réseau). La bibliothèque du MJ ouverte depuis une campagne a un bouton Retour.
 - Essayé à plusieurs : relais local, trois joueurs en même temps (dont un téléphone).
 
+## Ce qu'apporte la 0.9
+
+- **Panneaux réglables** : on tire le bord des colonnes (dossiers et détail du hub, scènes et panneau de la séance, panneau du joueur) ; double-clic sur le bord pour revenir à la largeur d'origine.
+- **Onglets détachables** : dans la séance, le bouton de disposition (ou un clic droit sur un onglet) détache un onglet dans une fenêtre flottante, qu'on déplace par sa barre et qu'on agrandit par son coin ; l'épingle la raccroche.
+- **Panneau à gauche ou à droite** : dans la séance et sur la page du joueur.
+- La disposition est gardée d'une séance à l'autre ; « Disposition d'origine » remet tout en place.
+
 ## Raccourcis
 
 Hub : Ctrl+K recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
@@ -155,5 +162,5 @@ automatiques) et `coffres.json` (les clés des copies des joueurs entre deux sé
 
 ## Les étapes suivantes
 
-0.9 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
+0.10 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
 1.0 première vraie séance.

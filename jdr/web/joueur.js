@@ -273,6 +273,22 @@
     else tiroir(i === 2 ? 'replie' : TIROIRS[i + 1]);
   });
 
+  // --- Völva 0.9 : le panneau se tire par son bord, et passe à gauche ou à droite ---
+  let sepPanneau = null;
+  function placerPanneau() {
+    const gauche = Panneaux.lire('joueur-panneau-gauche') === true;
+    document.body.classList.toggle('panneau-gauche', gauche);
+    const s = Panneaux.separateur($('#panneau'), { cle: 'joueur-panneau', sens: gauche ? 1 : -1, min: 280, max: 720 });
+    if (sepPanneau) sepPanneau.replaceWith(s); else $('#panneau').before(s);
+    sepPanneau = s;
+    window.dispatchEvent(new Event('resize'));
+  }
+  placerPanneau();
+  $('.onglets').append(el('button', { className: 'outil-onglets', title: 'Disposition du panneau', onclick: (ev) => ouvrirMenu(ev.currentTarget, [
+    { icone: 'arrow-swap', libelle: document.body.classList.contains('panneau-gauche') ? 'Mettre le panneau à droite' : 'Mettre le panneau à gauche', faire: () => { Panneaux.ecrire('joueur-panneau-gauche', !document.body.classList.contains('panneau-gauche') || null); placerPanneau(); } },
+    { icone: 'discard', libelle: 'Largeur d\'origine', faire: () => { Panneaux.ecrire('largeur:joueur-panneau', null); $('#panneau').style.width = ''; window.dispatchEvent(new Event('resize')); } },
+  ]) }, ico('layout')));
+
   // --- Onglets ---
   for (const b of $$('.onglets [data-onglet]')) {
     b.addEventListener('click', () => {

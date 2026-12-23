@@ -128,3 +128,7 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 .faction-joueur p { margin: 4px 0 0; }
 .evenement-joueur { display: flex; flex-direction: column; padding: 4px 2px; border-bottom: 1px solid var(--border); }
 .evenement-joueur small { color: var(--muted); }
+/* Völva 0.9 : le panneau à gauche (le séparateur suit, voir panneaux.js) */
+body.panneau-gauche #panneau { order: -2; }
+body.panneau-gauche #table > .separateur { order: -1; }
+@media (max-width: 760px) { .onglets .outil-onglets { display: none; } }
