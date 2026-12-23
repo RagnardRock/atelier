@@ -38,6 +38,8 @@
 //   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
 //   FUSEAU            le fuseau horaire des mails de rappel (Europe/Paris)
 //
+// Völva 0.12.9 (relais v10) : « La table est ouverte » en notification sur le téléphone (Web Push : /comptes/push,
+// /comptes/sw.js, /comptes/manifest.json) ; clés VAPID_PUBLIQUE / VAPID_PRIVEE, sinon .vapid.json dans DONNEES.
 // Völva 0.12.8 (relais v9) : la page d'un MJ vue par ses joueurs (GET /comptes/mj?id=), le MJ de chaque partie,
 // les succès d'une partie gardés avec elle (le profil du joueur les rassemble).
 // Völva 0.12.7 (relais v8) : la prochaine séance et le sondage de dates (/campagne/<id>/agenda), les
@@ -219,6 +221,7 @@ function ouvrirFlux(req, res, url) {
     salle = { id, secret: crypto.randomBytes(24).toString('base64url'), flux: null, requetes: new Map(), cache: new Map(), poidsCache: 0, fin: null };
     salles.set(id, salle);
     journal('salle ouverte', id, ipDe(req));
+    if (idCampagne) annoncerTable(idCampagne).catch(() => {});
   }
   salle.flux?.end();
   clearTimeout(salle.fin);
@@ -476,6 +479,91 @@ function pageMj(mj, lecteur) {
     seances: Object.values(stats).reduce((n, x) => n + (x.seances || []).length, 0), joue: Object.values(stats).reduce((n, x) => n + (x.joue || 0), 0),
     joueurs: new Set(liste.flatMap((x) => x.joueurs.map((y) => y.id))).size };
 }
+// Völva 0.12.9 : « La table est ouverte » sur le téléphone (Web Push, RFC 8291 et 8292, sans dépendance).
+// Les clés VAPID du relais : VAPID_PUBLIQUE / VAPID_PRIVEE (base64url), sinon un fichier .vapid.json dans DONNEES.
+const SERVICES_PUSH = /^https:\/\/([a-z0-9-]+\.)*(fcm\.googleapis\.com|push\.services\.mozilla\.com|push\.apple\.com|notify\.windows\.com)\//;
+const b64u = (b) => Buffer.from(b).toString('base64url');
+let vapid = null;
+function clesVapid() {
+  if (vapid) return vapid;
+  let pub = process.env.VAPID_PUBLIQUE || '', priv = process.env.VAPID_PRIVEE || '';
+  const f = path.join(DONNEES, '.vapid.json');
+  if (!pub || !priv) {
+    try { ({ pub, priv } = JSON.parse(fs.readFileSync(f, 'utf8'))); } catch {
+      const e = crypto.createECDH('prime256v1');
+      e.generateKeys();
+      pub = b64u(e.getPublicKey()); priv = b64u(e.getPrivateKey());
+      fs.mkdirSync(DONNEES, { recursive: true });
+      fs.writeFileSync(f, JSON.stringify({ pub, priv }), { mode: 0o600 });
+    }
+  }
+  const P = Buffer.from(pub, 'base64url');
+  const cle = crypto.createPrivateKey({ key: { kty: 'EC', crv: 'P-256', d: priv, x: b64u(P.subarray(1, 33)), y: b64u(P.subarray(33, 65)) }, format: 'jwk' });
+  vapid = { pub, cle };
+  return vapid;
+}
+// Le message chiffré pour un abonnement (aes128gcm, un seul bloc).
+function chiffrerPush(ab, texte) {
+  const ua = Buffer.from(ab.p256dh, 'base64url'), auth = Buffer.from(ab.auth, 'base64url');
+  const e = crypto.createECDH('prime256v1');
+  e.generateKeys();
+  const as = e.getPublicKey();
+  const partage = e.computeSecret(ua);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', partage, auth, Buffer.concat([Buffer.from('WebPush: info\0'), ua, as]), 32));
+  const sel = crypto.randomBytes(16);
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, sel, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, sel, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const c = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const corps = Buffer.concat([c.update(Buffer.concat([Buffer.from(texte, 'utf8'), Buffer.from([2])])), c.final(), c.getAuthTag()]);
+  const tete = Buffer.alloc(21);
+  sel.copy(tete, 0); tete.writeUInt32BE(4096, 16); tete[20] = as.length;
+  return Buffer.concat([tete, as, corps]);
+}
+function jetonVapid(endpoint) {
+  const { cle } = clesVapid();
+  const contact = SMTP.de ? `mailto:${SMTP.de}` : (process.env.ADRESSE_PUBLIQUE || 'mailto:relais@volva.invalid');
+  const morceaux = `${b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))}.${b64u(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: contact }))}`;
+  return `${morceaux}.${b64u(crypto.sign('sha256', Buffer.from(morceaux), { key: cle, dsaEncoding: 'ieee-p1363' }))}`;
+}
+const PUSH_ESSAI = process.env.PUSH_ESSAI === '1'; // les essais : un faux service sur 127.0.0.1
+const pushValide = (ab) => ab && typeof ab.endpoint === 'string' && ab.endpoint.length < 1000 && (SERVICES_PUSH.test(ab.endpoint) || (PUSH_ESSAI && /^http:\/\/127\.0\.0\.1:\d+\//.test(ab.endpoint)))
+  && /^[A-Za-z0-9_-]{80,100}$/.test(String(ab.p256dh || '')) && /^[A-Za-z0-9_-]{16,30}$/.test(String(ab.auth || ''));
+const abonnements = (c) => { const d = c.push ? dechiffrer(c.push) : []; return Array.isArray(d) ? d : []; };
+async function envoyerPush(c, ab, message) {
+  const r = await fetch(ab.endpoint, { method: 'POST', body: chiffrerPush(ab, JSON.stringify(message)), signal: AbortSignal.timeout(15000),
+    headers: { TTL: '3600', Urgency: 'high', 'Content-Encoding': 'aes128gcm', 'Content-Type': 'application/octet-stream', Authorization: `vapid t=${jetonVapid(ab.endpoint)}, k=${clesVapid().pub}` } });
+  // L'abonnement n'existe plus (le joueur a coupé, ou réinstallé) : on l'oublie.
+  if (r.status === 404 || r.status === 410) { c.push = chiffrer(abonnements(c).filter((x) => x.endpoint !== ab.endpoint)); garderComptes(); }
+  return r.status;
+}
+// Une table s'ouvre : chaque joueur qui suit la campagne et a activé les notifications (au plus une fois en 4 h).
+async function annoncerTable(id) {
+  const x = campagnes[id];
+  if (!x || Date.now() - (x.annonce || 0) < 4 * 3600e3) return;
+  x.annonce = Date.now();
+  garderCampagnes();
+  for (const [cid, c] of Object.entries(comptes)) {
+    if (!c.push || cid === x.compte) continue;
+    let p;
+    try { p = listes(c).parties.find((y) => idDeChemin(y.chemin) === id); } catch { continue; }
+    if (!p) continue;
+    for (const ab of abonnements(c)) {
+      envoyerPush(c, ab, { titre: 'La table est ouverte', texte: `${p.campagne || x.nom || 'Ta campagne'} : ton MJ a lancé la séance.`, chemin: p.chemin, tag: `table-${id}` })
+        .then((st) => journal('notification', id, cid, st)).catch((err) => journal('notification non envoyée', cid, err.message));
+    }
+  }
+}
+// Le service worker de Mes parties (il ne fait qu'afficher les notifications) et son manifeste.
+const SW_PARTIES = `self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch { /* vide */ }
+  e.waitUntil(self.registration.showNotification(d.titre || 'Völva', { body: d.texte || '', tag: d.tag || 'volva', icon: '/comptes/icone.svg', badge: '/comptes/icone.svg', data: { chemin: d.chemin || '' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const c = e.notification.data && e.notification.data.chemin;
+  e.waitUntil(clients.openWindow(c ? '/#ouvrir=' + encodeURIComponent(c) : '/'));
+});
+`;
 // Le mail de rappel, la veille : à chaque compte qui suit la campagne, a un e-mail et n'a pas coupé les rappels.
 const FUSEAU = process.env.FUSEAU || 'Europe/Paris';
 async function envoyerRappels() {
@@ -523,7 +611,7 @@ function normStatsMj(d) {
     jours,
   };
 }
-const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id), statsMj: Object.values(statsMj(c)) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin), agenda: agendaPour(x.chemin, id), mj: mjDe(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), rappels: c.rappels !== false, cree: c.cree,
+const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id), statsMj: Object.values(statsMj(c)) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin), agenda: agendaPour(x.chemin, id), mj: mjDe(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), rappels: c.rappels !== false, notifications: c.push ? abonnements(c).map((x) => ({ endpoint: x.endpoint, appareil: x.appareil, cree: x.cree })) : [], cree: c.cree,
   sessions: (c.sessions || []).filter((s) => s.fin > Date.now()).map((s) => ({ id: s.h.slice(0, 12), appareil: s.appareil || 'Appareil', cree: s.cree || 0, vu: s.vu || s.cree || 0, actuelle: s.h === h })).sort((a, b) => b.vu - a.vu) });
 function normPartie(p) {
   const chemin = String(p?.chemin || '');
@@ -599,13 +687,28 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 async function routeComptes(req, res, url) {
   const p = url.pathname;
   const ip = ipDe(req);
-  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 9 });
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 10 });
   if (req.method === 'GET' && p === '/comptes/page.js') {
     const f = lireFichier('mes-parties.js');
     if (!f) return fin(res, 404);
     res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
     return res.end(f);
   }
+  if (req.method === 'GET' && p === '/comptes/sw.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(SW_PARTIES);
+  }
+  if (req.method === 'GET' && p === '/comptes/manifest.json') {
+    res.writeHead(200, { 'Content-Type': 'application/manifest+json; charset=utf-8', 'Cache-Control': 'no-cache' });
+    return res.end(JSON.stringify({ name: 'Völva · Mes parties', short_name: 'Völva', start_url: '/', scope: '/', display: 'standalone', background_color: '#0e0f16', theme_color: '#0e0f16', icons: [{ src: '/comptes/icone.svg', sizes: 'any', type: 'image/svg+xml' }] }));
+  }
+  if (req.method === 'GET' && p === '/comptes/icone.svg') {
+    const m = String(lireFichier('mes-parties.html') || '').match(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/);
+    if (!m) return fin(res, 404);
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=86400' });
+    return res.end(Buffer.from(m[1], 'base64'));
+  }
+  if (req.method === 'GET' && p === '/comptes/push-cle') return json(res, 200, { cle: clesVapid().pub });
   if (req.method === 'GET' && p === '/comptes/mj') {
     const s = compteDeSession(req);
     if (!s) return fin(res, 401, 'Connecte-toi.');
@@ -616,7 +719,7 @@ async function routeComptes(req, res, url) {
     const s = compteDeSession(req);
     return s ? json(res, 200, { compte: vueCompte(s.id, s.c, s.h) }) : fin(res, 401, 'Connecte-toi.');
   }
-  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer|admin|mj-stats|agenda)$/);
+  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer|admin|mj-stats|agenda|push)$/);
   if (!m || req.method !== 'POST') return fin(res, 404);
   const corps = await lire(req, m[1] === 'avatar' || m[1] === 'parties' ? 96 * 1024 : m[1] === 'mj-stats' ? 160 * 1024 : 16 * 1024);
   let d = {};
@@ -754,6 +857,19 @@ async function routeComptes(req, res, url) {
     }
     return vue();
   }
+  // Völva 0.12.9 : les notifications sur cet appareil. { abonner: {endpoint, p256dh, auth}, appareil } | { desabonner: endpoint } | { essai: true }
+  if (m[1] === 'push') {
+    let l = abonnements(c);
+    if (d.abonner) {
+      if (!pushValide(d.abonner)) return fin(res, 400, 'Abonnement refusé.');
+      const ab = { endpoint: d.abonner.endpoint, p256dh: d.abonner.p256dh, auth: d.abonner.auth, appareil: String(d.appareil || appareilDe(req) || '').slice(0, 60), cree: Date.now() };
+      l = [ab, ...l.filter((x) => x.endpoint !== ab.endpoint)].slice(0, 8);
+    } else if (typeof d.desabonner === 'string') l = l.filter((x) => x.endpoint !== d.desabonner);
+    c.push = l.length ? chiffrer(l) : undefined;
+    garderComptes();
+    if (d.essai) for (const ab of l.filter((x) => !d.abonner || x.endpoint === d.abonner.endpoint)) await envoyerPush(c, ab, { titre: 'Völva', texte: 'Les notifications marchent sur cet appareil.', tag: 'essai' }).catch(() => {});
+    return vue();
+  }
   // Völva 0.12.5 : l'administrateur fait d'un compte un MJ, ou coupe un MJ. { } → la liste ; { id, mj } ; { id, coupe }
   if (m[1] === 'admin') {
     if (!ADMIN || id !== ADMIN) return fin(res, 403, 'Réservé à l\'administrateur du relais.');
@@ -828,7 +944,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
     return res.end(pageMesParties);
   }
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 9, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 10, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
   return fin(res, 404);
 });
 

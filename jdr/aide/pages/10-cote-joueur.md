@@ -124,6 +124,10 @@ Sous tes campagnes : **Tes personnages** (tous, d’une campagne à l’autre) e
 
 ![Tes personnages et tes succès](profil-joueur.webp)
 
+Mon compte › **Notifications** › **Activer** : ton téléphone sonne quand ton MJ ouvre la table. Touche la notification pour entrer. Sur iPhone, ajoute d’abord Mes parties à l’écran d’accueil (Partager › Sur l’écran d’accueil) et active depuis là.
+
+![Notifications](notifications.webp)
+
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
 ## Fin de séance
