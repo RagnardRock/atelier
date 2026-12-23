@@ -107,4 +107,27 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   assert.equal((await post('reglages', { mdp: 'nouveaumdp', identifiant: 'karruk-le-wookie' }, s3)).status, 200);
   assert.equal((await post('connexion', { id: 'karruk-le-wookie', mdp: 'nouveaumdp' })).status, 200);
   assert.equal((await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' })).status, 401);
+
+  // Rejoindre une partie avec son compte : le relais dit qui il est, et jette ce que le navigateur prétend.
+  const controle = new AbortController();
+  t.after(() => controle.abort());
+  const h = await fetch(`${BASE}/hote/ouvrir?campagne=campagneAAAAAAAAAAAA&cs=${'s'.repeat(24)}&nom=la-crypte`, { signal: controle.signal });
+  const lecteur = h.body.getReader();
+  let flux = '';
+  const suivant = async (sorte) => {
+    for (;;) {
+      const m = flux.match(new RegExp(`event: ${sorte}\\ndata: (.*)\\n\\n`));
+      if (m) { flux = flux.slice(flux.indexOf(m[0]) + m[0].length); return JSON.parse(m[1]); }
+      flux += new TextDecoder().decode((await lecteur.read()).value);
+    }
+  };
+  await suivant('salle');
+  const rejoindre = (session) => fetch(`${BASE}/la-crypte/rejoindre`, { method: 'POST', signal: controle.signal, headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify({ nom: 'Aël', compte: { id: 'imposteur' } }) }).catch(() => {});
+  rejoindre(s3);
+  let q = await suivant('requete');
+  assert.equal(q.chemin, '/rejoindre');
+  assert.deepEqual(JSON.parse(Buffer.from(q.corps, 'base64').toString()).compte, { id: 'karruk-le-wookie', avatar: '' });
+  rejoindre('');
+  q = await suivant('requete');
+  assert.equal(JSON.parse(Buffer.from(q.corps, 'base64').toString()).compte, undefined);
 });

@@ -1,7 +1,7 @@
 // Völva 0.8 : la page du joueur s'ouvre aussi entre deux séances. Réseau d'abord ; si le MJ n'est pas là (le
 // relais répond une erreur ou renvoie ailleurs) ou sans réseau, la dernière copie de la page, gardée ici.
 // La fiche et les tableaux de l'entre-deux viennent du coffre de la campagne (joueur.js), pas d'ici.
-const CACHE = 'volva-joueur-5';
+const CACHE = 'volva-joueur-6';
 const COQUE = ['./', 'web/joueur.js', 'web/joueur.css', 'r/base.js', 'r/formules.js', 'r/carte.js', 'r/plateau.js', 'r/fiche-html.js', 'r/tableau.js', 'r/tableau-vue.js', 'r/des-3d.js', 'r/des-piste.js', 'r/panneaux.js', 'r/macros.js', 'r/macros-editeur.js', 'r/volva.svg', 'r/socle.css', 'r/partage.css', 'codicons/codicon.css', 'codicons/codicon.ttf'];
 const portee = new URL(self.registration.scope).pathname;
 self.addEventListener('install', (e) => {

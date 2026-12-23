@@ -186,3 +186,11 @@ body.panneau-gauche #table > .separateur { order: -1; }
 .reglage-son input[type=range] { width: 150px; accent-color: var(--accent); }
 .reglage-son b { min-width: 38px; text-align: right; color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
 #lien-parties { text-decoration: none; }
+.carte-compte { display: flex; align-items: center; gap: 10px; margin: 6px 0 4px; padding: 6px 16px 6px 6px; border: 1px solid var(--plate-border); border-radius: 22px; background: var(--plate); color: var(--muted); }
+.carte-compte b { color: var(--text-strong); }
+.pastille-compte { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-weight: 700; }
+.pastille-compte img, .avatar-tete { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+#lien-parties .avatar-tete { width: 22px; height: 22px; }
+#aide-compte { margin-top: 18px; }
+#aide-compte .button { text-decoration: none; color: var(--text); }
+.carte-compte .pastille-compte { width: 36px; height: 36px; }

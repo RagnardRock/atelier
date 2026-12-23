@@ -29,13 +29,14 @@
   <section id="ecran-rejoindre" class="ecran-centre">
     <img class="logo-grand" src="r/volva.svg" alt="">
     <h1>{{CAMPAGNE}}</h1>
-    <p class="aide">Écris ton prénom pour rejoindre la table. La première fois, ton MJ t'accepte ; ensuite tu reviens tout seul.</p>
+    <p class="aide" id="aide-prenom">Écris ton prénom pour rejoindre la table. La première fois, ton MJ t'accepte ; ensuite tu reviens tout seul.</p>
+    <div id="carte-compte" class="carte-compte" hidden><span id="carte-compte-photo" class="pastille-compte"></span><b id="carte-compte-id"></b></div>
     <form id="form-rejoindre" class="rangee">
       <input id="nom" type="text" maxlength="24" placeholder="Ton prénom" autocomplete="nickname" required>
       <button class="button primary" type="submit"><i class="codicon codicon-arrow-right"></i> Rejoindre</button>
     </form>
     <p id="msg-rejoindre" class="msg-erreur"></p>
-    <p id="aide-compte" class="aide" hidden>Tu suis plusieurs campagnes ? <a id="lien-compte" href="#">Mes parties</a> les garde toutes au même endroit.</p>
+    <p id="aide-compte" hidden><a id="lien-compte" class="button" href="#"><i class="codicon codicon-account"></i> Se connecter avec Mes parties</a></p>
   </section>
 
   <section id="ecran-attente" class="ecran-centre" hidden>

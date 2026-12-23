@@ -134,6 +134,8 @@ const Seance = (() => {
           S.ouvert = data.ouvert;
           noterEquipe(data);
           if (S.coffre && data.clients.some((c) => c.joueur && !S.coffre.boites[c.joueur])) assurerCoffre().catch(() => {});
+          // Völva 0.13 : invité par son compte, ou déjà de l'équipe avec ce compte : il entre sans attendre.
+          for (const a of data.attente) if (!avant.has(a.id) && a.compte && equipe().some((x) => x.compte === a.compte)) { accepter(a).catch(() => {}); avant.add(a.id); notify(`${a.nom} (@${a.compte}) rejoint la partie.`, 'info', 5000); }
           for (const a of data.attente) if (!avant.has(a.id)) notify(`${a.nom} demande à rejoindre la partie.`, 'info', 8000, [{ label: 'Voir', run: () => { if (S.seance) S.onglet = 'joueurs'; else ctx.aller('joueurs'); majVues(); } }]);
           // Un joueur connu sans fiche : la fiche PJ qui porte son nom de joueur lui revient.
           for (const c of data.clients) if (!c.fiche) {
@@ -689,8 +691,11 @@ const Seance = (() => {
       if (!c.joueur) continue;
       let x = eq.find((y) => y.joueur === c.joueur);
       // Une invitation à ce prénom : c'est lui.
-      if (!x) { x = eq.find((y) => !y.joueur && y.nom.toLowerCase() === c.nom.toLowerCase()); if (x) { x.joueur = c.joueur; x.invite = false; change = true; } }
+      // Völva 0.13 : invité par son compte « Mes parties » (prioritaire sur le prénom).
+      if (!x && c.compte) { x = eq.find((y) => !y.joueur && y.compte === c.compte); if (x) { x.joueur = c.joueur; x.invite = false; change = true; } }
+      if (!x) { x = eq.find((y) => !y.joueur && !y.compte && y.nom.toLowerCase() === c.nom.toLowerCase()); if (x) { x.joueur = c.joueur; x.invite = false; change = true; } }
       if (!x) { x = { joueur: c.joueur, nom: c.nom, fiches: [], seances: [], depuis: Date.now(), vu: 0, note: '' }; eq.push(x); change = true; }
+      if (c.compte && (x.compte !== c.compte || x.avatar !== c.avatar)) { x.compte = c.compte; x.avatar = c.avatar || ''; change = true; }
       // Un personnage donné d'avance par le MJ : il le reçoit en arrivant.
       if (!c.fiche && x.fiche && camp().fiches.some((f) => f.id === x.fiche) && !r.clients.some((o) => o.fiche === x.fiche)) api.seanceAttribuer(c.id, x.fiche).catch(() => {});
       if (x.nom !== c.nom) { x.nom = c.nom; change = true; }
