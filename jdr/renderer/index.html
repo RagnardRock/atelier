@@ -16,13 +16,14 @@
   <header id="titlebar">
     <span id="brand"><img class="logo" src="volva.svg" alt="">Völva</span>
     <span id="camp-titre" hidden></span>
-    <label id="recherche-cadre" hidden title="Chercher dans la bibliothèque (Ctrl+K)">
+    <label id="recherche-cadre" hidden title="Chercher dans la bibliothèque (Ctrl+K ou Ctrl+F)">
       <i class="codicon codicon-search"></i>
       <input id="recherche" type="search" placeholder="Chercher un nom, un mot dans les textes, #tag…" aria-label="Chercher dans la bibliothèque">
       <kbd>Ctrl+K</kbd>
     </label>
     <div class="title-actions">
       <button id="btn-seance" class="button small primary" hidden title="Lancer la prochaine séance (ou reprendre celle en cours)"><i class="codicon codicon-play"></i> Lancer la séance</button>
+      <button id="btn-aide" class="icon-button" title="Aide de Völva (F1)"><i class="codicon codicon-question"></i></button>
       <button id="btn-reglages" class="icon-button" title="Réglages de Völva (Ctrl+,)"><i class="codicon codicon-gear"></i></button>
       <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de Völva"><i class="codicon codicon-cloud-download"></i></button>
     </div>
@@ -100,6 +101,8 @@
   <div id="modal-root"></div>
 
   <script src="base.js"></script>
+  <script src="aide-pages.js"></script>
+  <script src="aide.js"></script>
   <script src="../commun/notifications.js" data-api="volva"></script>
   <script src="../commun/dialogues.js"></script>
   <script src="biblio.js"></script>

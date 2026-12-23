@@ -20,6 +20,8 @@ l'interface d'un outil dans un bac à sable Node, comme le fait la page.
   dernière fois restent disponibles, et une liste rendue sans réponse de GitHub le signale.
 - `reikna-formules.test.js` : formules françaises ↔ moteur de calcul, lecture de ce qu'on tape dans
   une cellule (12,5 ; 15 % ; 24/10/2026…), dates ↔ numéros de série d'Excel.
+- `volva-aide.test.js` : l'aide de Völva (F1). `renderer/aide-pages.js` est à jour avec `aide/pages/*.md`,
+  chaque lien `[[Page]]` mène à une page, chaque image existe, aucune adresse de serveur.
 - `saga-jdr.test.js` : les dés du pack JDR (même graine = mêmes jets), formules `2d6+3`, avantage et
   désavantage, coups critiques, modificateurs et bonus de maîtrise, journal limité à 200 jets.
 - `rune-bifrost.test.js` : panneau Bifrost de Rune. Zones `data-bf` d'une page (type, ligne, listes,

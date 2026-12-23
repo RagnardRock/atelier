@@ -1,0 +1,89 @@
+# Côté joueur
+
+![La page du joueur](181-joueur-gauche.webp)
+
+![Le joueur modifie sa fiche](210-joueur-modifier-fiche.webp)
+
+![Sur téléphone](160-tel-moitie.webp)
+
+Cette page s’adresse aux joueurs. On peut le leur envoyer tel quel.
+
+Tu joues dans ton navigateur, sur ordinateur ou téléphone. Rien à installer, pas de compte.
+
+## Rejoindre la table
+
+1. Ouvre le lien que ton MJ t’a envoyé.
+2. Tape ton prénom, **Rejoindre**.
+3. La première fois, attends que le MJ t’accepte. Garde la page ouverte.
+4. Ensuite tu reviens tout seul, depuis le même navigateur. Après une coupure, la page se reconnecte d’elle-même.
+
+Si la séance n’a pas commencé, tu vois déjà ta fiche, ou tu peux créer ton personnage.
+
+## L’écran
+
+- **En haut** : le nom de la campagne, **Table** et **Tableaux** pour passer de l’un à l’autre, « Hors ligne » si la connexion est coupée, le son.
+- **La carte** : ce que ton personnage voit. Le reste est dans le noir.
+- **Le panneau** : les onglets Fiche, Chat, Tour, Campagne, Docs. Son bord se tire ; il passe à gauche ou à droite (bouton de disposition).
+
+## Sur la carte
+
+| Outil | Usage |
+| --- | --- |
+| Déplacer | Glisse ton pion. Molette ou deux doigts pour zoomer. |
+| Mesurer | Une règle en mètres, que les autres voient. |
+| Signaler | Un rond animé chez tout le monde. |
+| Aller à mon pion | Recentre sur toi. |
+| Tout voir | Toute la carte. |
+
+Tu ne déplaces que ton pion. Il ne traverse ni mur ni porte fermée. Tu vois tes PV ; pour les autres, un mot (Indemne, Égratigné, Blessé, En sang, À terre).
+
+## Fiche
+
+Ta fiche, dans la mise en page choisie par le MJ : PV, caractéristiques, états, actions, jets, sorts et aptitudes, inventaire, notes. Clic sur un jet ou une action pour le lancer.
+
+- **Capacités** : lancer leur jet, dépenser une utilisation.
+- **Inventaire** : s’équiper, lancer le jet d’une arme.
+- **Modifier** : PV, PV max, CA, niveau, classe, or, caractéristiques, champs permis, inventaire, capacités, notes. Si le MJ a verrouillé la fiche, seulement les PV et les champs qu’il te laisse. Le MJ revérifie tout ; chaque changement est noté dans son journal.
+- **Mes macros** : créer ou changer les actions de ton personnage, avec l’éditeur en blocs (voir [[Macros]]). Une macro du MJ que tu modifies ne lira plus que ce que tu vois.
+- **Mon style** : ton propre CSS pour habiller ta fiche, chez toi seulement. Les images et polices extérieures ne passent pas.
+
+Sans fiche : **Créer mon personnage** (nom, classe, niveau, caractéristiques à tirer ou taper, PV, CA, histoire). Le MJ le valide.
+
+## Chat
+
+- Un message, ou `/r 1d20+3` pour lancer des dés avec ta fiche.
+- **Seulement au MJ** : ton message ou jet ne va qu’au MJ.
+- Le lanceur de dés : clic sur un dé pour l’ajouter, clic droit pour l’enlever, bonus, avantage, désavantage, derniers jets. Il se détache dans sa fenêtre.
+- Les dés roulent à l’écran ; l’œil au bout de la rangée les coupe.
+
+Quand une macro te pose une question, une fenêtre s’ouvre : choisis une réponse ou tape un nombre.
+
+## Tour
+
+L’ordre d’initiative et le round. « C’est ton tour ! » s’affiche quand c’est à toi. Les créatures que tu ne vois pas restent des « ? ».
+
+## Campagne
+
+Ce que le MJ te montre du suivi : la date du monde, les quêtes et leurs objectifs, les factions et ce qu’elles pensent du groupe, les événements à venir.
+
+## Docs
+
+Tout ce que le MJ partage : notes, personnages, créatures, objets, tables, images, PDF, vidéos, rangés par sorte. Une pastille compte les nouveautés, un message annonce chaque partage. Un lien `[[…]]` dans une note ouvre l’autre document s’il est partagé.
+
+Le MJ peut aussi te montrer une image ou un document en grand pendant la partie.
+
+## Son
+
+La musique joue en même temps que chez le MJ. Le bouton son ouvre un curseur de volume et coupe le son.
+
+## Tableaux
+
+Tes tableaux blancs : notes, pistes, suspects. Voir [[Tableaux blancs]].
+
+## Sur téléphone
+
+La carte prend l’écran. Le panneau devient un tiroir à trois hauteurs (replié, moitié, plein) : tire la poignée, ou touche l’onglet ouvert pour le replier. Deux doigts zooment. Les boutons sont plus grands.
+
+## Entre deux séances
+
+Si ton MJ joue par Internet (relais), rouvre le même lien hors séance : ta fiche, tes macros, tes tableaux, Campagne et Docs sont là. Ce que tu changes part au MJ et s’applique à la prochaine séance. Sans réseau, tes changements attendent dans la page.

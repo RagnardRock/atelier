@@ -1208,12 +1208,13 @@ const App = (() => {
 
   function clavier(ev) {
     if (Dialogs.isOpen()) return;
+    if (Aide.clavier(ev)) return; // F1, et tout le clavier tant que l'aide est ouverte
     if (Seance.enCours && !$('#seance-vue').hidden) { Seance.clavier(ev); return; }
     const ctrl = ev.ctrlKey || ev.metaKey;
     const saisie = ev.target.closest('input, textarea, select, [contenteditable]');
     if (ctrl && ev.key === ',') { ev.preventDefault(); reglages(); return; }
     if (!etat.camp) return;
-    if (ctrl && ev.key.toLowerCase() === 'k') { ev.preventDefault(); etat.vue = 'biblio'; rafraichir(); $('#recherche').focus(); $('#recherche').select(); return; }
+    if (ctrl && ['k', 'f'].includes(ev.key.toLowerCase())) { ev.preventDefault(); etat.vue = 'biblio'; rafraichir(); $('#recherche').focus(); $('#recherche').select(); return; }
     if (ev.key === 'Escape') {
       if (saisie === $('#recherche') && etat.recherche) { $('#recherche').value = ''; etat.recherche = ''; rafraichir(); return; }
       if (etat.sel && !saisie) { etat.sel = null; rafraichir(); }
@@ -1367,6 +1368,7 @@ const App = (() => {
     $('#btn-seance').addEventListener('click', () => boutonSeance().catch(erreur));
     Seance.init(ctx);
     document.addEventListener('keydown', clavier);
+    $('#btn-aide').addEventListener('click', () => Aide.ouvrir());
     window.addEventListener('beforeunload', () => ecrire.maintenant());
     brancherDepot();
     await listeCampagnes();
