@@ -167,6 +167,14 @@ sudo systemctl restart saga-relais
 curl -s http://127.0.0.1:8790/sante   # "version":6
 ```
 
+## La prochaine séance et le sondage (Völva 0.12.7, version 8)
+
+Völva envoie la date de la prochaine séance et les dates proposées (`PUT /campagne/<id>/agenda`). Mes parties
+les montre sur la carte de la partie ; un joueur connecté coche ses disponibilités (`POST /comptes/agenda`).
+La veille, le relais écrit à chaque joueur qui a un e-mail (sauf s'il a coupé les rappels dans Mon compte).
+`FUSEAU` (Europe/Paris par défaut) règle l'heure écrite dans le mail ; `ADRESSE_PUBLIQUE` ajoute le lien.
+Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":8`.
+
 ## Le bilan du MJ (Völva 0.12.6, version 7)
 
 Völva connecté avec un compte MJ envoie les statistiques de chaque campagne (`POST /comptes/mj-stats`, au plus

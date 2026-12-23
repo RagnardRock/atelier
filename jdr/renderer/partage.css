@@ -40,7 +40,8 @@ body.glass .panneau, body.glass .tuile, body.glass .carte, body.glass .campagne,
 }
 
 /* Champs */
-input[type=text], input[type=search], input:not([type]), input[type=number], select, textarea {
+input[type=text], input[type=search], input:not([type]), input[type=number], input[type=date], input[type=time], input[type=datetime-local], select, textarea {
+  color-scheme: dark;
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--border);

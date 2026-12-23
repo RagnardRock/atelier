@@ -664,6 +664,19 @@ handle('coffre:deposer', async (_e, copies) => {
   return coffre.deposer({ ...(await campagneRelais()), copies: liste });
 });
 handle('coffre:relever', async () => { exigerCampagne(); return coffre.relever(await campagneRelais()); });
+// Völva 0.12.7 : la prochaine séance et le sondage de dates, gardés par le relais (les joueurs les voient
+// dans Mes parties). d = null : relire (avec les réponses des joueurs) ; sinon { prochaine, titre, dates }.
+handle('agenda:relais', async (_e, d) => {
+  exigerCampagne();
+  const { base, campagne: c } = await campagneRelais();
+  const r = await fetch(`${base}/campagne/${encodeURIComponent(c.id)}/agenda?cs=${encodeURIComponent(c.secret)}`, {
+    method: d ? 'PUT' : 'GET', headers: { 'Content-Type': 'application/json' }, ...(d ? { body: JSON.stringify(d) } : {}), signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+  if (!r) throw new Error('Le relais ne répond pas.');
+  if (r.status === 404) throw new Error('Le relais ne connaît pas encore cette campagne : ouvre une fois son lien Internet (Joueurs).');
+  if (!r.ok) throw new Error((await r.text().catch(() => '')).slice(0, 200) || `Le relais répond ${r.status}.`);
+  return r.json();
+});
 handle('seance:fermer', async () => seance.fermer());
 handle('presse-papiers:ecrire', async (_e, texte) => clipboard.writeText(String(texte).slice(0, 2000)));
 handle('seance:etat', async () => seance.etat());

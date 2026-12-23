@@ -154,6 +154,21 @@
     .barre-mois.fort i { background: var(--accent); }
     .barre-mois small { font-size: 10px; color: var(--muted); }
     .liste-bilan { margin-top: 12px; padding: 6px 16px; }
+    /* Völva 0.12.7 : la prochaine séance et le sondage sur la carte. */
+    .agenda { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; cursor: default; }
+    .prochaine { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 3px 10px; border-radius: 999px; background: rgba(167, 139, 250, .14); color: var(--text-strong); font-size: 12px; font-weight: 500; }
+    .prochaine .i { width: 13px; height: 13px; }
+    .prochaine.bientot { background: rgba(242, 196, 109, .2); color: var(--accent-2); }
+    .sondage-titre { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .dispos { display: flex; flex-wrap: wrap; gap: 5px; }
+    .dispo { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 9px; border-radius: 8px; border: 1px solid var(--plate-border); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+    .dispo b { font-size: 12px; font-weight: 600; text-transform: capitalize; color: var(--text); }
+    .dispo small { font-size: 11px; }
+    .dispo:hover { background: var(--hover); }
+    .dispo.on { border-color: #7ee29a; background: rgba(126, 226, 154, .12); color: #7ee29a; }
+    .dispo.on b { color: #c9f5d4; }
+    .interrupteur { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+    .interrupteur input { width: 16px; height: 16px; accent-color: var(--accent); }
     @media (max-width: 640px) {
       #recherche, #sous-titre, #moi-nom { display: none; }
       #btn-compte { padding: 0 3px; }

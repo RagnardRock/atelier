@@ -54,6 +54,77 @@ const App = (() => {
     dernierEnvoi = Date.now();
     api.relaisStats({ campagne: c.meta.id, nom: c.meta.nom || '', ...Stats.pourRelais(c.stats) }).catch(() => {});
   }
+  // Völva 0.12.7 : la prochaine séance (date, heure) et le sondage de dates vont au relais : les joueurs les
+  // voient dans Mes parties (compte à rebours, leurs disponibilités), et le relais leur écrit la veille.
+  const instantSeance = (s) => (s?.date ? new Date(`${s.date}T${s.heure || '12:00'}`).getTime() : 0);
+  function prochaineDatee() {
+    const c = etat.camp;
+    return c ? c.seances.filter((s) => s.etat !== 'terminee' && s.date && instantSeance(s) > Date.now() - 6 * 3600e3).sort((a, b) => instantSeance(a) - instantSeance(b))[0] || null : null;
+  }
+  let minuteurAgenda = 0;
+  function synchroAgenda(maintenant = false) {
+    const c = etat.camp;
+    clearTimeout(minuteurAgenda);
+    if (!c || c.meta.bibliotheque || !c.meta.id) return Promise.resolve(null);
+    const envoyer = async () => {
+      if (!String((await api.readConfig()).relaisAdresse || '').trim()) return null;
+      const s = prochaineDatee();
+      return api.agendaRelais({ prochaine: instantSeance(s), heure: Boolean(s?.heure), titre: s?.nom || '', dates: (c.meta.agenda?.dates || []).filter((t) => t > Date.now()) });
+    };
+    if (maintenant) return envoyer();
+    minuteurAgenda = setTimeout(() => envoyer().catch(() => {}), 1500);
+    return Promise.resolve(null);
+  }
+  const dateHeure = (t, avecHeure = true) => new Date(t).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', ...(avecHeure ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  // La fenêtre « Date et sondage » : fixer la date de la séance, ou proposer des dates aux joueurs.
+  async function fenetreAgenda(s) {
+    const c = etat.camp;
+    let dates = [...(c.meta.agenda?.dates || [])].filter((t) => t > Date.now());
+    let reponses = [], souci = '';
+    try { reponses = (await synchroAgenda(true) || {}).reponses || []; } catch (err) { souci = err.message; }
+    const date = el('input', { type: 'date', value: s.date || '' });
+    const heure = el('input', { type: 'time', value: s.heure || '' });
+    const nouvelle = el('input', { type: 'datetime-local' });
+    const liste = el('div', { className: 'sondage-dates' });
+    const appliquer = async (t) => {
+      const d = new Date(t);
+      const p2 = (n) => String(n).padStart(2, '0');
+      s.date = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+      s.heure = `${p2(d.getHours())}:${p2(d.getMinutes())}`;
+      c.meta.agenda = { dates: [] };
+      await sauverObjet('seances', s, true);
+      await api.ecrireMeta(c.meta);
+      Dialogs.close(null);
+      await synchroAgenda(true).catch(erreur);
+      notify(`${s.nom} : ${dateHeure(t)}`, 'success');
+      rafraichir();
+    };
+    const dessiner = () => liste.replaceChildren(...dates.map((t) => {
+      const oui = reponses.filter((r) => r.oui.includes(t));
+      return el('div', { className: 'sondage-ligne' },
+        el('span', { className: 'ligne-nom' }, dateHeure(t)),
+        el('span', { className: 'sondage-oui', title: oui.map((r) => r.compte).join(', ') }, ...oui.slice(0, 6).map((r) => (r.avatar ? el('img', { src: r.avatar, alt: '' }) : el('span', { className: 'pastille' }, r.compte[0].toUpperCase()))), el('b', {}, `${oui.length}/${reponses.length}`)),
+        el('button', { className: 'button small primary', type: 'button', onclick: () => appliquer(t).catch(erreur) }, 'Fixer'),
+        el('button', { className: 'icon-button', type: 'button', title: 'Retirer', onclick: () => { dates = dates.filter((x) => x !== t); dessiner(); } }, ico('close')));
+    }));
+    dessiner();
+    const ajouter = el('button', { className: 'button small', type: 'button', onclick: () => {
+      const t = new Date(nouvelle.value).getTime();
+      if (!t || t < Date.now() || dates.includes(t) || dates.length >= 12) return;
+      dates = [...dates, t].sort((a, b) => a - b); nouvelle.value = ''; dessiner();
+    } }, ico('add'), 'Proposer');
+    const v = await Dialogs.form({ title: `${s.nom} : date`, okLabel: 'Enregistrer', width: 520, fields: [
+      { key: 'quand', type: 'element', element: el('div', { className: 'rangee deux' }, champ('Date', date), champ('Heure', heure)) },
+      { key: 'sondage', type: 'element', element: el('div', { className: 'sondage' }, el('div', { className: 'liste-titre' }, 'Sondage'), liste, el('div', { className: 'rangee' }, nouvelle, ajouter), souci ? el('p', { className: 'aide' }, souci) : '') },
+    ] });
+    if (!v) return;
+    s.date = date.value; s.heure = heure.value;
+    c.meta.agenda = { dates };
+    await sauverObjet('seances', s, true);
+    await api.ecrireMeta(c.meta);
+    await synchroAgenda(true).catch(erreur);
+    rafraichir();
+  }
   setInterval(ecrireStats, 30e3);
   window.addEventListener('beforeunload', ecrireStats);
   // Le temps de préparation : le MJ travaille dans le hub, hors séance (une pause de plus de 5 min ne compte pas).
@@ -129,7 +200,7 @@ const App = (() => {
     etat, api, erreur, urlMedia,
     get rafraichir() { return rafraichir; },
     get champ() { return champ; },
-    sauverFichier, sauverObjet, nouvelObjet, noterStats, ecrireStats, envoyerStatsRelais, supprimerObjet, executerMacro, lancerFormule, trouverTable,
+    sauverFichier, sauverObjet, nouvelObjet, noterStats, ecrireStats, envoyerStatsRelais, synchroAgenda, supprimerObjet, executerMacro, lancerFormule, trouverTable,
     ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
     importerFaits: (r) => importer(Promise.resolve(r)),
     sauverRangement: () => sauverRangement(),
@@ -567,11 +638,13 @@ const App = (() => {
       prochaine
         ? el('div', { className: 'bloc-corps' },
           el('b', { className: 'grand' }, prochaine.nom),
-          el('p', { className: 'aide' }, prochaine.date ? `${dateLongue(prochaine.date)} · ${jours(prochaine.date)}` : 'Pas encore de date'),
+          el('p', { className: 'aide' }, prochaine.date ? `${dateLongue(prochaine.date)}${prochaine.heure ? `, ${prochaine.heure.replace(':', ' h ')}` : ''} · ${jours(prochaine.date)}` : 'Pas encore de date'),
+          (c.meta.agenda?.dates || []).some((t) => t > Date.now()) ? el('p', { className: 'aide' }, ico('calendar'), ` Sondage : ${c.meta.agenda.dates.filter((t) => t > Date.now()).length} dates proposées`) : '',
           el('div', { className: 'mini-valeurs' }, el('span', {}, `${prochaine.scenes.length} scène${prochaine.scenes.length > 1 ? 's' : ''}`), prochaine.jouees.length ? el('span', {}, `${prochaine.jouees.length} jouée${prochaine.jouees.length > 1 ? 's' : ''}`) : ''),
           el('div', { className: 'ajouts' },
             el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('play'), prochaine.etat === 'en_cours' ? 'Reprendre' : 'Lancer'),
-            el('button', { className: 'button small', onclick: () => ouvrirSeance(prochaine) }, ico('edit'), 'Préparer')))
+            el('button', { className: 'button small', onclick: () => ouvrirSeance(prochaine) }, ico('edit'), 'Préparer'),
+            prochaine.etat === 'prevue' ? el('button', { className: 'button small', onclick: () => fenetreAgenda(prochaine).catch(erreur) }, ico('calendar'), 'Date') : ''))
         : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Aucune séance prévue.'),
           el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('add'), 'Planifier une séance')));
     const resume = derniere ? (derniere.notes || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' ') : '';

@@ -25,6 +25,8 @@
     corbeille: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>',
     retour: '<path d="M10 3 5 8l5 5"/>',
     archive: '<rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 8.5h3"/>',
+    cloche: '<path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8zM6.5 14h3"/>',
+    horloge: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
     mj: '<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M8 1.8 5 9.5h6zM2.5 5 5 9.5 2.5 11M13.5 5 11 9.5l2.5 1.5M5 9.5 8 14.2l3-4.7"/>',
   };
   const ico = (nom) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = TRACES[nom]; return s; };
@@ -155,6 +157,35 @@
     location.href = retour;
     return true;
   }
+  // Völva 0.12.7 : la prochaine séance (compte à rebours) et le sondage de dates, sur la carte de la partie.
+  const jourDe = (t) => new Date(t).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+  const heureDe = (t) => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  function rebours(t, avecHeure) {
+    const minuit = (x) => { const d = new Date(x); d.setHours(0, 0, 0, 0); return d.getTime(); };
+    const j = Math.round((minuit(t) - minuit(Date.now())) / 86400e3);
+    const h = avecHeure ? ` à ${heureDe(t)}` : '';
+    if (avecHeure && t - Date.now() < 3600e3 && t > Date.now()) return `dans ${Math.max(1, Math.round((t - Date.now()) / 60e3))} min`;
+    if (j <= 0) return `aujourd'hui${h}`;
+    if (j === 1) return `demain${h}`;
+    return j < 7 ? `${new Date(t).toLocaleDateString('fr-FR', { weekday: 'long' })}${h} · dans ${j} jours` : `${jourDe(t)}${h} · dans ${j} jours`;
+  }
+  function agendaCarte(p) {
+    const a = p.agenda;
+    if (!a) return '';
+    const bloc = el('div', { className: 'agenda', onclick: (ev) => ev.stopPropagation() });
+    if (a.prochaine) bloc.append(el('span', { className: `prochaine${a.prochaine - Date.now() < 86400e3 ? ' bientot' : ''}`, title: a.titre || '' }, ico('horloge'), rebours(a.prochaine, a.heure !== false)));
+    if (a.dates?.length) {
+      const oui = new Set(a.oui || []);
+      const repondre = async (t) => {
+        if (oui.has(t)) oui.delete(t); else oui.add(t);
+        try { etat.compte = (await api('agenda', { chemin: p.chemin, oui: [...oui] })).compte; ecranParties(); } catch (err) { alert(err.message); }
+      };
+      bloc.append(el('span', { className: 'sondage-titre' }, a.oui ? 'Tes dispos' : 'Tes dispos ?'),
+        el('div', { className: 'dispos' }, ...a.dates.map((t) => el('button', { className: `dispo${oui.has(t) ? ' on' : ''}`, title: oui.has(t) ? 'Je viens' : 'Je ne peux pas', onclick: () => repondre(t) },
+          el('b', {}, jourDe(t)), el('small', {}, heureDe(t))))));
+    }
+    return bloc;
+  }
   // --- Connecté : les parties en cartes ---
   const titreSection = (texte, nb) => el('h2', { className: 'titre-section' }, texte, el('span', { className: 'nb' }, String(nb)));
   function carte(p) {
@@ -171,7 +202,8 @@
       el('span', { className: `carte-sorte${p.local ? ' local' : ''}` }, p.local ? 'Sur cet appareil' : 'Campagne'),
       el('span', { className: 'carte-nom' }, nom),
       el('span', { className: 'carte-ligne' }, qui || 'Pas encore de personnage'),
-      el('span', { className: 'carte-ligne' }, [p.seances ? `${p.seances} séance${p.seances > 1 ? 's' : ''}` : '', p.vu ? `ouverte ${quand(p.vu)}` : ''].filter(Boolean).join(' · ').replace(/^o/, 'O') || p.chemin));
+      el('span', { className: 'carte-ligne' }, [p.seances ? `${p.seances} séance${p.seances > 1 ? 's' : ''}` : '', p.vu ? `ouverte ${quand(p.vu)}` : ''].filter(Boolean).join(' · ').replace(/^o/, 'O') || p.chemin),
+      agendaCarte(p));
     if (p.direct) c.classList.add('en-direct');
     if (etat.compte && !p.local) {
       c.append(el('button', { className: 'icon-button retirer', title: 'Retirer de mes parties (le MJ, lui, ne t\'oublie pas)', onclick: async (ev) => {
@@ -393,6 +425,10 @@
       ecranConnexion();
     });
 
+    // Völva 0.12.7 : le mail de rappel la veille d'une séance.
+    const rappels = el('label', { className: 'interrupteur' }, el('input', { type: 'checkbox', checked: c.rappels !== false, disabled: !c.email, onchange: async (ev) => {
+      try { etat.compte = (await api('agenda', { rappels: ev.target.checked })).compte; } catch (err) { ev.target.checked = !ev.target.checked; alert(err.message); }
+    } }), el('span', {}, 'Un mail la veille de chaque séance'));
     // Völva 0.12.5 : l'administrateur du relais choisit les comptes MJ, et coupe un MJ.
     const mjs = el('div');
     async function majMjs(corps = {}) {
@@ -425,6 +461,7 @@
         bloc('profil', 'Profil', '', profil),
         bloc('cle', 'Mot de passe', '', motDePasse),
         bloc('appareils', 'Appareils connectés', '', appareils),
+        c.mail ? bloc('cloche', 'Rappels', c.email ? '' : 'Ajoute un e-mail pour les recevoir.', rappels) : '',
         bloc('archive', 'Parties retirées', '', listeRetirees),
         c.admin ? bloc('mj', 'MJ du relais', '', mjs) : '',
         bloc('corbeille', 'Supprimer le compte', '', suppression))));

@@ -118,6 +118,8 @@ Une carte avec « Table ouverte » : ton MJ a lancé la table, entre. La croix r
 
 Connecté, tu rejoins une campagne avec ton compte : plus de prénom à taper, et ton MJ te reconnaît sur tous tes appareils. Pas encore connecté ? **Se connecter avec Mes parties** sous le bouton Rejoindre, puis tu reviens à la partie.
 
+La carte montre aussi la prochaine séance (« demain à 20:30 »). Si ton MJ propose des dates, touche celles où tu peux venir. Un mail te le rappelle la veille, si ton compte a un e-mail (Mon compte › Rappels pour le couper).
+
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
 ## Fin de séance

@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld('volva', {
   coffreBoites: (joueurs) => ipcRenderer.invoke('coffre:boites', joueurs),
   coffreDeposer: (copies) => ipcRenderer.invoke('coffre:deposer', copies),
   coffreRelever: () => ipcRenderer.invoke('coffre:relever'),
+  agendaRelais: (d) => ipcRenderer.invoke('agenda:relais', d || null),
   seanceFermer: () => ipcRenderer.invoke('seance:fermer'),
   seanceEtat: () => ipcRenderer.invoke('seance:etat'),
   seanceAccepter: (id, oui, fiche) => ipcRenderer.invoke('seance:accepter', id, oui, fiche),

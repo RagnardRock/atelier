@@ -106,7 +106,9 @@ const VueSeances = (() => {
     nom.addEventListener('input', () => { s.nom = nom.value; sauver(); });
     nom.addEventListener('change', () => ctx.rafraichir());
     const date = el('input', { type: 'date', value: s.date });
-    date.addEventListener('change', () => { s.date = date.value; sauver(); ctx.rafraichir(); });
+    date.addEventListener('change', () => { s.date = date.value; sauver(); ctx.synchroAgenda?.(); ctx.rafraichir(); });
+    const heure = el('input', { type: 'time', value: s.heure || '' });
+    heure.addEventListener('change', () => { s.heure = heure.value; sauver(); ctx.synchroAgenda?.(); });
     const notes = el('textarea', { rows: 5, value: s.notes, placeholder: 'Ce que tu veux garder en tête pour cette soirée…' });
     notes.addEventListener('input', () => { s.notes = notes.value; sauver(); });
     const scenes = el('div', { className: 'liste scenes-seance' });
@@ -130,7 +132,7 @@ const VueSeances = (() => {
           if (!(await Dialogs.ask('Supprimer la séance ?', `« ${s.nom} » ira dans la corbeille. Ses scènes restent (dans « Scènes sans séance »).`, [{ label: 'Annuler', value: false }, { label: 'Supprimer', value: true, primary: true, danger: true }]))) return;
           await ctx.supprimerObjet('seances', s); selSeance = null; ctx.rafraichir();
         } }, ico('trash'))),
-      el('div', { className: 'rangee deux' }, ctx.champ('Date', date)),
+      el('div', { className: 'rangee deux' }, ctx.champ('Date', date), ctx.champ('Heure', heure)),
       el('section', { className: 'panneau bloc-regles' }, el('div', { className: 'panneau-tete' }, 'Scènes, dans l\'ordre'),
         el('div', { className: 'bloc-corps' }, s.scenes.length ? scenes : el('p', { className: 'aide' }, 'Pas encore de scène.'),
           el('div', { className: 'ajouts' },

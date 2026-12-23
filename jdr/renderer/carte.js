@@ -114,7 +114,7 @@ const Carte = (() => {
   function normSeance(s) {
     const d = s && typeof s === 'object' ? s : {};
     return {
-      nom: txt(d.nom || 'Séance', 80), date: /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || '')) ? d.date : '',
+      nom: txt(d.nom || 'Séance', 80), date: /^\d{4}-\d{2}-\d{2}$/.test(String(d.date || '')) ? d.date : '', heure: /^\d{2}:\d{2}$/.test(String(d.heure || '')) ? d.heure : '',
       scenes: (Array.isArray(d.scenes) ? d.scenes : []).map((x) => txt(x, 90)),
       jouees: (Array.isArray(d.jouees) ? d.jouees : []).map((x) => txt(x, 90)),
       courante: txt(d.courante, 90),

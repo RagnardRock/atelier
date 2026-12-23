@@ -16,7 +16,7 @@ Icônes : calendrier = prévue, lecture = en cours, horloge = jouée. Une scène
 
 | Élément | Rôle |
 | --- | --- |
-| Nom, date | La date alimente l’Accueil (« dans 3 jours »). |
+| Nom, date, heure | La date alimente l’Accueil (« dans 3 jours ») et Mes parties de tes joueurs. |
 | État | Prévue, En cours, Jouée. |
 | Scènes, dans l’ordre | Monter, descendre, retirer (la scène reste), Nouvelle scène, Ajouter une scène existante. |
 | Notes du MJ | Ce qu’il faut garder en tête pour la soirée. |
@@ -26,6 +26,14 @@ Icônes : calendrier = prévue, lecture = en cours, horloge = jouée. Une scène
 À la fin d’une séance, les scènes non jouées passent à la séance prévue suivante (créée si besoin).
 
 Supprimer une séance l’envoie à la corbeille ; ses scènes restent.
+
+## Date et sondage
+
+Accueil › Prochaine séance › **Date**. Avec un relais, tes joueurs voient la date et un compte à rebours sur leur carte dans Mes parties, et reçoivent un mail la veille.
+
+Pas encore de date ? Propose-en plusieurs : chaque joueur coche les siennes dans Mes parties. La fenêtre montre qui vient à chaque date ; **Fixer** choisit la date et clôt le sondage.
+
+![Le sondage de dates](sondage-dates.webp)
 
 ## Une scène
 
