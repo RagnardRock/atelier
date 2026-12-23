@@ -469,10 +469,13 @@ a.lien-interne { text-decoration: none; }
 .aide-page table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .aide-page th { padding: 8px 12px; text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--muted); border-bottom: 1px solid var(--plate-border); }
 .aide-page td { padding: 7px 12px; vertical-align: top; border-top: 1px solid rgba(255, 255, 255, 0.04); }
-.aide-page td:first-child { color: var(--text-strong); white-space: nowrap; }
+.aide-page td:first-child { color: var(--text-strong); min-width: 110px; max-width: 45%; }
+.aide-page td code { overflow-wrap: anywhere; }
 .aide-page figure { margin: 6px 0 18px; }
 .aide-page figure img { display: block; max-width: 100%; border: 1px solid var(--plate-border); border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); cursor: zoom-in; }
 .aide-page figcaption { margin-top: 6px; font-size: 12px; color: var(--muted); text-align: center; }
 .aide-zoom { position: fixed; inset: 0; z-index: 91; display: flex; align-items: center; justify-content: center; padding: 30px; background: rgba(5, 5, 10, 0.8); cursor: zoom-out; }
 .aide-zoom img { max-width: 100%; max-height: 100%; border-radius: 10px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6); }
-@media (max-width: 900px) { .aide-liste { width: 160px; } .aide-corps { padding: 8px 18px 30px; } .aide-page td:first-child { white-space: normal; } }
+@media (max-width: 900px) { .aide-liste { width: 160px; } .aide-corps { padding: 8px 18px 30px; } }
+.aide-page pre { margin: 0 0 14px; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--plate-border); border-radius: 10px; background: rgba(0, 0, 0, 0.3); }
+.aide-page pre code { padding: 0; border: 0; background: none; font-size: 12px; line-height: 1.55; white-space: pre; }
