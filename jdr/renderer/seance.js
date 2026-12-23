@@ -1057,15 +1057,12 @@ const Seance = (() => {
     cache.addEventListener('change', () => { S.cacheJets = cache.checked; });
     const envoyer = () => { const t = champ.value; champ.value = ''; const f = ficheDe(S.scene?.pions.find((p) => p.id === S.selection[0])?.fiche); texteChat(t, { de: 'MJ', fiche: f, pourMj: S.cacheJets }); champ.focus(); };
     champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyer(); });
-    const composeur = ComposeurDes.creer({ cle: 'volva-des-mj', lancer: (f) => lancer(f, { pour: S.cacheJets ? 'mj' : 'tous' }) });
-    const anime = el('input', { type: 'checkbox', checked: piste().actif });
-    anime.addEventListener('change', () => { piste().actif = anime.checked; localStorage.setItem('volva-des-animes', anime.checked ? '1' : '0'); });
+    const composeur = ComposeurDes.creer({ cle: 'volva-des-mj', piste: piste(), lancer: (f) => lancer(f, { pour: S.cacheJets ? 'mj' : 'tous' }) });
     return el('div', { className: 'panneau-chat' }, liste,
       composeur,
       el('div', { className: 'saisie' }, champ, el('button', { className: 'icon-button', title: 'Envoyer', onclick: envoyer }, ico('send'))),
       el('div', { className: 'rangee-cases' },
-        el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)')),
-        el('label', { className: 'champ case petit' }, anime, el('span', {}, 'Dés animés'))));
+        el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)'))));
   }
   function panneauInitiative() {
     const scene = S.scene;

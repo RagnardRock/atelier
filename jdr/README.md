@@ -117,8 +117,8 @@ npm start
   annule (même une suppression), Ctrl+Y refait.
 - **Les dés** : un lanceur (plusieurs dés de plusieurs sortes, un bonus, l'avantage ou le
   désavantage, les derniers jets à relancer d'un clic) et les dés en verre de Saga qui roulent à
-  l'écran, chez le MJ et chez chaque joueur, pour chaque jet (macros comprises). « Dés animés » se
-  coupe dans le chat du MJ et dans le menu du son des joueurs.
+  l'écran, chez le MJ et chez chaque joueur, pour chaque jet (macros comprises). L'œil au bout de la
+  rangée de dés les coupe ou les remet (chez le MJ comme chez les joueurs).
 - **Sur téléphone** : la carte prend l'écran, le panneau devient un tiroir (replié, moitié, plein :
   la poignée ou l'onglet ouvert), deux doigts zooment, les touches sont plus grandes.
 - **Un lien court** : par le relais, le lien de la campagne est `https://<ton relais>/<nom-de-la-campagne>`

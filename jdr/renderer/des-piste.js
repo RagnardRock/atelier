@@ -7,7 +7,7 @@
 //
 // ComposeurDes : choisir ses dés (plusieurs, de plusieurs sortes), un bonus, l'avantage ou le
 // désavantage, puis Lancer ; les derniers jets se relancent d'un clic.
-//   ComposeurDes.creer({ lancer(formule), cle }) → élément
+//   ComposeurDes.creer({ lancer(formule), cle, piste }) → élément (piste : le bouton « Dés animés » à côté des dés)
 
 const PisteDes = (() => {
   function creer({ accent = '#a78bfa' } = {}) {
@@ -63,7 +63,7 @@ const PisteDes = (() => {
 
 const ComposeurDes = (() => {
   const FACES = [4, 6, 8, 10, 12, 20, 100];
-  function creer({ lancer, cle = 'volva-des-recents' }) {
+  function creer({ lancer, cle = 'volva-des-recents', piste = null }) {
     const pool = new Map(); // faces → nombre
     let bonus = 0, mode = ''; // mode : '' | 'avantage' | 'desavantage'
     const racine = el('div', { className: 'composeur-des' });
@@ -96,7 +96,9 @@ const ComposeurDes = (() => {
             onclick: () => { pool.set(n, Math.min(40, k + 1)); dessiner(); },
             oncontextmenu: (ev) => { ev.preventDefault(); if (k > 1) pool.set(n, k - 1); else pool.delete(n); dessiner(); } },
           k ? el('span', { className: 'nb' }, `${k}×`) : '', `d${n}`);
-        })),
+        }),
+        piste ? el('button', { className: `de anime${piste.actif ? ' on' : ''}`, title: piste.actif ? 'Dés animés : oui (cliquer pour les couper)' : 'Dés animés : non (cliquer pour les voir rouler)',
+          onclick: () => { piste.actif = !piste.actif; localStorage.setItem('volva-des-animes', piste.actif ? '1' : '0'); dessiner(); } }, ico(piste.actif ? 'eye' : 'eye-closed')) : ''),
         f ? el('div', { className: 'reglages-des' },
           el('div', { className: 'bonus' },
             el('button', { className: 'icon-button', title: 'Bonus −1', onclick: () => { bonus -= 1; dessiner(); } }, ico('remove')),

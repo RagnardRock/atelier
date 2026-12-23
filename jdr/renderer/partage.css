@@ -21,10 +21,22 @@
   --titlebar-height: 40px;
   --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
+/* Le verre de l'Atelier (comme le hub, Rune et Skald) : deux halos, plaques translucides. */
+body.glass {
+  --plate: rgba(255, 255, 255, 0.035);
+  --plate-border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.08);
+  --radius: 10px;
+}
 body.glass:not(.window-blur) {
   background:
-    radial-gradient(1100px 700px at 100% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%),
+    radial-gradient(1100px 700px at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%),
+    radial-gradient(1000px 700px at 100% 100%, rgba(88, 101, 242, 0.14), transparent 65%),
     #101014;
+}
+body.glass .panneau, body.glass .tuile, body.glass .carte, body.glass .campagne, body.glass .seance-tete, body.glass #panneau, body.glass #sections {
+  backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 /* Champs */
@@ -148,7 +160,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .caracs.petites .carac b { color: var(--text-strong); font-size: 14px; }
 
 /* --- Le plateau --- */
-.zone-plateau, #zone-carte { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border-radius: 10px; background: #08080c; }
+.zone-plateau, #zone-carte { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; border: 1px solid var(--plate-border); border-radius: 12px; background: rgba(255, 255, 255, 0.02); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04); }
 .zone-plateau.cible, #zone-carte.cible { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .plateau-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 .barre-outils { display: flex; align-items: center; gap: 2px; padding: 4px; }
@@ -277,10 +289,13 @@ button.carac b { color: var(--text-strong); font-size: 14px; }
 
 /* Le lanceur de dés */
 .composeur-des { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 0; }
-.composeur-des .des { padding: 0; }
+.composeur-des .des { padding: 0; flex-wrap: nowrap; }
+.composeur-des .des .de { flex: 1 1 0; min-width: 0; padding: 0 2px; }
 .composeur-des .de { position: relative; }
 .composeur-des .de.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-strong); }
 .composeur-des .de .nb { margin-right: 2px; color: var(--accent); }
+.composeur-des .des .de.anime { flex: 0 0 28px; color: var(--muted); }
+.composeur-des .de.anime.on { border-color: var(--border); background: transparent; color: var(--accent); }
 .reglages-des { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .reglages-des .bonus { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
 .reglages-des .bonus span { min-width: 30px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
