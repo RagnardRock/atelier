@@ -165,9 +165,9 @@
       blocs: FicheHtml.blocs(f, agir, urlMedia),
       feuilles: $$('link[rel=stylesheet]').map((l) => l.href),
     });
-    const haut = z.scrollTop;
-    z.replaceChildren(hote, mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style')));
-    z.scrollTop = haut;
+    // La boîte de la fiche reste dans la page (la retirer puis la remettre recharge ses feuilles de style).
+    const pied = mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style'));
+    if (z.firstChild === hote) { while (hote.nextSibling) hote.nextSibling.remove(); if (pied) z.append(pied); } else z.replaceChildren(hote, pied);
   }
   // Le joueur habille sa fiche : son CSS s'ajoute à celui du MJ (rien qui sorte de la fiche).
   let styleEssai = null;
@@ -495,7 +495,8 @@
   function lireJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
   const ecrireJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein */ } };
   // Le relais peut être sous un chemin (https://serveur/relais/p/<campagne>/).
-  const racineRelais = () => location.pathname.replace(/\/p\/[^/]+\/.*$/, '');
+  // La racine du relais : la page vient de /p/<salle>/ ou, depuis le relais v4, de /<nom>/ (voir <base>).
+  const racineRelais = () => { const b = new URL(document.baseURI).pathname; return /\/p\/[^/]+\/$/.test(b) ? b.replace(/\/p\/[^/]+\/$/, '') : b.replace(/\/[a-z0-9-]{3,40}\/$/, ''); };
   const deB64 = (t) => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const b64 = (o) => { let t = ''; for (let i = 0; i < o.length; i += 0x8000) t += String.fromCharCode(...o.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const cleAes = (h) => crypto.subtle.importKey('raw', deB64(h.cle), 'AES-GCM', false, ['encrypt', 'decrypt']);

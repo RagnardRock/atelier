@@ -32,9 +32,18 @@ const Seance = (() => {
   // =========================================================================
   // Le serveur
   // =========================================================================
+  // Völva 0.9.2 : l'accueil des joueurs (et son lien sur le relais) appartient à UNE campagne. Ouvert pour une
+  // autre campagne, il se rouvre pour celle-ci (sinon les joueurs arrivaient dans l'ancienne salle du relais).
   async function ouvrirServeur() {
-    if (!S.ouvert) { S.reseau = await api.seanceOuvrir(); S.ouvert = true; }
+    const id = camp()?.meta?.id || '';
+    if (!S.ouvert || (S.pour && S.pour !== id)) { S.reseau = await api.seanceOuvrir(); S.ouvert = true; }
+    S.pour = id;
     return S.reseau;
+  }
+  // Le MJ ouvre une autre campagne (pas la bibliothèque du MJ) hors séance : l'accueil de l'ancienne se ferme.
+  async function campagneOuverte(meta) {
+    if (!S.ouvert || S.seance || meta?.bibliotheque || !S.pour || S.pour === meta?.id) return;
+    await fermerServeur();
   }
   async function fermerServeur() {
     await api.seanceFermer().catch(() => {});
@@ -1239,7 +1248,7 @@ const Seance = (() => {
     lancer: (seance, c) => lancer_(seance, c),
     reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
     clavier, terminer, ficheVue, envoyerTableaux, envoyerMorceau, nomJoueur, equipe,
-    ouvrirServeur, fermerServeur, ouvrirRelais, validerProposition, accepter, deposerCopies, releverHors, suiviChange, dateChange,
+    ouvrirServeur, fermerServeur, ouvrirRelais, campagneOuverte, validerProposition, accepter, deposerCopies, releverHors, suiviChange, dateChange,
     get S() { return S; },
     get enCours() { return Boolean(S.seance); },
   };

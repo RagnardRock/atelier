@@ -247,20 +247,23 @@ async function reponses(req, res, url) {
 
 // --- Les amis : tout ce qui est sous /p/<salle>/ part à l'hôte ---
 const CACHABLE = /^\/(saga|codicons|commun)\//;
-async function ami(req, res, url) {
-  const m = url.pathname.match(/^\/p\/([A-Za-z0-9_-]{4,32})(\/.*)?$/);
+// Relais v4 : un ami passe aussi par le nom court (https://<relais>/<nom>/…) : l'adresse reste courte, la
+// page dit à l'hôte par quelle racine elle est venue (racine : '/<nom>' ou '' pour /p/<salle>).
+async function ami(req, res, url, court = null) {
+  const m = court ? [null, court.id, court.suite] : url.pathname.match(/^\/p\/([A-Za-z0-9_-]{4,32})(\/.*)?$/);
+  const racine = court ? `/${court.nom}` : '';
   const salle = m && salles.get(m[1]);
   // Saga 1.38 : le lien d'une campagne sert à chaque séance ; entre deux, il le dit.
   // Saga 1.38.1 : entre deux séances, la page de la partie mène au compagnon (celui d'un PC ou d'un
   // téléphone déjà relié s'ouvre de son cache, hors séance).
-  if (!salle?.flux && m && campagnes[m[1]] && req.method === 'GET' && (!m[2] || m[2] === '/')) { res.writeHead(302, { Location: `${m[2] ? '' : `${m[1]}/`}compagnon/`, 'Cache-Control': 'no-store' }); return res.end(); }
+  if (!salle?.flux && m && campagnes[m[1]] && req.method === 'GET' && (!m[2] || m[2] === '/')) { res.writeHead(302, { Location: `${m[2] ? '' : `${court ? court.nom : m[1]}/`}compagnon/`, 'Cache-Control': 'no-store' }); return res.end(); }
   if (!salle && m && campagnes[m[1]]) return fin(res, 503, 'La séance n\'est pas ouverte : reviens quand ton MJ la lance (le lien reste le même).');
   if (!salle) return fin(res, 404, 'Cette partie n\'existe pas ou est finie.');
-  if (!m[2]) { res.writeHead(301, { Location: `${salle.id}/${url.search}` }); return res.end(); }
+  if (!m[2]) { res.writeHead(301, { Location: `${court ? court.nom : salle.id}/${url.search}` }); return res.end(); }
   if (!salle.flux) return fin(res, 503, 'L\'hôte s\'est déconnecté, réessaie dans un instant.');
   if (!['GET', 'POST'].includes(req.method)) return fin(res, 405);
   const chemin = m[2] + url.search;
-  const cle = `${req.method} ${chemin}`;
+  const cle = `${req.method} ${racine} ${chemin}`;
   if (req.method === 'GET' && CACHABLE.test(m[2]) && salle.cache.has(cle)) {
     const c = salle.cache.get(cle);
     res.writeHead(200, c.entetes);
@@ -279,7 +282,7 @@ async function ami(req, res, url) {
   });
   const entetes = {};
   for (const k of ['content-type', 'x-jeton', 'x-compagnon', 'accept', 'last-event-id']) if (req.headers[k]) entetes[k] = String(req.headers[k]).slice(0, 512);
-  envoyer(salle, 'requete', { rid, methode: req.method, chemin, entetes, ip: ipDe(req), corps: corps.length ? corps.toString('base64') : '' });
+  envoyer(salle, 'requete', { rid, methode: req.method, chemin, entetes, ip: ipDe(req), corps: corps.length ? corps.toString('base64') : '', ...(racine ? { racine } : {}) });
 }
 
 const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, maxHeaderSize: 8192 }, (req, res) => {
@@ -292,15 +295,15 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
   if (p.startsWith('/p/')) return suite(ami(req, res, url));
   if (p.startsWith('/campagne/')) return suite(coffre(req, res, url));
   // Völva 0.8 : https://<relais>/<nom> mène à la campagne qui porte ce nom court.
-  const court = req.method === 'GET' && p.match(/^\/([a-z0-9-]{3,40})(\/?)$/);
+  // Relais v4 : la partie se joue sous ce nom (plus de renvoi vers /p/<id>/ : l'adresse reste courte).
+  const court = p.match(/^\/([a-z0-9-]{3,40})(\/.*)?$/);
   if (court && !NOMS_PRIS.has(court[1])) {
     const id = parNom(court[1]);
     if (!id) return fin(res, 404, 'Cette campagne n\'existe pas sur ce relais.');
-    res.writeHead(302, { Location: `${court[2] ? '../' : ''}p/${id}/${url.search}`, 'Cache-Control': 'no-store' });
-    return res.end();
+    return suite(ami(req, res, url, { id, nom: court[1], suite: court[2] || '' }));
   }
   if (req.method === 'GET' && p === '/') return fin(res, 200, 'Relais de Saga. Ouvre le lien que ton MJ t\'a donné.');
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 3 }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 4 }));
   return fin(res, 404);
 });
 

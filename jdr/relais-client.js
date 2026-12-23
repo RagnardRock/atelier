@@ -49,7 +49,7 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
     const s = session;
     if (!s || typeof q?.rid !== 'string' || !/^\/[^\s]*$/.test(String(q.chemin || ''))) return;
     const corps = q.corps ? Buffer.from(q.corps, 'base64') : null;
-    const entetes = { ...(q.entetes || {}), 'x-relais': s.secretLocal, 'x-relais-ip': String(q.ip || '').slice(0, 64), 'x-relais-racine': `${new URL(s.base).pathname.replace(/\/+$/, '')}/p/${s.salle}` };
+    const entetes = { ...(q.entetes || {}), 'x-relais': s.secretLocal, 'x-relais-ip': String(q.ip || '').slice(0, 64), 'x-relais-racine': `${new URL(s.base).pathname.replace(/\/+$/, '')}${/^\/[a-z0-9-]{3,40}$/.test(String(q.racine || '')) ? q.racine : `/p/${s.salle}`}` };
     if (corps) entetes['content-length'] = String(corps.length);
     const req = http.request({ host: '127.0.0.1', port: s.port, method: q.methode === 'POST' ? 'POST' : 'GET', path: q.chemin, headers: entetes }, (res) => {
       const entetes = {};
