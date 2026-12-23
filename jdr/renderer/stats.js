@@ -5,7 +5,7 @@
 //   Stats.norm(x) → { prep, joue, des, critiques, echecs, metres, jours, seances, joueurs }
 //   Stats.temps(st, 'prep' | 'joue', ms, { seance, quand })
 //   Stats.jet(st, { seance, joueur, des, critique }) · Stats.pas(st, { seance, joueur, metres })
-//   Stats.recap(st, seanceId) → le récap de fin de séance (chanceux, malchanceux, marcheur…)
+//   Stats.recap(st, seanceId) → le récap de fin de séance (chanceux, malchanceux, critiques…)
 //   Stats.duree(ms) → « 3 h 12 »
 
 const Stats = (() => {
@@ -83,7 +83,6 @@ const Stats = (() => {
       chanceux: chance[0]?.valeur >= 12 ? chance[0] : null,
       malchanceux: chance.length >= 2 && chance[chance.length - 1].valeur <= 9 && chance[0].valeur - chance[chance.length - 1].valeur >= 2 ? chance[chance.length - 1] : null,
       critique: meilleur((c) => c.critiques),
-      marcheur: meilleur((c) => c.metres),
       joueurs: Object.fromEntries(joueurs.map(([j, c]) => [j, { des: c.des, jets: c.jets, critiques: c.critiques, echecs: c.echecs, metres: c.metres, moyenne: moyenne(c) === null ? null : Math.round(moyenne(c) * 10) / 10 }])),
     };
   }
@@ -100,7 +99,6 @@ const Stats = (() => {
     if (r.chanceux) d.push({ icone: 'star-full', titre: 'Béni des dés', nom: nomDe(r.chanceux.joueur), valeur: `${r.chanceux.valeur.toLocaleString('fr-FR')} de moyenne au d20` });
     if (r.malchanceux) d.push({ icone: 'flame', titre: 'Dés maudits', nom: nomDe(r.malchanceux.joueur), valeur: `${r.malchanceux.valeur.toLocaleString('fr-FR')} de moyenne au d20` });
     if (r.critique) d.push({ icone: 'zap', titre: 'Roi du critique', nom: nomDe(r.critique.joueur), valeur: `${r.critique.valeur} critique${r.critique.valeur > 1 ? 's' : ''}` });
-    if (r.marcheur) d.push({ icone: 'location', titre: 'Grand marcheur', nom: nomDe(r.marcheur.joueur), valeur: metres(r.marcheur.valeur) });
     return { titre, duree: r.duree, des: r.des, critiques: r.critiques, echecs: r.echecs, metres: r.metres, distinctions: d };
   }
   // La carte du récap (hub du MJ et page des joueurs). moi : les chiffres du joueur qui la regarde.

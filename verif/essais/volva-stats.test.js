@@ -32,11 +32,10 @@ test('Völva : stats (temps, jets, pas) et récap de fin de séance', () => {
   assert.equal(r.chanceux.joueur, 'ael');
   assert.equal(r.malchanceux.joueur, 'bran');
   assert.equal(r.critique.joueur, 'ael');
-  assert.equal(r.marcheur.joueur, 'bran');
-  assert.equal(r.marcheur.valeur, 6);
+  assert.equal(r.joueurs.bran.metres, 6);
   assert.ok(!('mj' in r.joueurs));
   const x = S.resume(r, (j) => ({ ael: 'Aël', bran: 'Bran' }[j]), 'Séance 3');
-  assert.equal(x.distinctions.map((d) => d.nom).join(), 'Aël,Bran,Aël,Bran');
+  assert.equal(x.distinctions.map((d) => d.nom).join(), 'Aël,Bran,Aël');
   assert.equal(S.metres(1530), '1,5 km');
   assert.equal(S.recap(st, 'rien'), null);
   // Relu tel qu'écrit.
