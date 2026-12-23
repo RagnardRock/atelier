@@ -70,9 +70,9 @@
     });
     const on = (sorte, fn) => flux.addEventListener(sorte, (ev) => { try { fn(JSON.parse(ev.data)); } catch (err) { console.error(err); } });
     on('bienvenue', () => { ecran('table'); statut('Connecté', true); if (hors.actif || lireJson(CLE_ENVOI)?.length) sortirHors(); });
-    on('etat_jeu', (d) => { etat.jeu = d; garderHors(d.hors); majJeu(); });
+    on('etat_jeu', (d) => { etat.jeu = d; garderHors(d.hors); majJeu(); noterPartie(); });
     on('vue', (v) => { etat.vue = v; majCarte(); majInitiative(); });
-    on('fiche', (f) => { etat.fiche = f; majFiche(); });
+    on('fiche', (f) => { etat.fiche = f; majFiche(); noterPartie(); });
     on('chat', (d) => { etat.chat = d.entrees || []; majChat(); });
     on('chat+', (e) => { if (e.sorte === 'jet') piste.montrer(e); etat.chat.push(e); if (etat.chat.length > 300) etat.chat.shift(); ajouterChat(e); if (etat.onglet !== 'chat') $('[data-onglet=chat]').classList.add('nouveau'); });
     on('musique', (m) => { etat.musique = m; majMusique(); });
@@ -684,6 +684,34 @@
   // Le relais peut être sous un chemin (https://serveur/relais/p/<campagne>/).
   // La racine du relais : la page vient de /p/<salle>/ ou, depuis le relais v4, de /<nom>/ (voir <base>).
   const racineRelais = () => { const b = new URL(document.baseURI).pathname; return /\/p\/[^/]+\/$/.test(b) ? b.replace(/\/p\/[^/]+\/$/, '') : b.replace(/\/[a-z0-9-]{3,40}\/$/, ''); };
+  // Völva 0.12 : sur un relais v5, la partie rejoint la liste « Mes parties » du compte du joueur (s'il est connecté).
+  // Ce navigateur la garde aussi : elle rejoindra le compte à la prochaine connexion.
+  const compte = { relais: null, envoye: '' };
+  async function relaisComptes() {
+    if (compte.relais !== null) return compte.relais;
+    compte.relais = false;
+    if (!/\/(p\/[^/]+|[a-z0-9-]{3,40})\/$/.test(new URL(document.baseURI).pathname)) return false;
+    try { compte.relais = Boolean((await (await fetch(`${racineRelais()}/comptes/etat`, { cache: 'no-cache' })).json()).comptes); } catch { /* relais d'avant la v5, ou réseau local */ }
+    if (compte.relais) {
+      for (const a of [$('#lien-parties'), $('#lien-compte')]) a.href = `${racineRelais()}/`;
+      $('#lien-parties').hidden = false;
+      $('#aide-compte').hidden = false;
+    }
+    return compte.relais;
+  }
+  async function noterPartie() {
+    if (!etat.jeton) return;
+    const partie = { chemin: location.pathname, jeton: etat.jeton, campagne: etat.jeu?.campagne || document.title.replace(/ · Völva$/, ''), perso: etat.fiche?.nom || '', joueur: etat.nom || '' };
+    const cle = JSON.stringify(partie);
+    if (cle === compte.envoye) return;
+    compte.envoye = cle;
+    ecrireJson(`volva-partie:${location.pathname}`, { campagne: partie.campagne, perso: partie.perso, joueur: partie.joueur });
+    const session = lireJson('volva-compte')?.session;
+    if (!session || !(await relaisComptes())) return;
+    fetch(`${racineRelais()}/comptes/parties`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` }, body: JSON.stringify({ ajouter: partie }) })
+      .then((r) => { if (r.status === 401) localStorage.removeItem('volva-compte'); }).catch(() => { compte.envoye = ''; });
+  }
+  relaisComptes();
   const deB64 = (t) => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const b64 = (o) => { let t = ''; for (let i = 0; i < o.length; i += 0x8000) t += String.fromCharCode(...o.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const cleAes = (h) => crypto.subtle.importKey('raw', deB64(h.cle), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -770,7 +798,7 @@
   function afficherHors() {
     const c = hors.copie;
     ecran('table');
-    etat.vue = null; etat.jeu = { campagne: c?.campagne || '', enSeance: false, hors: true };
+    etat.vue = null; etat.jeu = { campagne: c?.campagne || '', enSeance: false, hors: true }; noterPartie();
     etat.fiche = c?.fiche || null;
     etat.chat = c?.chat || [];
     etat.suivi = c?.suivi || null;

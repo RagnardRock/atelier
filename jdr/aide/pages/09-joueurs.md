@@ -9,7 +9,7 @@ Les joueurs viennent par un lien, dans leur navigateur. Le MJ les accepte une fo
 | Maison | Joueurs sur le même réseau (même box) | L’adresse locale du PC du MJ, port 7790 (ou le suivant libre, jusqu’à 7800). Rien à régler. |
 | Internet (relais) | Joueurs à distance | Passe par ton relais. Aucun port à ouvrir chez toi. |
 
-Le lien du relais est court et fixe pour la campagne : `https://<ton relais>/<nom-de-la-campagne>` (`-2` si le nom est déjà pris). Il reste le même d’une séance à l’autre. Il faut le relais à jour (`/sante` en version 4).
+Le lien du relais est court et fixe pour la campagne : `https://<ton relais>/<nom-de-la-campagne>` (`-2` si le nom est déjà pris). Il reste le même d’une séance à l’autre. Il faut le relais à jour (`/sante` en version 5).
 
 ## Régler le relais
 
@@ -18,6 +18,17 @@ Le lien du relais est court et fixe pour la campagne : `https://<ton relais>/<no
 3. Joueurs › **Ouvrir le lien Internet (relais)**.
 
 L’adresse du relais reste dans les Réglages de ton PC : elle n’est jamais écrite dans la campagne.
+
+## Mes parties : les comptes joueur
+
+Un joueur qui suit plusieurs campagnes n’a pas à garder tous les liens. L’adresse du relais seule, `https://<ton relais>/`, ouvre **Mes parties** : il crée un compte (identifiant, mot de passe, e-mail s’il veut) et y retrouve toutes ses campagnes, celles de tous les MJ qui passent par ce relais, sur tous ses appareils.
+
+- Une campagne rejointe par le lien s’ajoute toute seule au compte.
+- **Ouvrir** le fait entrer sans retaper son prénom, même depuis un autre appareil.
+- Mot de passe oublié : un lien part par mail (si le relais sait envoyer des mails et que le compte a un e-mail). La liste est gardée.
+- Le MJ ne voit pas les comptes. Il accepte toujours chaque joueur une fois, comme avant.
+
+Les mots de passe ne sont pas gardés en clair, et les listes sont chiffrées sur le relais.
 
 ## L’accueil des joueurs
 

@@ -1,0 +1,83 @@
+// Le relais (relais/relais.js, v5) : les comptes joueur de « Mes parties ».
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+const PORT = 20000 + Math.floor(Math.random() * 2000);
+const BASE = `http://127.0.0.1:${PORT}`;
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Un faux serveur de mail : il garde les messages reçus.
+function fauxSmtp(recus) {
+  return net.createServer((s) => {
+    let donnees = false, texte = '', auth = 0;
+    s.write('220 essai\r\n');
+    s.on('data', (d) => {
+      for (const l of d.toString().split('\r\n')) {
+        if (donnees) { if (l === '.') { donnees = false; recus.push(texte); s.write('250 ok\r\n'); } else texte += `${l}\n`; continue; }
+        if (!l) continue;
+        if (l.startsWith('EHLO')) s.write('250-essai\r\n250 AUTH LOGIN\r\n');
+        else if (l === 'AUTH LOGIN') { auth = 2; s.write('334 VXNlcm5hbWU6\r\n'); }
+        else if (auth) s.write(--auth ? '334 UGFzc3dvcmQ6\r\n' : '235 ok\r\n');
+        else if (l === 'DATA') { donnees = true; texte = ''; s.write('354 vas-y\r\n'); }
+        else if (l === 'QUIT') { s.write('221 bye\r\n'); s.end(); }
+        else s.write('250 ok\r\n');
+      }
+    });
+  });
+}
+
+test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (t) => {
+  const donnees = fs.mkdtempSync(path.join(os.tmpdir(), 'relais-'));
+  const recus = [];
+  const smtp = fauxSmtp(recus);
+  await new Promise((r) => smtp.listen(0, '127.0.0.1', r));
+  const relais = spawn(process.execPath, [path.join(__dirname, '..', '..', 'relais', 'relais.js')], {
+    env: { ...process.env, PORT: String(PORT), HOTE: '127.0.0.1', DONNEES: donnees, COMPTES_CLE: 'cle-essai',
+      SMTP_HOTE: '127.0.0.1', SMTP_PORT: String(smtp.address().port), SMTP_TLS: 'non', SMTP_UTILISATEUR: 'u@essai.fr', SMTP_MDP: 'x', ADRESSE_PUBLIQUE: 'https://relais.essai' },
+    stdio: 'ignore' });
+  t.after(() => { relais.kill(); smtp.close(); fs.rmSync(donnees, { recursive: true, force: true }); });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
+  const post = (route, corps, session) => fetch(`${BASE}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
+
+  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 5 });
+  assert.match(await (await fetch(`${BASE}/`)).text(), /Mes parties/);
+  assert.equal((await post('creer', { id: 'Ka', mdp: 'motdepasse' })).status, 400);
+  assert.equal((await post('creer', { id: 'karruk', mdp: 'court' })).status, 400);
+  let r = await post('creer', { id: 'karruk', mdp: 'motdepasse', email: 'Karruk@Essai.fr' });
+  assert.equal(r.status, 201);
+  const { session } = await r.json();
+  assert.equal((await post('creer', { id: 'autre', mdp: 'motdepasse', email: 'karruk@essai.fr' })).status, 409);
+
+  const partie = { chemin: '/la-crypte/', jeton: 'j'.repeat(24), campagne: 'La crypte', perso: 'Karruk' };
+  assert.equal((await post('parties', { ajouter: partie })).status, 401);
+  r = await post('parties', { ajouter: partie }, session);
+  assert.deepEqual([...(await r.json()).compte.parties].map((p) => p.campagne), ['La crypte']);
+  assert.equal((await post('parties', { ajouter: { ...partie, chemin: '../x' } }, session)).status, 400);
+  // Sur le disque : l'empreinte du mot de passe, la liste chiffrée (ni le nom de la campagne ni le jeton).
+  const disque = fs.readFileSync(path.join(donnees, 'comptes.json'), 'utf8');
+  assert.ok(!disque.includes('motdepasse') && !disque.includes('La crypte') && !disque.includes('jjjjjjjj'));
+
+  assert.equal((await post('connexion', { id: 'karruk', mdp: 'mauvais!' })).status, 401);
+  r = await post('connexion', { id: 'karruk@essai.fr', mdp: 'motdepasse' });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).compte.parties.length, 1);
+
+  // Mot de passe oublié : le lien du mail ouvre un nouveau mot de passe, la liste reste.
+  assert.equal((await post('oubli', { id: 'inconnu' })).status, 200);
+  assert.equal((await post('oubli', { id: 'karruk' })).status, 200);
+  for (let i = 0; i < 50 && !recus.length; i++) await attendre(100);
+  assert.equal(recus.length, 1);
+  const corps = Buffer.from(recus[0].split('\n\n').slice(1).join('').replace(/\s/g, ''), 'base64').toString('utf8');
+  const jeton = corps.match(/https:\/\/relais\.essai\/\?reinit=([A-Za-z0-9_-]+)/)[1];
+  r = await post('reinit', { jeton, mdp: 'nouveaumdp' });
+  assert.equal(r.status, 200);
+  assert.equal((await r.json()).compte.parties[0].perso, 'Karruk');
+  assert.equal((await post('reinit', { jeton, mdp: 'encoreun1' })).status, 410);
+  assert.equal((await fetch(`${BASE}/comptes/moi`, { headers: { Authorization: `Bearer ${session}` } })).status, 401, 'les anciennes sessions sont fermées');
+  assert.equal((await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' })).status, 200);
+});

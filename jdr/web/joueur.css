@@ -185,3 +185,4 @@ body.panneau-gauche #table > .separateur { order: -1; }
 .reglage-son { position: fixed; z-index: 60; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 10px; background: rgba(30, 31, 40, .94); backdrop-filter: blur(30px) saturate(150%); box-shadow: var(--shadow); animation: pop .1s ease-out; }
 .reglage-son input[type=range] { width: 150px; accent-color: var(--accent); }
 .reglage-son b { min-width: 38px; text-align: right; color: var(--text-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+#lien-parties { text-decoration: none; }

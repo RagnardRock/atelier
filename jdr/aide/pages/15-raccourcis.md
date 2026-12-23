@@ -48,7 +48,7 @@ V choisir · N note · T texte · F cadre · L relier · P crayon · S surligneu
 | --- | --- |
 | Un joueur de la maison n’arrive pas à se connecter | Il doit être sur le même réseau. Autoriser Völva dans le pare-feu Windows (réseau privé). |
 | « Les ports 7790 à 7800 sont déjà pris » | Un autre Völva (ou un autre programme) tourne déjà. Le fermer. |
-| Le lien Internet ne marche pas | Vérifier l’adresse et la clé du relais dans les Réglages, et que `/sante` du relais répond en version 4. |
+| Le lien Internet ne marche pas | Vérifier l’adresse et la clé du relais dans les Réglages, et que `/sante` du relais répond en version 5. |
 | « Le relais ne répond plus » | Völva essaie de revenir seul. Les joueurs se reconnectent ensuite d’eux-mêmes. |
 | Les joueurs arrivent dans une autre campagne | L’accueil suit la campagne ouverte. Ouvrir la bonne campagne, puis rouvrir l’accueil. |
 | Un joueur ne voit rien sur la carte | Brouillard actif et rien de révélé ; ou son pion n’est pas sur la scène ; ou il n’a pas de fiche attribuée. |
