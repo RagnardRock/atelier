@@ -165,9 +165,9 @@
       blocs: FicheHtml.blocs(f, agir, urlMedia),
       feuilles: $$('link[rel=stylesheet]').map((l) => l.href),
     });
-    const haut = z.scrollTop;
-    z.replaceChildren(hote, mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style')));
-    z.scrollTop = haut;
+    // La boîte de la fiche reste dans la page (la retirer puis la remettre recharge ses feuilles de style).
+    const pied = mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style'));
+    if (z.firstChild === hote) { while (hote.nextSibling) hote.nextSibling.remove(); if (pied) z.append(pied); } else z.replaceChildren(hote, pied);
   }
   // Le joueur habille sa fiche : son CSS s'ajoute à celui du MJ (rien qui sorte de la fiche).
   let styleEssai = null;
