@@ -154,7 +154,10 @@ const App = (() => {
 
   async function ouvrir(dossier) {
     ecrire.maintenant();
+    const avant = etat.camp && !etat.camp.meta.bibliotheque ? { dossier: etat.camp.dossier, nom: etat.camp.meta.nom } : null;
     const c = await api.ouvrirCampagne(dossier);
+    // Völva 0.8 : depuis une campagne, la bibliothèque du MJ garde un bouton pour y revenir.
+    etat.retour = c.meta?.bibliotheque ? (avant || etat.retour || null) : null;
     for (const t of histoire.minuteries.values()) clearTimeout(t);
     Object.assign(histoire, { annuler: [], refaire: [], photos: new Map(), minuteries: new Map() });
     etat.camp = {
@@ -191,6 +194,8 @@ const App = (() => {
     $('#camp-titre').hidden = false;
     $('#recherche-cadre').hidden = false;
     $('#btn-seance').hidden = bibliotheque;
+    $('#btn-retour').hidden = !(bibliotheque && etat.retour);
+    if (etat.retour) $('#btn-retour').title = `Revenir à ${etat.retour.nom}`;
     rafraichir();
   }
 
@@ -1327,6 +1332,7 @@ const App = (() => {
     });
     for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
     $('#btn-fermer').addEventListener('click', () => fermer());
+    $('#btn-retour').addEventListener('click', () => { if (etat.retour) ouvrir(etat.retour.dossier).catch(erreur); });
     $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
     $('#btn-sauvegardes').addEventListener('click', () => fenetreSauvegardes().catch(erreur));
     $('#btn-exporter').addEventListener('click', async () => {

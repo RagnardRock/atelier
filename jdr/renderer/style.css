@@ -12,7 +12,7 @@
 #recherche-cadre kbd { margin: 0; }
 .title-actions { margin-left: 0; gap: 4px; }
 #recherche-cadre[hidden] + .title-actions { margin-left: auto; }
-#btn-seance { margin-right: 6px; }
+#btn-seance { margin-right: 6px; white-space: nowrap; flex-shrink: 0; }
 #btn-seance:disabled { opacity: 0.45; cursor: default; filter: none; }
 #btn-update.available::after { content: ""; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 @media (max-width: 1100px) { #recherche-cadre kbd { display: none; } #camp-titre { max-width: 160px; } }
@@ -43,6 +43,8 @@
 .section:hover { background: var(--hover); color: var(--text-strong); }
 .section.on { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--text-strong); }
 .section.on .codicon { color: var(--accent); }
+#btn-retour[hidden] { display: none; }
+#btn-retour { margin-bottom: 6px; color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .section.discret { height: 32px; color: var(--muted); font-size: 12px; }
 @media (max-width: 1100px) { #sections { width: 52px; } .section, .section.discret { font-size: 0; justify-content: center; padding: 0; } .section .codicon { font-size: 17px; } }
 .vue { flex: 1; display: flex; gap: 8px; min-width: 0; min-height: 0; }
@@ -239,7 +241,9 @@
 
 /* --- Joueurs --- */
 .page-joueurs { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; }
-.lien-joueurs { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.lien-joueurs { display: flex; align-items: center; gap: 6px; margin: 4px 0; min-width: 0; flex-wrap: wrap; }
+.lien-joueurs code { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lien-joueurs .button, .lien-joueurs .codicon { flex-shrink: 0; }
 .lien-joueurs input { flex: 1; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .proposition { padding: 8px 10px; margin: 6px 0; border: 1px solid var(--plate-border); border-radius: 9px; background: rgba(255,255,255,.03); }
 .proposition b { color: var(--text-strong); }

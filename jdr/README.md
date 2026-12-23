@@ -121,6 +121,9 @@ npm start
   coupe dans le chat du MJ et dans le menu du son des joueurs.
 - **Sur téléphone** : la carte prend l'écran, le panneau devient un tiroir (replié, moitié, plein :
   la poignée ou l'onglet ouvert), deux doigts zooment, les touches sont plus grandes.
+- **Un lien court** : par le relais, le lien de la campagne est `https://<ton relais>/<nom-de-la-campagne>`
+  (il faut le relais à jour, `/sante` en version 3). À la maison, une seule adresse locale (celle de la
+  vraie carte réseau). La bibliothèque du MJ ouverte depuis une campagne a un bouton Retour.
 - Essayé à plusieurs : relais local, trois joueurs en même temps (dont un téléphone).
 
 ## Raccourcis

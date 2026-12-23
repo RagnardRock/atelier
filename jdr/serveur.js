@@ -64,10 +64,18 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
   let prevenirMinuterie = null;
   const prevenir = () => { clearTimeout(prevenirMinuterie); prevenirMinuterie = setTimeout(() => versMj('etat', etat()), 30); };
 
+  // Völva 0.8 : une seule adresse, celle de la vraie carte réseau (pas celles de WSL, Hyper-V, VirtualBox, VPN…).
   function adresses() {
+    const virtuelle = /vethernet|virtual|vmware|vbox|wsl|hyper-v|docker|loopback|tailscale|zerotier|hamachi|radmin|vpn|tap|tun|bluetooth/i;
     const out = [];
-    for (const l of Object.values(os.networkInterfaces())) for (const a of l || []) if (a.family === 'IPv4' && !a.internal) out.push(a.address);
-    return out.length ? out : ['127.0.0.1'];
+    for (const [nom, l] of Object.entries(os.networkInterfaces())) for (const a of l || []) {
+      if (a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.internal || a.address.startsWith('169.254.')) continue;
+      const rang = (virtuelle.test(nom) ? 10 : 0) + (/^192\.168\./.test(a.address) ? 0 : /^10\./.test(a.address) ? 1 : /^172\.(1[6-9]|2\d|3[01])\./.test(a.address) ? 2 : 3);
+      out.push({ adresse: a.address, rang });
+    }
+    out.sort((x, y) => x.rang - y.rang);
+    return out.length ? [out[0].adresse] : ['127.0.0.1'];
   }
 
   // --- Réponses ---
@@ -137,7 +145,7 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     const url = new URL(req.url, 'http://volva');
     const p = url.pathname;
     const viaRelais = egal(req.headers['x-relais'], secretLocal);
-    const racine = viaRelais && /^\/p\/[A-Za-z0-9_-]{4,32}$/.test(String(req.headers['x-relais-racine'] || '')) ? String(req.headers['x-relais-racine']) : '';
+    const racine = viaRelais && /^(\/[A-Za-z0-9._-]+)*\/p\/[A-Za-z0-9_-]{4,32}$/.test(String(req.headers['x-relais-racine'] || '')) ? String(req.headers['x-relais-racine']) : '';
     const ip = viaRelais ? `relais:${String(req.headers['x-relais-ip'] || '?').slice(0, 64)}` : (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
@@ -319,7 +327,7 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
   const client = creerRelais({ log, perdu: () => versMj('relais', { perdu: true }), lienChange: (lien) => { if (relais) relais.lien = lien; prevenir(); } });
   async function ouvrirRelais({ adresse, cle = '', secretCampagne }) {
     if (!serveur) throw new Error('Ouvre d\'abord la séance.');
-    const r = await client.ouvrir({ adresse, cle, port, secretLocal, campagne: { id: campagne.id, secret: secretCampagne } });
+    const r = await client.ouvrir({ adresse, cle, port, secretLocal, campagne: { id: campagne.id, nom: campagne.nom, secret: secretCampagne } });
     relais = { lien: r.lien, fixe: r.fixe, fermer: () => { client.fermer(); relais = null; prevenir(); } };
     prevenir();
     return r;

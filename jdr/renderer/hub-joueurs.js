@@ -82,8 +82,8 @@ const VueJoueurs = (() => {
     const accueil = S.ouvert
       ? [
         el('p', { className: 'aide' }, Seance.enCours ? 'La séance est en cours.' : 'L\'accueil est ouvert : les joueurs peuvent se connecter, voir leur fiche ou créer leur personnage.'),
-        r.relais ? el('div', { className: 'lien-joueurs' }, ico('globe'), el('code', {}, r.relais), el('button', { className: 'button small primary', onclick: () => copier(r.relais) }, ico('copy'), 'Copier')) : '',
-        ...r.liens.map((l) => el('div', { className: 'lien-joueurs' }, ico('home'), el('code', {}, l), el('button', { className: 'button small', onclick: () => copier(l) }, ico('copy'), 'Copier'), el('small', {}, 'même réseau (maison)'))),
+        r.relais ? el('div', { className: 'lien-joueurs' }, ico('globe'), el('code', { title: r.relais }, r.relais), el('button', { className: 'button small primary', onclick: () => copier(r.relais) }, ico('copy'), 'Copier')) : '',
+        ...r.liens.map((l) => el('div', { className: 'lien-joueurs' }, ico('home'), el('code', { title: l }, l), el('button', { className: 'button small', onclick: () => copier(l) }, ico('copy'), 'Copier'), el('small', {}, 'même réseau (maison)'))),
         el('div', { className: 'ajouts' },
           !r.relais ? el('button', { className: 'button small primary', onclick: () => Seance.ouvrirRelais().catch(ctx.erreur) }, ico('globe'), 'Ouvrir le lien Internet (relais)') : '',
           !Seance.enCours ? el('button', { className: 'button small', onclick: async () => { await Seance.fermerServeur(); ctx.rafraichir(); } }, ico('debug-stop'), 'Fermer l\'accueil') : ''),
