@@ -96,7 +96,7 @@ async function ecrireAtomique(chemin, texte) {
 }
 
 // --- Campagnes ---
-const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias', 'cartes', 'scenes', 'seances'];
+const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias', 'cartes', 'scenes', 'seances', 'tableaux'];
 // Les fichiers seuls d'une campagne (règles, modèle de fiche, macros).
 const FICHIERS_SEULS = ['regles', 'modeles', 'macros'];
 const ID = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
@@ -198,6 +198,7 @@ handle('campagne:ouvrir', async (_e, dossier) => {
   const cartes = await lireDossier('cartes', '.json', json);
   const scenes = await lireDossier('scenes', '.json', json);
   const seances = await lireDossier('seances', '.json', json);
+  const tableaux = await lireDossier('tableaux', '.json', json);
   const seuls = {};
   for (const f of FICHIERS_SEULS) seuls[f] = await lireJson(path.join(full, `${f}.json`), null);
   // Un identifiant stable pour la campagne (sa salle fixe sur le relais, ses joueurs connus).
@@ -213,7 +214,7 @@ handle('campagne:ouvrir', async (_e, dossier) => {
     if (!stat || !stat.isFile()) continue;
     medias.push({ fichier: f, taille: stat.size, maj: stat.mtimeMs, ...(rangement[f] || {}) });
   }
-  return { dossier: full, meta, fiches, tables, notes, medias, cartes, scenes, seances, ...seuls };
+  return { dossier: full, meta, fiches, tables, notes, medias, cartes, scenes, seances, tableaux, ...seuls };
 });
 
 handle('campagne:ecrireMeta', async (_e, meta) => {
@@ -225,7 +226,7 @@ function exigerCampagne() {
   if (!campagne) throw new Error('Aucune campagne ouverte');
 }
 // Le chemin d'un élément de la bibliothèque, toujours dans la campagne ouverte.
-const EXT = { fiches: '.json', tables: '.json', notes: '.md', cartes: '.json', scenes: '.json', seances: '.json' };
+const EXT = { fiches: '.json', tables: '.json', notes: '.md', cartes: '.json', scenes: '.json', seances: '.json', tableaux: '.json' };
 function cheminElement(sorte, id) {
   exigerCampagne();
   if (!EXT[sorte]) throw new Error(`Sorte inconnue : ${sorte}`);

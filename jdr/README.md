@@ -56,6 +56,9 @@ npm start
   brouillard, vision bloquée par les murs et portes, pions cachés, santé en mots pour les autres pions.
   Les joueurs déplacent leur pion, mesurent, signalent, lancent leurs jets et macros, modifient leur
   fiche, discutent, et peuvent **créer leur personnage** par le lien (le MJ le valide).
+- **Tableaux** : un tableau blanc pour le MJ (thinking board). Notes, textes, cadres, fiches /
+  notes / tables / images glissées depuis la bibliothèque, liens fléchés avec un texte, crayon,
+  surligneur, entourer, gomme, couleurs, Ctrl+Z. Double-clic sur le fond : une note.
 - **Confort** (0.5) : glisser fiches et médias de la bibliothèque sur la carte, musique synchronisée,
   initiative, documents montrés aux joueurs, gabarits, règle partagée, Ctrl+Z / Ctrl+Y, journal de
   séance, revenir au hub pendant la séance.
@@ -78,6 +81,7 @@ tables/<id>.json     une table aléatoire par fichier
 cartes/<id>.json     une carte (image, grille, murs, portes, pièces, décors)
 scenes/<id>.json     une scène (carte, pions, brouillard, musique, initiative)
 seances/<id>.json    une séance (scènes dans l'ordre, journal, notes)
+tableaux/<id>.json   un tableau blanc (cartes, liens, traits)
 regles.json          règles de la campagne · modeles.json : modèle de fiche · macros.json
 medias/              les fichiers tels quels + medias.json (dossier, tags, visibilité, nom affiché)
 ```
@@ -86,5 +90,5 @@ Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`).
 
 ## Les étapes suivantes
 
-Tableau blanc (thinking board) · 0.6 import Tafl/Saga, export, bibliothèque du MJ et Loki · 0.7 enregistrement audio et transcription · 1.0 première
+Tableaux pour les joueurs (et partage) · fiches en HTML stylisables · équipe · tableau de bord · 0.6 import Tafl/Saga, export, bibliothèque du MJ et Loki · 0.7 enregistrement audio et transcription · 1.0 première
 vraie séance.

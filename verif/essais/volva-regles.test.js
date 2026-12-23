@@ -117,3 +117,23 @@ test('Völva : murs, portes, grille et scènes reportées', () => {
   assert.deepEqual([...r.seance.scenes], ['a']);
   assert.deepEqual([...r.suivante.scenes], ['b', 'c', 'd']);
 });
+
+test('Völva : le tableau blanc (liens entre cartes, traits, gomme)', () => {
+  const { Tableau: T } = charger('jdr/renderer', ['tableau.js']);
+  const t = T.norm({ elements: [{ id: 'a', sorte: 'note', x: 0, y: 0, l: 100, h: 50 }, { id: 'b', sorte: 'ref', ref: 'fiches:ysolde', x: 300, y: 0, l: 100, h: 50 }, { sorte: 'inconnue' }],
+    liens: [{ de: 'a', a: 'zz' }], traits: [{ sorte: 'crayon', points: [[0, 0]] }, { sorte: 'cercle', x: 0, y: 200, l: 100, h: 50 }] });
+  assert.equal(t.elements.length, 3);
+  assert.equal(t.elements[2].sorte, 'note', 'une sorte inconnue devient une note');
+  assert.equal(t.liens.length, 0, 'un lien vers une carte absente est retiré');
+  assert.equal(t.traits.length, 1, 'un trait d\'un seul point est retiré');
+  assert.ok(T.relier(t, 'a', 'b'));
+  assert.equal(T.relier(t, 'b', 'a'), null, 'pas deux liens entre les mêmes cartes');
+  const [p, q] = T.segment(t.elements[0], t.elements[1]);
+  assert.deepEqual([...p], [100, 25]); assert.deepEqual([...q], [300, 25]);
+  assert.equal(T.traitA(t, 100, 225)?.sorte, 'cercle', 'on touche le bord du cercle');
+  assert.equal(T.traitA(t, 50, 225), null, 'pas son milieu');
+  assert.ok(T.alleger([[0, 0], [1, 0], [2, 0], [10, 0], [11, 1]]).length <= 4);
+  T.retirer(t, 'a');
+  assert.equal(t.liens.length, 0, 'retirer une carte retire ses liens');
+  assert.deepEqual({ ...T.cadreTout(t) }, { x: 0, y: 0, l: 400, h: 250 });
+});

@@ -167,6 +167,7 @@ const App = (() => {
     camp.cartes = (c.cartes || []).map((x) => ({ ...Carte.normCarte(x), id: x.id }));
     camp.scenes = (c.scenes || []).map((x) => ({ ...Carte.normScene(x), id: x.id }));
     camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
+    camp.tableaux = (c.tableaux || []).map((x) => ({ ...Tableau.norm(x), id: x.id }));
     Object.assign(etat, { vue: 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
     $('#recherche').value = '';
     $('#accueil').hidden = true;
@@ -357,7 +358,7 @@ const App = (() => {
   }
 
   // Les sections dans leurs propres fichiers (hub-*.js).
-  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, joueurs: VueJoueurs };
+  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, tableaux: VueTableaux, joueurs: VueJoueurs };
 
   // --- Accueil de la campagne ---
   function vueAccueil() {
@@ -793,7 +794,7 @@ const App = (() => {
       return;
     }
     if (saisie) return;
-    if (ev.key === 'Delete' && etat.sel) { const e = trouver(etat.sel); if (e) supprimer(e).catch(erreur); }
+    if (ev.key === 'Delete' && etat.sel && etat.vue === 'biblio') { const e = trouver(etat.sel); if (e) supprimer(e).catch(erreur); }
   }
 
   const ACCENTS = ['#a78bfa', '#5ad1e6', '#ff7a3d', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];

@@ -40,7 +40,7 @@ l'interface d'un outil dans un bac à sable Node, comme le fait la page.
 - `volva-regles.test.js` : Völva. Formules et dés (garder les meilleurs, @variables, fonctions), variables
   d'une fiche selon les règles et le modèle (boucle refusée), macro en blocs (choix, si, répéter,
   changer la fiche), ce qu'un joueur reçoit de la scène (brouillard, murs, pions cachés, PV), portes,
-  grille et scènes reportées.
+  grille, scènes reportées, et le tableau blanc (liens, traits, gomme).
 - `edda-formats.test.js` : un document enregistré puis rouvert en Word, OpenDocument, RTF, Markdown
   et HTML garde son texte, gras, italique, titres, listes et tableau (dans Chromium, car les formats
   ont besoin d'une vraie page).
