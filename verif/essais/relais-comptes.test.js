@@ -79,5 +79,32 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   assert.equal((await r.json()).compte.parties[0].perso, 'Karruk');
   assert.equal((await post('reinit', { jeton, mdp: 'encoreun1' })).status, 410);
   assert.equal((await fetch(`${BASE}/comptes/moi`, { headers: { Authorization: `Bearer ${session}` } })).status, 401, 'les anciennes sessions sont fermées');
-  assert.equal((await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' })).status, 200);
+  r = await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' });
+  assert.equal(r.status, 200);
+  const s2 = (await r.json()).session;
+
+  // Une partie retirée ne revient pas depuis un appareil qui la garde ; elle revient si le joueur rouvre son lien.
+  r = await post('parties', { oublier: '/la-crypte/' }, s2);
+  let c = (await r.json()).compte;
+  assert.equal(c.parties.length, 0);
+  assert.equal(c.oubliees[0].chemin, '/la-crypte/');
+  c = (await (await post('parties', { ajouter: partie, appareil: true }, s2)).json()).compte;
+  assert.equal(c.parties.length, 0, 'pas de retour depuis la liste de l\'appareil');
+  c = (await (await post('parties', { ajouter: partie }, s2)).json()).compte;
+  assert.equal(c.parties.length, 1);
+  assert.equal(c.oubliees.length, 0);
+
+  // Les appareils connectés : on en ferme un, puis tous les autres. Puis un nouvel identifiant.
+  const s3 = (await (await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' })).json()).session;
+  c = (await (await fetch(`${BASE}/comptes/moi`, { headers: { Authorization: `Bearer ${s3}` } })).json()).compte;
+  assert.equal(c.sessions.length, 3);
+  assert.equal(c.sessions.filter((x) => x.actuelle).length, 1);
+  const autre = c.sessions.find((x) => !x.actuelle);
+  c = (await (await post('sessions', { fermer: autre.id }, s3)).json()).compte;
+  assert.equal(c.sessions.length, 2);
+  c = (await (await post('sessions', { autres: true }, s3)).json()).compte;
+  assert.equal(c.sessions.length, 1);
+  assert.equal((await post('reglages', { mdp: 'nouveaumdp', identifiant: 'karruk-le-wookie' }, s3)).status, 200);
+  assert.equal((await post('connexion', { id: 'karruk-le-wookie', mdp: 'nouveaumdp' })).status, 200);
+  assert.equal((await post('connexion', { id: 'karruk', mdp: 'nouveaumdp' })).status, 401);
 });

@@ -26,6 +26,8 @@ Un joueur qui suit plusieurs campagnes n’a pas à garder tous les liens. L’a
 - Une campagne rejointe par le lien s’ajoute toute seule au compte.
 - **Ouvrir** le fait entrer sans retaper son prénom, même depuis un autre appareil.
 - Mot de passe oublié : un lien part par mail (si le relais sait envoyer des mails et que le compte a un e-mail). La liste est gardée.
+- Chaque carte montre la couverture de la campagne (choisie dans l’Accueil de Völva), le portrait du personnage, et « Table ouverte » quand le MJ a ouvert le lien Internet.
+- **Mon compte** : photo, identifiant, e-mail, mot de passe, appareils connectés, parties retirées (à remettre), suppression.
 - Le MJ ne voit pas les comptes. Il accepte toujours chaque joueur une fois, comme avant.
 
 Les mots de passe ne sont pas gardés en clair, et les listes sont chiffrées sur le relais.

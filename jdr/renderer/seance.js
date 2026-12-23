@@ -208,10 +208,12 @@ const Seance = (() => {
     };
   }
   const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id));
+  // L'image de couverture de la campagne (accueil de Völva) : la page « Mes parties » du joueur la montre.
+  const couverture = () => { const f = camp().meta.couverture; return f && camp().medias.some((m) => m.fichier === f) ? f : ''; };
   function etatJeu(c) {
     const props = (camp().meta.propositions || []).filter((p) => p.client === c.id || p.nom.toLowerCase() === c.nom.toLowerCase());
     return {
-      campagne: camp().meta.nom, enSeance: Boolean(S.seance), seance: S.seance?.nom || '', scene: sceneDuClient(c.id)?.nom || '',
+      campagne: camp().meta.nom, couverture: couverture(), enSeance: Boolean(S.seance), seance: S.seance?.nom || '', scene: sceneDuClient(c.id)?.nom || '',
       creation: !c.fiche ? { caracs: camp().regles.caracs, proposition: props.length > 0 } : null,
       tour: S.scene?.initiative.actif ? actifInitiative()?.fiche === c.fiche && Boolean(c.fiche) : false,
       // Sa boîte au coffre de la campagne : sa page la garde pour relire sa copie entre deux séances.
@@ -224,6 +226,7 @@ const Seance = (() => {
     if (S.document) f.push(S.document.fichier);
     const fiche = ficheDe(c.fiche);
     if (fiche?.image) f.push(fiche.image);
+    if (couverture()) f.push(couverture());
     for (const r of Object.values(refsPour(c))) if (r.image) f.push(r.image);
     for (const d of documentsPour(c)) { if (d.fichier) f.push(d.fichier); if (d.image) f.push(d.image); }
     api.seancePermettre(c.id, f);

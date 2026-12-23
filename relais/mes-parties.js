@@ -20,6 +20,11 @@
     croix: '<path d="M4 4l8 8M12 4l-8 8"/>',
     carte: '<path d="M2 4l4-1.5 4 1.5 4-1.5v9.5l-4 1.5-4-1.5-4 1.5zM6 2.5v9.5M10 4v9.5"/>',
     cle: '<circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.3 8.7 13 3M11 5l1.5 1.5M9.5 6.5 11 8"/>',
+    profil: '<circle cx="8" cy="5.5" r="2.8"/><path d="M2.8 14c.6-2.8 2.7-4.3 5.2-4.3s4.6 1.5 5.2 4.3"/>',
+    appareils: '<rect x="1.5" y="3" width="9" height="7" rx="1"/><path d="M4 13h4M6 10v3"/><rect x="11.5" y="5.5" width="3.5" height="7.5" rx=".8"/>',
+    corbeille: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>',
+    retour: '<path d="M10 3 5 8l5 5"/>',
+    archive: '<rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 8.5h3"/>',
   };
   const ico = (nom) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = TRACES[nom]; return s; };
 
@@ -46,7 +51,7 @@
       if (!jeton || !/\/$/.test(chemin)) continue;
       let meta = {};
       try { meta = JSON.parse(localStorage.getItem(`volva-partie:${chemin}`) || '{}') || {}; } catch { /* rien */ }
-      out.push({ chemin, jeton, campagne: meta.campagne || '', perso: meta.perso || '', joueur: meta.joueur || localStorage.getItem('volva-nom') || '', local: true });
+      out.push({ chemin, jeton, campagne: meta.campagne || '', perso: meta.perso || '', joueur: meta.joueur || localStorage.getItem('volva-nom') || '', couverture: meta.couverture || '', portrait: meta.portrait || '', local: true });
     }
     return out;
   }
@@ -66,13 +71,13 @@
     return `le ${new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`;
   };
 
-  function barre() {
+  function barre(vue = 'parties') {
     const c = etat.compte;
     $('#moi').hidden = !c;
-    $('#recherche').hidden = !c || c.parties.length < 4;
-    $('#sous-titre').textContent = 'Mes parties';
-    if (c) { $('#moi-nom').textContent = c.id; $('#moi-initiale').textContent = c.id[0].toUpperCase(); }
-    if (!c) $('#reglages')?.remove();
+    $('#recherche').hidden = !c || vue !== 'parties' || c.parties.length < 4;
+    $('#sous-titre').textContent = vue === 'compte' ? 'Mon compte' : 'Mes parties';
+    $('#btn-compte').classList.toggle('on', vue === 'compte');
+    if (c) { $('#moi-nom').textContent = c.id; remplirAvatar($('#moi-initiale'), c); }
   }
 
   // --- Pas connecté : connexion, création, mot de passe oublié ---
@@ -113,8 +118,7 @@
     const locales = partiesLocales();
     zone.replaceChildren(el('section', { className: 'accueil' },
       el('img', { className: 'logo', src: $('#marque img').src, alt: '' }),
-      el('h1', {}, 'Mes parties'),
-      el('p', { className: 'sous' }, 'Toutes tes campagnes au même endroit, sur ton téléphone comme sur ton PC.'),
+      el('h1', { style: 'margin-bottom:22px' }, 'Mes parties'),
       el('div', { className: 'plaque formulaire' }, onglets, corps, erreur)),
     locales.length ? el('main', { style: 'padding-top:0' }, titreSection('Sur cet appareil', locales.length), el('p', { className: 'aide' }, 'Elles rejoindront ton compte dès que tu te connectes.'), grille(locales)) : '');
     zone.querySelector('input')?.focus();
@@ -137,7 +141,8 @@
     etat.compte = r.compte;
     // Les parties de ce navigateur rejoignent le compte.
     const connues = new Set(r.compte.parties.map((p) => p.chemin));
-    for (const p of partiesLocales()) if (!connues.has(p.chemin)) { try { etat.compte = (await api('parties', { ajouter: p })).compte; } catch { /* tant pis */ } }
+    for (const p of partiesLocales()) if (!connues.has(p.chemin)) { try { const { local, ...x } = p; etat.compte = (await api('parties', { ajouter: x, appareil: true })).compte; } catch { /* tant pis */ } }
+    if (location.hash) history.replaceState(null, '', location.pathname);
     ecranParties();
   }
 
@@ -145,7 +150,11 @@
   const titreSection = (texte, nb) => el('h2', { className: 'titre-section' }, texte, el('span', { className: 'nb' }, String(nb)));
   function carte(p) {
     const nom = nomDe(p);
-    const vignette = el('div', { className: 'vignette' }, el('b', {}, (nom[0] || 'ᚹ').toUpperCase()), el('span', { className: 'jouer' }, ico('jouer')));
+    const vignette = el('div', { className: `vignette${p.couverture ? ' image' : ''}` },
+      p.couverture ? el('img', { className: 'couverture', src: p.couverture, alt: '' }) : el('b', {}, (nom[0] || 'ᚹ').toUpperCase()),
+      p.direct ? el('span', { className: 'direct' }, el('i'), 'Table ouverte') : '',
+      p.portrait ? el('img', { className: 'portrait', src: p.portrait, alt: '', title: p.perso }) : '',
+      el('span', { className: 'jouer' }, ico('jouer')));
     vignette.style.setProperty('--t', teinte(nom));
     const qui = [p.perso, p.joueur && p.joueur !== p.perso ? `joué par ${p.joueur}` : ''].filter(Boolean).join(' · ');
     const c = el('div', { className: 'carte', tabIndex: 0, title: `Ouvrir ${nom}`, onclick: () => ouvrir(p), onkeydown: (ev) => { if (ev.key === 'Enter') ouvrir(p); } },
@@ -153,7 +162,8 @@
       el('span', { className: `carte-sorte${p.local ? ' local' : ''}` }, p.local ? 'Sur cet appareil' : 'Campagne'),
       el('span', { className: 'carte-nom' }, nom),
       el('span', { className: 'carte-ligne' }, qui || 'Pas encore de personnage'),
-      el('span', { className: 'carte-ligne' }, p.vu ? `Ouverte ${quand(p.vu)}` : p.chemin));
+      el('span', { className: 'carte-ligne' }, [p.seances ? `${p.seances} séance${p.seances > 1 ? 's' : ''}` : '', p.vu ? `ouverte ${quand(p.vu)}` : ''].filter(Boolean).join(' · ').replace(/^o/, 'O') || p.chemin));
+    if (p.direct) c.classList.add('en-direct');
     if (etat.compte && !p.local) {
       c.append(el('button', { className: 'icon-button retirer', title: 'Retirer de mes parties (le MJ, lui, ne t\'oublie pas)', onclick: async (ev) => {
         ev.stopPropagation();
@@ -163,59 +173,173 @@
     }
     return c;
   }
+  // L'en-tête : la photo, un bonjour, et ce que le joueur a en cours.
+  function accueil(c) {
+    const photo = el('a', { className: 'pastille grande', href: '#compte', title: 'Mon compte' });
+    remplirAvatar(photo, c);
+    const h = new Date().getHours();
+    const seances = c.parties.reduce((n, p) => n + (p.seances || 0), 0);
+    const direct = c.parties.filter((p) => p.direct).length;
+    const chiffre = (n, un, plusieurs) => el('span', { className: 'chiffre' }, el('b', {}, String(n)), ` ${n > 1 ? plusieurs : un}`);
+    return el('section', { className: 'plaque bonjour' }, photo,
+      el('div', { className: 'bonjour-texte' },
+        el('h1', {}, `${h >= 5 && h < 18 ? 'Bonjour' : 'Bonsoir'}, ${c.id}`),
+        el('div', { className: 'chiffres' }, chiffre(c.parties.length, 'partie', 'parties'), seances ? chiffre(seances, 'séance jouée', 'séances jouées') : '',
+          direct ? el('span', { className: 'chiffre vert' }, el('i'), el('b', {}, String(direct)), ` table${direct > 1 ? 's' : ''} ouverte${direct > 1 ? 's' : ''}`) : '')),
+      c.email ? '' : el('a', { className: 'compte', href: '#compte' }, 'Ajoute un e-mail pour ne pas perdre ton compte'));
+  }
+  // Les tables qui s'ouvrent : la liste se met à jour toute seule.
+  setInterval(async () => {
+    if (!etat.compte || location.hash === '#compte' || document.hidden) return;
+    try {
+      const avant = JSON.stringify(etat.compte.parties.map((p) => p.direct));
+      etat.compte = (await api('moi', null, 'GET')).compte;
+      if (JSON.stringify(etat.compte.parties.map((p) => p.direct)) !== avant && !document.activeElement?.matches('input')) ecranParties();
+    } catch { /* plus tard */ }
+  }, 30000);
   const grille = (liste) => el('div', { className: 'cartes' }, ...liste.map(carte));
   function ecranParties() {
     const c = etat.compte;
-    barre();
+    barre('parties');
     const f = etat.filtre.trim().toLowerCase();
-    const parties = [...c.parties].sort((a, b) => (b.vu || 0) - (a.vu || 0))
+    const parties = [...c.parties].sort((a, b) => (b.direct - a.direct) || (b.vu || 0) - (a.vu || 0))
       .filter((p) => !f || `${nomDe(p)} ${p.perso} ${p.joueur}`.toLowerCase().includes(f));
     zone.replaceChildren(el('main', {},
-      el('div', { className: 'entete' }, el('h1', {}, 'Mes parties'), el('span', { className: 'espace' }), el('span', { className: 'compte' }, c.email ? '' : 'Ajoute un e-mail dans les réglages pour ne jamais perdre ton compte.')),
+      accueil(c),
       titreSection(f ? 'Trouvées' : 'Tes campagnes', parties.length),
       parties.length ? grille(parties)
         : el('div', { className: 'plaque vide' }, ico('carte'), el('b', {}, f ? 'Aucune campagne ne correspond' : 'Pas encore de campagne'),
-          f ? '' : el('span', {}, 'Ouvre le lien que ton MJ t\'a donné : la partie s\'ajoute ici toute seule.')),
-      el('p', { className: 'pied' }, 'Völva · le MJ garde la main sur sa campagne : il t\'accepte une fois, ensuite tu reviens d\'ici.')));
+          f ? '' : el('span', {}, 'Ouvre le lien que ton MJ t\'a donné : la partie s\'ajoute ici toute seule.'))));
   }
-  // --- Réglages du compte : un panneau sous la barre ---
-  function basculerReglages() {
-    const ouvert = $('#reglages');
-    $('#btn-reglages').classList.toggle('on', !ouvert);
-    if (ouvert) { ouvert.remove(); return; }
-    const c = etat.compte;
+  // La photo de profil, ou l'initiale sur le dégradé de Völva.
+  function remplirAvatar(n, c) {
+    n.replaceChildren(c.avatar ? el('img', { src: c.avatar, alt: '' }) : c.id[0].toUpperCase());
+    n.classList.toggle('photo', Boolean(c.avatar));
+  }
+  // Une image choisie → un carré de 128 px (le centre), en WebP léger.
+  function reduire(fichier) {
+    return new Promise((ok, ko) => {
+      const img = new Image();
+      img.onload = () => {
+        const cote = Math.min(img.naturalWidth, img.naturalHeight);
+        const cv = el('canvas', { width: 128, height: 128 });
+        const g = cv.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (img.naturalWidth - cote) / 2, (img.naturalHeight - cote) / 2, cote, cote, 0, 0, 128, 128);
+        let url = cv.toDataURL('image/webp', 0.85);
+        if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', 0.85);
+        ok(url);
+      };
+      img.onerror = () => ko(new Error('Cette image ne s\'ouvre pas.'));
+      const lecteur = new FileReader();
+      lecteur.onload = () => { img.src = lecteur.result; };
+      lecteur.onerror = img.onerror;
+      lecteur.readAsDataURL(fichier);
+    });
+  }
+  // --- Mon compte : profil, mot de passe, appareils, parties retirées, suppression ---
+  const depuis = quand;
+  function bloc(icone, titre, aide, ...contenu) {
+    return el('section', { className: `plaque bloc${icone === 'corbeille' ? ' danger' : ''}` }, el('h3', {}, ico(icone), titre), aide ? el('p', { className: 'aide' }, aide) : '', ...contenu);
+  }
+  function formulaire(champs, bouton, envoi) {
     const erreur = el('p', { className: 'erreur' });
-    const email = el('input', { className: 'champ', type: 'email', value: c.email || '', autocomplete: 'email' });
-    const nouveau = el('input', { className: 'champ', type: 'password', autocomplete: 'new-password', minLength: 8 });
-    const actuel = el('input', { className: 'champ', type: 'password', autocomplete: 'current-password' });
-    document.body.append(el('section', { id: 'reglages', className: 'plaque' },
-      el('h2', {}, 'Réglages du compte', el('span', { className: 'espace' }), el('button', { className: 'icon-button', title: 'Fermer', onclick: basculerReglages }, ico('croix'))),
-      el('label', {}, 'E-mail (pour un mot de passe oublié)', email),
-      el('label', {}, 'Nouveau mot de passe (vide : il ne change pas)', nouveau),
-      el('label', {}, 'Mot de passe actuel, pour enregistrer', actuel),
-      el('div', { className: 'actions' },
-        el('button', { className: 'button primary', onclick: async () => {
-          erreur.className = 'erreur';
-          try {
-            etat.compte = (await api('reglages', { mdp: actuel.value, email: email.value, ...(nouveau.value ? { nouveau: nouveau.value } : {}) })).compte;
-            erreur.className = 'erreur ok'; erreur.textContent = 'Enregistré.'; actuel.value = ''; nouveau.value = '';
-            ecranParties();
-          } catch (err) { erreur.textContent = err.message; }
-        } }, 'Enregistrer')),
-      erreur,
-      el('hr'),
-      el('button', { className: 'button danger', onclick: async () => {
-        if (!actuel.value) { erreur.className = 'erreur'; erreur.textContent = 'Écris ton mot de passe actuel pour supprimer le compte.'; return; }
-        if (!confirm('Supprimer ton compte ? Tes parties restent ouvertes dans ce navigateur, et tes MJ ne t\'oublient pas.')) return;
-        try { await api('supprimer', { mdp: actuel.value }); localStorage.removeItem(CLE_SESSION); ecranConnexion(); } catch (err) { erreur.className = 'erreur'; erreur.textContent = err.message; }
-      } }, 'Supprimer le compte')));
-    email.focus();
+    const f = el('form', { onsubmit: async (ev) => {
+      ev.preventDefault();
+      erreur.className = 'erreur'; erreur.textContent = '';
+      try { await envoi(); erreur.className = 'erreur ok'; erreur.textContent = 'Enregistré.'; } catch (err) { erreur.textContent = err.message; }
+    } }, ...champs, el('div', { className: 'actions' }, el('button', { className: `button ${bouton[1] || 'primary'}`, type: 'submit' }, bouton[0])), erreur);
+    return f;
   }
-  $('#btn-reglages').addEventListener('click', basculerReglages);
+  const champ = (nom, props) => { const i = el('input', { className: 'champ', ...props }); return [el('label', {}, nom, i), i]; };
+  function ecranCompte() {
+    const c = etat.compte;
+    barre('compte');
+    $('#reglages')?.remove();
+    const maj = (r) => { etat.compte = r.compte; ecranCompte(); };
+
+    const [lId, identifiant] = champ('Identifiant', { value: c.id, autocomplete: 'username', maxLength: 32, pattern: '[a-z0-9][a-z0-9._\\-]{2,31}' });
+    identifiant.addEventListener('input', () => { identifiant.value = identifiant.value.toLowerCase(); });
+    const [lMail, email] = champ('E-mail', { type: 'email', value: c.email || '', autocomplete: 'email', placeholder: 'pour un mot de passe oublié' });
+    const [lMdp1, mdp1] = champ('Mot de passe actuel', { type: 'password', autocomplete: 'current-password', required: true });
+    const photo = el('span', { className: 'pastille grande' });
+    remplirAvatar(photo, c);
+    const choix = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async () => {
+      const f = choix.files[0];
+      choix.value = '';
+      if (!f) return;
+      try { maj(await api('avatar', { avatar: await reduire(f) })); } catch (err) { alert(err.message); }
+    } });
+    const avatar = el('div', { className: 'avatar-choix' }, photo, el('div', { className: 'actions' },
+      el('button', { type: 'button', className: 'button', onclick: () => choix.click() }, c.avatar ? 'Changer la photo' : 'Choisir une photo'),
+      c.avatar ? el('button', { type: 'button', className: 'lien', onclick: async () => maj(await api('avatar', { avatar: '' })) }, 'Retirer') : ''), choix);
+    const profil = formulaire([avatar, lId, lMail, lMdp1], ['Enregistrer'], async () => {
+      const r = await api('reglages', { mdp: mdp1.value, identifiant: identifiant.value, email: email.value });
+      localStorage.setItem(CLE_SESSION, JSON.stringify({ ...session(), id: r.compte.id }));
+      etat.compte = r.compte; mdp1.value = ''; barre('compte');
+    });
+
+    const [lAct, actuel] = champ('Mot de passe actuel', { type: 'password', autocomplete: 'current-password', required: true });
+    const [lNv, nouveau] = champ('Nouveau mot de passe (8 caractères au moins)', { type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
+    const [lConf, confirmer] = champ('Encore une fois', { type: 'password', autocomplete: 'new-password', required: true, minLength: 8 });
+    const motDePasse = formulaire([lAct, lNv, lConf], ['Changer le mot de passe'], async () => {
+      if (nouveau.value !== confirmer.value) throw new Error('Les deux nouveaux mots de passe ne sont pas pareils.');
+      etat.compte = (await api('reglages', { mdp: actuel.value, nouveau: nouveau.value })).compte;
+      actuel.value = nouveau.value = confirmer.value = '';
+      majAppareils();
+    });
+
+    const appareils = el('div');
+    function majAppareils() {
+      const s = etat.compte.sessions || [];
+      appareils.replaceChildren(...s.map((x) => el('div', { className: 'ligne' },
+        el('span', { className: 'texte' }, el('b', {}, x.appareil, x.actuelle ? el('span', { className: 'ici' }, 'cet appareil') : ''),
+          el('small', {}, `Connecté ${depuis(x.cree)} · vu ${depuis(x.vu)}`)),
+        x.actuelle ? '' : el('button', { className: 'button', onclick: async () => { maj(await api('sessions', { fermer: x.id })); } }, 'Déconnecter'))),
+      s.length > 1 ? el('div', { className: 'actions', style: 'margin-top:10px' }, el('button', { className: 'button', onclick: async () => { maj(await api('sessions', { autres: true })); } }, 'Déconnecter tous les autres')) : '');
+    }
+    majAppareils();
+
+    const retirees = c.oubliees || [];
+    const listeRetirees = retirees.length ? el('div', {}, ...retirees.map((x) => el('div', { className: 'ligne' },
+      el('span', { className: 'texte' }, el('b', {}, nomDe(x)), el('small', {}, [x.perso, x.joueur && x.joueur !== x.perso ? `joué par ${x.joueur}` : ''].filter(Boolean).join(' · ') || x.chemin)),
+      el('button', { className: 'button', onclick: async () => { maj(await api('parties', { remettre: x.chemin })); } }, 'Remettre'),
+      el('button', { className: 'icon-button', title: 'Oublier pour de bon', onclick: async () => { maj(await api('parties', { effacer: x.chemin })); } }, ico('croix')))))
+      : el('p', { className: 'aide', style: 'margin:0' }, 'Aucune.');
+
+    const [lSup, mdpSup] = champ('Mot de passe actuel', { type: 'password', autocomplete: 'current-password', required: true });
+    const suppression = formulaire([lSup], ['Supprimer mon compte', 'danger'], async () => {
+      if (!confirm('Supprimer ton compte pour de bon ?')) throw new Error('Rien n\'a été supprimé.');
+      await api('supprimer', { mdp: mdpSup.value });
+      localStorage.removeItem(CLE_SESSION);
+      history.replaceState(null, '', location.pathname);
+      ecranConnexion();
+    });
+
+    zone.replaceChildren(el('main', {},
+      el('a', { className: 'retour', href: '#' }, ico('retour'), 'Mes parties'),
+      el('div', { className: 'entete' }, el('h1', {}, 'Mon compte')),
+      el('div', { className: 'infos-compte' },
+        el('span', {}, 'Identifiant ', el('b', {}, c.id)),
+        el('span', {}, 'Créé ', el('b', {}, depuis(c.cree))),
+        el('span', {}, el('b', {}, String(c.parties.length)), ` partie${c.parties.length > 1 ? 's' : ''}`)),
+      el('div', { className: 'compte-grille' },
+        bloc('profil', 'Profil', '', profil),
+        bloc('cle', 'Mot de passe', '', motDePasse),
+        bloc('appareils', 'Appareils connectés', '', appareils),
+        bloc('archive', 'Parties retirées', '', listeRetirees),
+        bloc('corbeille', 'Supprimer le compte', '', suppression))));
+  }
+  function route() {
+    if (!etat.compte) return;
+    if (location.hash === '#compte') ecranCompte(); else ecranParties();
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener('hashchange', route);
   $('#filtre').addEventListener('input', (ev) => { etat.filtre = ev.target.value; ecranParties(); $('#filtre').focus(); });
   document.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'k' || ev.key === 'f') && !$('#recherche').hidden) { ev.preventDefault(); $('#filtre').focus(); }
-    if (ev.key === 'Escape') $('#reglages') && basculerReglages();
+    if (ev.key === 'Escape' && location.hash === '#compte') location.hash = '';
   });
   $('#btn-deconnexion').addEventListener('click', async () => {
     try { await api('deconnexion'); } catch { /* déjà fermée */ }
@@ -228,7 +352,7 @@
     const reinit = new URLSearchParams(location.search).get('reinit');
     if (reinit) { history.replaceState(null, '', location.pathname); ecranReinit(reinit); return; }
     if (session()?.session) {
-      try { etat.compte = (await api('moi', null, 'GET')).compte; ecranParties(); return; } catch { /* session finie */ }
+      try { etat.compte = (await api('moi', null, 'GET')).compte; route(); return; } catch { /* session finie */ }
     }
     ecranConnexion();
   })();
