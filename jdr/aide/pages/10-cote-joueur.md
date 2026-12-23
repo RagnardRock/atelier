@@ -88,6 +88,8 @@ La carte prend l’écran. Le panneau devient un tiroir à trois hauteurs (repli
 
 Tu suis plusieurs campagnes ? Le bouton compte en haut de la page (ou l’adresse du relais seule) ouvre **Mes parties**. Crée un compte une fois : chaque campagne que tu rejoins s’y ajoute. Sur ton téléphone ou un autre PC, connecte-toi et touche **Ouvrir** : tu reviens à ta place sans retaper ton prénom.
 
+Une carte avec « Table ouverte » : ton MJ a lancé la table, entre. La croix retire une partie de ta liste ; elle ne revient pas toute seule (Mon compte › Parties retirées pour la remettre). Ta photo et tes appareils connectés se gèrent dans **Mon compte** (clic sur ton nom en haut).
+
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
 ## Entre deux séances

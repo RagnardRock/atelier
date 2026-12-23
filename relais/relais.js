@@ -351,10 +351,17 @@ const essais = new Map();
 function trop(cle, max, duree) { const t = Date.now(); const l = (essais.get(cle) || []).filter((x) => t - x < duree); essais.set(cle, l); return l.length >= max; }
 const noter = (cle) => { (essais.get(cle) || essais.set(cle, []).get(cle)).push(Date.now()); };
 setInterval(() => { const t = Date.now(); for (const [k, l] of essais) if (!l.some((x) => t - x < 86400e3)) essais.delete(k); }, 600e3).unref();
-function ouvrirSession(c) {
+// L'appareil d'une session, en clair pour le joueur (« Firefox · Android »), d'après son navigateur.
+function appareilDe(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  const nav = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
+  const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${nav} · ${os}` : nav;
+}
+function ouvrirSession(c, req) {
   const jeton = crypto.randomBytes(32).toString('base64url');
   const t = Date.now();
-  c.sessions = [...(c.sessions || []).filter((s) => s.fin > t), { h: hacher(jeton), fin: t + SESSION }].slice(-MAX_SESSIONS);
+  c.sessions = [...(c.sessions || []).filter((s) => s.fin > t), { h: hacher(jeton), fin: t + SESSION, cree: t, vu: t, appareil: req ? appareilDe(req) : '' }].slice(-MAX_SESSIONS);
   c.vu = t;
   return jeton;
 }
@@ -365,17 +372,37 @@ function compteDeSession(req) {
   const t = Date.now();
   for (const [id, c] of Object.entries(comptes)) {
     const s = (c.sessions || []).find((x) => egal(x.h, h) && x.fin > t);
-    if (s) return { id, c, h };
+    if (s) {
+      // « Vu » à l'heure près : pas d'écriture du fichier à chaque requête.
+      if (!s.vu || t - s.vu > 3600e3) { s.vu = t; garderComptes(); }
+      return { id, c, h };
+    }
   }
   return null;
 }
-const vueCompte = (id, c) => ({ id, email: c.email || '', parties: dechiffrer(c.parties), mail: Boolean(SMTP.hote) });
+// La liste chiffrée : { parties, oubliees }. Une partie oubliée ne revient pas toute seule depuis un appareil qui
+// la connaît encore ; elle revient si le joueur rouvre son lien (ou la remet depuis Mon compte).
+function listes(c) {
+  const d = dechiffrer(c.parties);
+  return Array.isArray(d) ? { parties: d, oubliees: [] } : { parties: d.parties || [], oubliees: d.oubliees || [] };
+}
+// La partie est-elle jouée en ce moment ? Son adresse finit par /p/<salle>/ ou /<nom court>/.
+function enDirect(chemin) {
+  const m = String(chemin).match(/\/p\/([A-Za-z0-9_-]+)\/$/) || String(chemin).match(/\/([a-z0-9-]{3,40})\/$/);
+  if (!m) return false;
+  const id = chemin.includes('/p/') ? m[1] : parNom(m[1]);
+  return Boolean(id && salles.get(id)?.flux);
+}
+const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), cree: c.cree,
+  sessions: (c.sessions || []).filter((s) => s.fin > Date.now()).map((s) => ({ id: s.h.slice(0, 12), appareil: s.appareil || 'Appareil', cree: s.cree || 0, vu: s.vu || s.cree || 0, actuelle: s.h === h })).sort((a, b) => b.vu - a.vu) });
 function normPartie(p) {
   const chemin = String(p?.chemin || '');
   if (!/^(\/[A-Za-z0-9._-]+)*\/(p\/[A-Za-z0-9_-]{4,32}|[a-z0-9-]{3,40})\/$/.test(chemin)) return null;
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(String(p?.jeton || ''))) return null;
   const t = (v, n) => String(v ?? '').replace(/[\x00-\x1f]/g, ' ').slice(0, n);
-  return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now() };
+  // Les vignettes (couverture de la campagne, portrait du personnage) : de petites images que la page a réduites.
+  const img = (v, n) => (typeof v === 'string' && new RegExp(`^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]{20,${n}}$`).test(v) ? v : undefined);
+  return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now(), couverture: img(p.couverture, 40000), portrait: img(p.portrait, 12000) };
 }
 
 // Le mail « mot de passe oublié » : un petit client SMTP (TLS direct, port 465), sans dépendance.
@@ -432,8 +459,10 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 //   POST /comptes/reinit     { jeton, mdp }           → { session, compte }
 //   (avec Authorization: Bearer <session>)
 //   GET  /comptes/moi                                 → { compte }
-//   POST /comptes/parties    { ajouter } | { oublier: chemin }   → { compte }
-//   POST /comptes/reglages   { mdp (l'actuel), email?, nouveau? }
+//   POST /comptes/parties    { ajouter, appareil? } | { oublier | remettre | effacer: chemin }   → { compte }
+//   POST /comptes/avatar     { avatar: data:image/webp;base64,… | '' }  → { compte }
+//   POST /comptes/sessions   { fermer: id } | { autres: true }    → { compte } (les appareils connectés)
+//   POST /comptes/reglages   { mdp (l'actuel), identifiant?, email?, nouveau? }
 //   POST /comptes/deconnexion · POST /comptes/supprimer { mdp }
 async function routeComptes(req, res, url) {
   const p = url.pathname;
@@ -447,11 +476,11 @@ async function routeComptes(req, res, url) {
   }
   if (req.method === 'GET' && p === '/comptes/moi') {
     const s = compteDeSession(req);
-    return s ? json(res, 200, { compte: vueCompte(s.id, s.c) }) : fin(res, 401, 'Connecte-toi.');
+    return s ? json(res, 200, { compte: vueCompte(s.id, s.c, s.h) }) : fin(res, 401, 'Connecte-toi.');
   }
-  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|supprimer)$/);
+  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer)$/);
   if (!m || req.method !== 'POST') return fin(res, 404);
-  const corps = await lire(req, 16 * 1024);
+  const corps = await lire(req, m[1] === 'avatar' || m[1] === 'parties' ? 96 * 1024 : 16 * 1024);
   let d = {};
   try { d = corps && corps.length ? JSON.parse(corps.toString('utf8')) : {}; } catch { return fin(res, 400); }
   if (!d || typeof d !== 'object') return fin(res, 400);
@@ -469,20 +498,20 @@ async function routeComptes(req, res, url) {
     if (trop(`creer|${ip}`, 30, 86400e3)) return fin(res, 429, 'Trop de comptes créés depuis cette adresse aujourd\'hui.');
     noter(`creer|${ip}`);
     const sel = crypto.randomBytes(16).toString('base64url');
-    const c = comptes[id] = { sel, empreinte: empreinteMdp(d.mdp, sel), email, parties: chiffrer([]), sessions: [], cree: Date.now(), vu: Date.now() };
-    const session = ouvrirSession(c);
+    const c = comptes[id] = { sel, empreinte: empreinteMdp(d.mdp, sel), email, parties: chiffrer({ parties: [], oubliees: [] }), sessions: [], cree: Date.now(), vu: Date.now() };
+    const session = ouvrirSession(c, req);
     garderComptes();
     journal('compte créé', id);
-    return json(res, 201, { session, compte: vueCompte(id, c) });
+    return json(res, 201, { session, compte: vueCompte(id, c, hacher(session)) });
   }
   if (m[1] === 'connexion') {
     const id = quel(d.id);
     if (trop(`rate|${id}|${ip}`, 8, 900e3) || trop(`rate|${ip}`, 30, 900e3)) return fin(res, 429, 'Trop d\'essais : réessaie dans un quart d\'heure.');
     const c = id && comptes[id];
     if (!c || !egal(empreinteMdp(d.mdp || '', c.sel), c.empreinte)) { noter(`rate|${id}|${ip}`); noter(`rate|${ip}`); return fin(res, 401, 'Identifiant ou mot de passe incorrect.'); }
-    const session = ouvrirSession(c);
+    const session = ouvrirSession(c, req);
     garderComptes();
-    return json(res, 200, { session, compte: vueCompte(id, c) });
+    return json(res, 200, { session, compte: vueCompte(id, c, hacher(session)) });
   }
   if (m[1] === 'oubli') {
     if (!SMTP.hote) return fin(res, 503, 'Ce relais n\'envoie pas de mail : demande à ton MJ.');
@@ -513,33 +542,70 @@ async function routeComptes(req, res, url) {
     c.empreinte = empreinteMdp(d.mdp, c.sel);
     delete c.reinit;
     c.sessions = [];
-    const session = ouvrirSession(c);
+    const session = ouvrirSession(c, req);
     garderComptes();
     journal('mot de passe réinitialisé', id);
-    return json(res, 200, { session, compte: vueCompte(id, c) });
+    return json(res, 200, { session, compte: vueCompte(id, c, hacher(session)) });
   }
   // La suite demande une session.
   const s = compteDeSession(req);
   if (!s) return fin(res, 401, 'Connecte-toi.');
   const { id, c } = s;
+  const vue = () => json(res, 200, { compte: vueCompte(id, c, s.h) });
   if (m[1] === 'parties') {
-    let parties = dechiffrer(c.parties);
+    let { parties, oubliees } = listes(c);
     if (d.ajouter) {
       const n = normPartie(d.ajouter);
       if (!n) return fin(res, 400, 'Partie mal formée.');
+      // Envoyée par Mes parties à la connexion (une partie gardée par ce navigateur) : pas si le joueur l'a oubliée.
+      if (d.appareil && oubliees.some((x) => x.chemin === n.chemin)) return vue();
       const avant = parties.find((x) => x.chemin === n.chemin);
-      parties = [{ ...avant, ...n, perso: n.perso || avant?.perso || '', campagne: n.campagne || avant?.campagne || '' }, ...parties.filter((x) => x.chemin !== n.chemin)].slice(0, MAX_PARTIES);
-    } else if (typeof d.oublier === 'string') parties = parties.filter((x) => x.chemin !== d.oublier);
-    c.parties = chiffrer(parties);
+      // Une séance jouée de plus : la page l'envoie quand la table est ouverte, une fois par jour au plus.
+      const jour = new Date().toISOString().slice(0, 10);
+      const seances = (avant?.seances || 0) + (d.enSeance && avant?.jour !== jour ? 1 : 0);
+      const garde = (k) => n[k] || avant?.[k] || '';
+      parties = [{ ...avant, ...n, perso: garde('perso'), campagne: garde('campagne'), couverture: garde('couverture'), portrait: garde('portrait'), seances, jour: d.enSeance ? jour : avant?.jour || '' }, ...parties.filter((x) => x.chemin !== n.chemin)].slice(0, MAX_PARTIES);
+      oubliees = oubliees.filter((x) => x.chemin !== n.chemin);
+    } else if (typeof d.oublier === 'string') {
+      const x = parties.find((y) => y.chemin === d.oublier);
+      parties = parties.filter((y) => y.chemin !== d.oublier);
+      if (x) oubliees = [x, ...oubliees.filter((y) => y.chemin !== x.chemin)].slice(0, MAX_PARTIES);
+    } else if (typeof d.remettre === 'string') {
+      const x = oubliees.find((y) => y.chemin === d.remettre);
+      oubliees = oubliees.filter((y) => y.chemin !== d.remettre);
+      if (x) parties = [{ ...x, vu: Date.now() }, ...parties].slice(0, MAX_PARTIES);
+    } else if (typeof d.effacer === 'string') oubliees = oubliees.filter((y) => y.chemin !== d.effacer);
+    c.parties = chiffrer({ parties, oubliees });
     garderComptes();
-    return json(res, 200, { compte: vueCompte(id, c) });
+    return vue();
+  }
+  // La photo de profil : une petite image carrée (la page la réduit à 128 px), ou rien.
+  if (m[1] === 'avatar') {
+    const a = String(d.avatar || '');
+    if (a && !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]{100,48000}$/.test(a)) return fin(res, 400, 'Image refusée : trop lourde ou d\'un format inconnu.');
+    c.avatar = a;
+    garderComptes();
+    return vue();
   }
   if (m[1] === 'deconnexion') { c.sessions = (c.sessions || []).filter((x) => x.h !== s.h); garderComptes(); return json(res, 200, { ok: true }); }
+  // Fermer un appareil connecté (par son id, les 12 premiers signes de l'empreinte), ou tous les autres.
+  if (m[1] === 'sessions') {
+    c.sessions = (c.sessions || []).filter((x) => x.h === s.h || (d.autres ? false : x.h.slice(0, 12) !== String(d.fermer || '')));
+    garderComptes();
+    return vue();
+  }
   // Changer ses réglages ou supprimer son compte : le mot de passe actuel d'abord.
   if (trop(`rate|${id}|${ip}`, 8, 900e3)) return fin(res, 429, 'Trop d\'essais : réessaie dans un quart d\'heure.');
   if (!egal(empreinteMdp(d.mdp || '', c.sel), c.empreinte)) { noter(`rate|${id}|${ip}`); return fin(res, 401, 'Mot de passe actuel incorrect.'); }
   if (m[1] === 'supprimer') { delete comptes[id]; garderComptes(); journal('compte supprimé', id); return json(res, 200, { ok: true }); }
   if (m[1] === 'reglages') {
+    // Changer d'identifiant : le compte change de clé, la liste et les sessions suivent.
+    let cle = id;
+    if (d.identifiant && String(d.identifiant).trim().toLowerCase() !== id) {
+      cle = String(d.identifiant).trim().toLowerCase();
+      if (!ID_COMPTE.test(cle)) return fin(res, 400, 'Identifiant : 3 à 32 lettres minuscules, chiffres, point, tiret.');
+      if (comptes[cle]) return fin(res, 409, 'Cet identifiant est déjà pris.');
+    }
     if ('email' in d) {
       const email = String(d.email || '').trim().toLowerCase();
       if (email && !EMAIL.test(email)) return fin(res, 400, 'Adresse e-mail mal écrite.');
@@ -552,8 +618,9 @@ async function routeComptes(req, res, url) {
       c.empreinte = empreinteMdp(d.nouveau, c.sel);
       c.sessions = (c.sessions || []).filter((x) => x.h === s.h);
     }
+    if (cle !== id) { comptes[cle] = c; delete comptes[id]; journal('compte renommé', id, '→', cle); }
     garderComptes();
-    return json(res, 200, { compte: vueCompte(id, c) });
+    return json(res, 200, { compte: vueCompte(cle, c, s.h) });
   }
   return fin(res, 404);
 }

@@ -12,6 +12,7 @@
       --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; min-height: 100%; }
+    html { background: #101014; }
     body { font: 13px/1.45 var(--ui-font); color: var(--text); background: radial-gradient(1100px 700px at 0% 0%, rgba(167, 139, 250, .16), transparent 65%), radial-gradient(1000px 700px at 100% 100%, rgba(88, 101, 242, .14), transparent 65%), #101014; background-attachment: fixed; }
     svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
     [hidden] { display: none !important; }
@@ -25,7 +26,14 @@
     #recherche:focus-within { border-color: var(--accent); }
     #recherche input { flex: 1; min-width: 0; height: 24px; border: 0; background: transparent; padding: 0; color: var(--text-strong); font: inherit; outline: none; }
     .espace { flex: 1; }
-    #moi { display: flex; align-items: center; gap: 8px; }
+    #moi { display: flex; align-items: center; gap: 4px; }
+    #btn-compte { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px 0 3px; border-radius: 16px; color: inherit; text-decoration: none; }
+    #btn-compte:hover, #btn-compte.on { background: var(--hover); }
+    #btn-compte.on { box-shadow: 0 0 0 1px rgba(167, 139, 250, .45) inset; }
+    .pastille img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+    .pastille.photo { background: none; }
+    .pastille.grande { width: 72px; height: 72px; font-size: 28px; box-shadow: 0 0 0 2px rgba(167, 139, 250, .35), 0 10px 30px rgba(0, 0, 0, .35); }
+    .avatar-choix { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
     .pastille { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-weight: 700; font-size: 12px; }
     #moi-nom { color: var(--text-strong); font-weight: 600; }
     /* Boutons et champs du socle */
@@ -62,7 +70,8 @@
     main { width: min(1180px, 100%); margin: 0 auto; padding: 22px 16px 48px; }
     .entete { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
     .entete h1 { margin: 0; font-size: 26px; font-weight: 600; color: var(--text-strong); }
-    .entete .compte { color: var(--muted); }
+    .entete .compte { color: var(--accent); text-decoration: none; font-size: 12.5px; }
+    .entete .compte:hover { text-decoration: underline; }
     h2.titre-section { display: flex; align-items: center; gap: 8px; margin: 26px 0 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
     h2.titre-section .nb { padding: 0 6px; border-radius: 9px; background: var(--hover); font-size: 11px; letter-spacing: 0; }
     .cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
@@ -74,6 +83,24 @@
     .vignette .jouer { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-text); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
     .vignette .jouer svg { fill: currentColor; stroke: none; }
     .carte:hover .jouer, .carte:focus-visible .jouer { opacity: 1; transform: none; }
+    .vignette.image { background: #0c0c10; }
+    .vignette .couverture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    .vignette.image::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 45%, rgba(0, 0, 0, .55)); }
+    .vignette .portrait { position: absolute; z-index: 1; left: 8px; bottom: 8px; width: 38px; height: 38px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px rgba(16, 16, 20, .85), 0 4px 14px rgba(0, 0, 0, .5); }
+    .vignette .jouer { z-index: 1; }
+    .direct { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; align-items: center; gap: 6px; padding: 2px 8px 2px 7px; border-radius: 10px; background: rgba(16, 16, 20, .72); color: #7ee29a; font-size: 11px; font-weight: 600; backdrop-filter: blur(6px); }
+    .direct i, .chiffre.vert i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); box-shadow: 0 0 0 0 rgba(63, 185, 80, .6); animation: pouls 1.8s infinite; }
+    @keyframes pouls { 70% { box-shadow: 0 0 0 7px rgba(63, 185, 80, 0); } 100% { box-shadow: 0 0 0 0 rgba(63, 185, 80, 0); } }
+    .carte.en-direct { border-color: rgba(63, 185, 80, .45); }
+    .bonjour { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; padding: 18px 20px; background: linear-gradient(120deg, rgba(167, 139, 250, .12), rgba(242, 196, 109, .05) 60%, transparent), var(--plate); }
+    .bonjour .pastille.grande { flex: none; text-decoration: none; }
+    .bonjour-texte { flex: 1; min-width: 0; }
+    .bonjour h1 { margin: 0 0 6px; font-size: 24px; font-weight: 600; color: var(--text-strong); }
+    .chiffres { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); }
+    .chiffre { display: inline-flex; align-items: center; gap: 4px; }
+    .chiffre b { color: var(--text-strong); font-weight: 600; }
+    .chiffre.vert { color: #7ee29a; gap: 6px; }
+    .bonjour .compte { align-self: flex-start; color: var(--accent); text-decoration: none; font-size: 12.5px; }
     .carte-sorte { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
     .carte-sorte.local { color: var(--accent-2); }
     .carte-nom { color: var(--text-strong); font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -83,17 +110,36 @@
     .vide { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px; color: var(--muted); text-align: center; }
     .vide svg { width: 34px; height: 34px; color: var(--accent); opacity: .8; }
     .vide b { color: var(--text-strong); font-size: 15px; font-weight: 600; }
-    /* Réglages du compte : un panneau qui glisse */
-    #reglages { position: fixed; top: 52px; right: 12px; z-index: 6; width: min(360px, calc(100% - 24px)); padding: 16px; background: rgba(22, 22, 28, .92); box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
-    #reglages h2 { display: flex; align-items: center; margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--text-strong); }
-    #reglages hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+    /* Mon compte */
+    .compte-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; align-items: start; }
+    .bloc { padding: 16px; }
+    .bloc h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--text-strong); }
+    .bloc h3 svg { color: var(--accent); }
+    .bloc > .aide { margin-bottom: 14px; font-size: 12.5px; }
+    .bloc.danger h3 svg { color: var(--error); }
+    .ligne { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--border); }
+    .ligne:first-of-type { border-top: 0; }
+    .ligne .texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .ligne .texte b { color: var(--text-strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ligne .texte small { color: var(--muted); font-size: 12px; }
+    .ici { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: rgba(63, 185, 80, .15); color: var(--success); font-size: 11px; font-weight: 600; }
+    .retour { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 10px; color: var(--muted); text-decoration: none; }
+    .retour:hover { color: var(--text-strong); }
+    .infos-compte { display: flex; flex-wrap: wrap; gap: 18px; margin: 0 0 18px; color: var(--muted); }
+    .infos-compte b { color: var(--text-strong); font-weight: 600; }
     .pied { margin-top: 30px; color: var(--muted); font-size: 12px; text-align: center; }
     @media (max-width: 640px) {
       #recherche, #sous-titre, #moi-nom { display: none; }
+      #btn-compte { padding: 0 3px; }
+      .compte-grille { grid-template-columns: 1fr; }
       .cartes { grid-template-columns: 1fr 1fr; gap: 8px; }
       .vignette { height: 80px; }
       .vignette b { font-size: 32px; }
       .entete h1 { font-size: 22px; }
+      .bonjour { flex-wrap: wrap; padding: 14px; gap: 12px; }
+      .bonjour .pastille.grande { width: 52px; height: 52px; font-size: 20px; }
+      .bonjour h1 { font-size: 20px; }
+      .vignette .portrait { width: 30px; height: 30px; }
       .vignette .jouer { opacity: 1; }
       .carte .retirer { opacity: .7; width: 24px; height: 24px; top: 10px; right: 10px; }
       .vignette .jouer { transform: none; width: 28px; height: 28px; }
@@ -107,8 +153,7 @@
     <label id="recherche" hidden><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg><input id="filtre" type="search" placeholder="Chercher une campagne, un personnage…" autocomplete="off"></label>
     <span class="espace"></span>
     <div id="moi" hidden>
-      <span class="pastille" id="moi-initiale"></span><span id="moi-nom"></span>
-      <button class="icon-button" id="btn-reglages" title="Réglages du compte"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
+      <a id="btn-compte" href="#compte" title="Mon compte"><span class="pastille" id="moi-initiale"></span><span id="moi-nom"></span></a>
       <button class="icon-button" id="btn-deconnexion" title="Se déconnecter"><svg class="i" viewBox="0 0 16 16"><path d="M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6"/></svg></button>
     </div>
   </header>

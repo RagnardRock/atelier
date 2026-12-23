@@ -699,16 +699,44 @@
     }
     return compte.relais;
   }
+  // Une vignette d'une image du MJ (couverture, portrait), réduite ici : le compte n'en garde que quelques Ko.
+  const vignettes = lireJson(`volva-partie:${location.pathname}`) || {};
+  function reduire(fichier, l, h) {
+    return new Promise((ok) => {
+      const img = new Image();
+      img.onload = () => {
+        const cv = document.createElement('canvas');
+        cv.width = l; cv.height = h;
+        const k = Math.max(l / img.naturalWidth, h / img.naturalHeight);
+        const g = cv.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, (l - img.naturalWidth * k) / 2, (h - img.naturalHeight * k) / 2, img.naturalWidth * k, img.naturalHeight * k);
+        let url = '';
+        try { url = cv.toDataURL('image/webp', 0.72); if (!url.startsWith('data:image/webp')) url = cv.toDataURL('image/jpeg', 0.75); } catch { /* rien */ }
+        ok(url);
+      };
+      img.onerror = () => ok('');
+      img.src = urlMedia(fichier);
+    });
+  }
+  async function vignette(cle, fichier, l, h) {
+    if (hors.actif) return vignettes[cle] || ''; // entre deux séances, le PC du MJ ne sert pas les images
+    if (!fichier) return '';
+    if (vignettes[`${cle}F`] !== fichier || !vignettes[cle]) { vignettes[cle] = await reduire(fichier, l, h); vignettes[`${cle}F`] = fichier; }
+    return vignettes[cle];
+  }
   async function noterPartie() {
     if (!etat.jeton) return;
-    const partie = { chemin: location.pathname, jeton: etat.jeton, campagne: etat.jeu?.campagne || document.title.replace(/ · Völva$/, ''), perso: etat.fiche?.nom || '', joueur: etat.nom || '' };
-    const cle = JSON.stringify(partie);
+    const partie = { chemin: location.pathname, jeton: etat.jeton, campagne: etat.jeu?.campagne || document.title.replace(/ · Völva$/, ''), perso: etat.fiche?.nom || '', joueur: etat.nom || '',
+      couverture: await vignette('couverture', etat.jeu?.couverture, 480, 200), portrait: await vignette('portrait', etat.fiche?.image, 96, 96) };
+    const enSeance = Boolean(etat.jeu?.enSeance);
+    const cle = JSON.stringify([partie, enSeance]);
     if (cle === compte.envoye) return;
     compte.envoye = cle;
-    ecrireJson(`volva-partie:${location.pathname}`, { campagne: partie.campagne, perso: partie.perso, joueur: partie.joueur });
+    ecrireJson(`volva-partie:${location.pathname}`, { ...vignettes, campagne: partie.campagne, perso: partie.perso, joueur: partie.joueur });
     const session = lireJson('volva-compte')?.session;
     if (!session || !(await relaisComptes())) return;
-    fetch(`${racineRelais()}/comptes/parties`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` }, body: JSON.stringify({ ajouter: partie }) })
+    fetch(`${racineRelais()}/comptes/parties`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` }, body: JSON.stringify({ ajouter: partie, enSeance }) })
       .then((r) => { if (r.status === 401) localStorage.removeItem('volva-compte'); }).catch(() => { compte.envoye = ''; });
   }
   relaisComptes();
