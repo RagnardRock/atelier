@@ -69,6 +69,7 @@ amis (le code de la partie est dedans). Chaque nouveau joueur attend que le MJ l
 | `SMTP_UTILISATEUR`, `SMTP_MDP`, `SMTP_DE` | vide | Le compte d'envoi (`SMTP_DE` : l'expéditeur, sinon l'utilisateur) |
 | `SMTP_TLS` | `oui` | `non` : un serveur de mail sur la même machine, sans chiffrement |
 | `ADRESSE_PUBLIQUE` | vide | `https://…` du relais, pour le lien du mail (sinon l'en-tête Host, avec `CONFIANCE_PROXY=1`) |
+| `RELAIS_ADMIN` | vide | L'identifiant du compte administrateur (Völva 0.12.5). Avec lui, plus d'ouverture sans clé ni compte MJ |
 
 Les limites sont prudentes : 40 requêtes par seconde et par adresse, 64 Ko par demande d'un ami, une
 partie fermée 90 s après que le MJ a perdu le fil (il revient dans la même partie s'il se reconnecte
@@ -101,7 +102,7 @@ son téléphone une copie de sa fiche et de ses documents, et peut proposer des 
    - avec le service fourni (`DynamicUser=yes`) : ajouter `StateDirectory=saga-relais` et
      `Environment=DONNEES=/var/lib/saga-relais` (voir `saga-relais.service`), puis `sudo systemctl daemon-reload`.
 3. `sudo systemctl restart saga-relais`.
-4. Vérifier : `/sante` répond avec `"version":5` (4 : sans les comptes joueur ; 3 : liens courts qui renvoient vers `/p/…` ; 2 : avant Völva 0.8). Sans cela, Saga prévient que le relais n'est pas à jour
+4. Vérifier : `/sante` répond avec `"version":6` (5 : sans les comptes MJ ; 4 : sans les comptes joueur ; 3 : liens courts qui renvoient vers `/p/…` ; 2 : avant Völva 0.8). Sans cela, Saga prévient que le relais n'est pas à jour
    et ouvre une salle ordinaire (un nouveau lien à chaque séance).
 
 ## Avec nginx
@@ -143,6 +144,27 @@ Mettre à jour (sur le VPS, dans le dossier du relais) :
 cd /home/ubuntu/saga-relais
 for f in relais.js mes-parties.html mes-parties.js; do curl -fsSLO "https://raw.githubusercontent.com/RagnardRock/atelier/main/relais/$f"; done
 sudo systemctl restart saga-relais
+```
+
+## Les comptes MJ (Völva 0.12.5, version 6)
+
+Un MJ ouvre ses tables avec son compte « Mes parties » au lieu de la clé partagée (Réglages de Völva ›
+**Compte MJ**). L'administrateur du relais est le compte nommé dans `RELAIS_ADMIN` : dans **Mon compte**, le
+bloc **MJ du relais** liste les comptes, **Faire MJ**, **Retirer MJ**, **Couper** (ses tables se ferment tout
+de suite, son coffre ne reçoit plus rien) et **Rétablir**.
+
+- Avec `RELAIS_ADMIN`, sans `RELAIS_CLE` : seuls les comptes MJ ouvrent une table.
+- Avec les deux : la clé marche encore (Saga, un MJ sans compte), sauf pour les campagnes d'un MJ coupé.
+- `/sante` donne `"mj"` : le nombre de comptes MJ.
+
+Mettre en place sur un relais déjà installé :
+
+```sh
+cd /home/ubuntu/saga-relais
+for f in relais.js mes-parties.html mes-parties.js; do curl -fsSLO "https://raw.githubusercontent.com/RagnardRock/atelier/main/relais/$f"; done
+sudo systemctl edit saga-relais    # ajouter : [Service] puis Environment=RELAIS_ADMIN=<ton identifiant>
+sudo systemctl restart saga-relais
+curl -s http://127.0.0.1:8790/sante   # "version":6
 ```
 
 ## Les liens courts (Völva 0.8)

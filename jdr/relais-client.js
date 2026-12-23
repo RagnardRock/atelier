@@ -5,7 +5,8 @@
 // relais par morceaux. Le serveur de la partie ne change pas : il sait seulement, par un en-tête secret,
 // qu'une requête vient du relais (l'adresse de l'ami, et le préfixe /p/<salle> des liens).
 //
-//   creer({ log }) → { ouvrir({ adresse, cle, port, secretLocal }) → Promise<{ lien }>, fermer(), ouverte }
+//   creer({ log }) → { ouvrir({ adresse, cle, session, port, secretLocal }) → Promise<{ lien }>, fermer(), ouverte }
+//   (session : Völva 0.12.5, la session d'un compte MJ du relais, à la place de la clé)
 // Aucune adresse de relais n'est écrite ici : elle vient des réglages de Saga.
 
 const http = require('node:http');
@@ -70,10 +71,10 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
     const camp = s.campagne ? `&campagne=${encodeURIComponent(s.campagne.id)}&cs=${encodeURIComponent(s.campagne.secret)}${s.campagne.nom ? `&nom=${encodeURIComponent(s.campagne.nom)}` : ''}` : '';
     const url = `${s.base}/hote/ouvrir?cle=${encodeURIComponent(s.cle)}${camp}${s.salle ? `&salle=${encodeURIComponent(s.salle)}&secret=${encodeURIComponent(s.secret)}` : ''}`;
     s.controle = new AbortController();
-    const r = await fetch(url, { headers: { Accept: 'text/event-stream' }, signal: s.controle.signal });
+    const r = await fetch(url, { headers: { Accept: 'text/event-stream', ...(s.sessionMj ? { Authorization: `Bearer ${s.sessionMj}` } : {}) }, signal: s.controle.signal });
     if (!r.ok) {
       const t = await r.text().catch(() => '');
-      if (s.campagne && /campagne/i.test(t)) throw new Error(t);
+      if ((s.campagne && /campagne/i.test(t)) || /MJ/.test(t)) throw new Error(t);
       throw new Error(r.status === 403 ? 'Le relais refuse la clé (Réglages du multijoueur).' : r.status === 503 ? 'Le relais est plein.' : `Le relais répond ${r.status}.`);
     }
     const lecteur = r.body.getReader();
@@ -131,11 +132,11 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
   const lienDe = (s) => (s.nom && s.campagne && s.salle === s.campagne.id ? `${s.base}/${s.nom}` : `${s.base}/p/${s.salle}/`);
   // « Les Brumes de l'Ouest » → les-brumes-de-l-ouest
   const nomCourt = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
-  function ouvrir({ adresse, cle = '', port, secretLocal, campagne = null }) {
+  function ouvrir({ adresse, cle = '', session: sessionMj = '', port, secretLocal, campagne = null }) {
     fermer();
     const base = normaliser(adresse);
     const camp = campagne && /^[A-Za-z0-9_-]{16,32}$/.test(String(campagne.id || '')) && String(campagne.secret || '').length >= 20 ? { id: campagne.id, secret: campagne.secret, nom: nomCourt(campagne.nom).length >= 3 ? nomCourt(campagne.nom) : '' } : null;
-    const s = { base, cle: String(cle || ''), port, secretLocal, campagne: camp, salle: '', secret: '', controle: null, envois: [], minuterie: null, actives: new Map(), arret: false };
+    const s = { base, cle: String(cle || ''), sessionMj: String(sessionMj || ''), port, secretLocal, campagne: camp, salle: '', secret: '', controle: null, envois: [], minuterie: null, actives: new Map(), arret: false };
     session = s;
     return new Promise((resoudre, rejeter) => {
       const delai = setTimeout(() => { if (!s.salle) { fermer(); rejeter(new Error('Le relais ne répond pas.')); } }, 12000);

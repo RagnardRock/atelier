@@ -39,6 +39,10 @@ contextBridge.exposeInMainWorld('volva', {
   // La séance en ligne
   seanceOuvrir: () => ipcRenderer.invoke('seance:ouvrir'),
   seanceRelais: () => ipcRenderer.invoke('seance:relais'),
+  // Völva 0.12.5 : le compte MJ sur le relais.
+  relaisConnexion: (id, mdp) => ipcRenderer.invoke('relais:connexion', id, mdp),
+  relaisCompte: () => ipcRenderer.invoke('relais:compte'),
+  relaisDeconnexion: () => ipcRenderer.invoke('relais:deconnexion'),
   coffreBoites: (joueurs) => ipcRenderer.invoke('coffre:boites', joueurs),
   coffreDeposer: (copies) => ipcRenderer.invoke('coffre:deposer', copies),
   coffreRelever: () => ipcRenderer.invoke('coffre:relever'),

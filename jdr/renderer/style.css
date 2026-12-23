@@ -501,3 +501,12 @@ a.lien-interne { text-decoration: none; }
 .equipe-succes { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .equipe-succes .codicon { color: var(--accent-2); font-size: 15px; }
 .equipe-succes small { margin-left: 4px; color: var(--muted); }
+
+/* Völva 0.12.5 : le compte MJ sur le relais (Réglages). */
+.compte-mj { display: flex; align-items: flex-start; gap: 10px; }
+.compte-mj .field-label { padding-top: 5px; }
+.compte-mj-etat, .compte-mj-form { flex: 1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.compte-mj-form input { flex: 1; min-width: 110px; }
+.compte-mj-etat small.ok { color: var(--success, #4ade80); }
+.erreur-mj { color: var(--error, #f87171); flex-basis: 100%; }
+.compte-mj-etat .erreur-mj { flex-basis: auto; }

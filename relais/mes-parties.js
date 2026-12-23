@@ -25,6 +25,7 @@
     corbeille: '<path d="M2.5 4h11M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v5M9.2 6.5v5"/>',
     retour: '<path d="M10 3 5 8l5 5"/>',
     archive: '<rect x="2" y="3" width="12" height="3" rx=".6"/><path d="M3 6v7h10V6M6.5 8.5h3"/>',
+    mj: '<path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"/><path d="M8 1.8 5 9.5h6zM2.5 5 5 9.5 2.5 11M13.5 5 11 9.5l2.5 1.5M5 9.5 8 14.2l3-4.7"/>',
   };
   const ico = (nom) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'i'); s.setAttribute('viewBox', '0 0 16 16'); s.innerHTML = TRACES[nom]; return s; };
 
@@ -324,11 +325,32 @@
       ecranConnexion();
     });
 
+    // Völva 0.12.5 : l'administrateur du relais choisit les comptes MJ, et coupe un MJ.
+    const mjs = el('div');
+    async function majMjs(corps = {}) {
+      const l = (await api('admin', corps)).comptes;
+      mjs.replaceChildren(...l.map((x) => el('div', { className: 'ligne' },
+        el('span', { className: 'texte' }, el('b', {}, x.id, x.admin ? el('span', { className: 'ici' }, 'admin') : x.coupe ? el('span', { className: 'ici coupe' }, 'coupé') : x.mj ? el('span', { className: 'ici' }, 'MJ') : ''),
+          el('small', {}, [x.campagnes.length ? x.campagnes.map((k) => k.nom || '?').join(', ') : '', `vu ${depuis(x.vu)}`].filter(Boolean).join(' · '))),
+        ...boutonsMj(x))));
+    }
+    function boutonsMj(x) {
+      const b = (texte, corps, classe = '') => el('button', { className: `button ${classe}`, onclick: () => {
+        if (corps.coupe && !confirm(`Couper ${x.id} ? Ses tables se ferment tout de suite.`)) return;
+        majMjs({ id: x.id, ...corps }).catch((err) => alert(err.message));
+      } }, texte);
+      if (x.admin) return [];
+      if (x.coupe) return [b('Rétablir', { coupe: false })];
+      return x.mj ? [b('Retirer MJ', { mj: false }), b('Couper', { coupe: true }, 'danger')] : [b('Faire MJ', { mj: true })];
+    }
+    if (c.admin) majMjs().catch(() => {});
+
     zone.replaceChildren(el('main', {},
       el('a', { className: 'retour', href: '#' }, ico('retour'), 'Mes parties'),
       el('div', { className: 'entete' }, el('h1', {}, 'Mon compte')),
       el('div', { className: 'infos-compte' },
         el('span', {}, 'Identifiant ', el('b', {}, c.id)),
+        c.mj ? el('span', {}, el('b', {}, c.admin ? 'Administrateur' : 'MJ'), ' du relais') : '',
         el('span', {}, 'Créé ', el('b', {}, depuis(c.cree))),
         el('span', {}, el('b', {}, String(c.parties.length)), ` partie${c.parties.length > 1 ? 's' : ''}`)),
       el('div', { className: 'compte-grille' },
@@ -336,6 +358,7 @@
         bloc('cle', 'Mot de passe', '', motDePasse),
         bloc('appareils', 'Appareils connectés', '', appareils),
         bloc('archive', 'Parties retirées', '', listeRetirees),
+        c.admin ? bloc('mj', 'MJ du relais', '', mjs) : '',
         bloc('corbeille', 'Supprimer le compte', '', suppression))));
   }
   function route() {

@@ -65,8 +65,9 @@ function dossierParDefaut() {
   return path.join(app.getPath('documents'), 'JdR');
 }
 // relaisAdresse / relaisCle : le relais des séances en ligne (jamais écrit dans le code : saisi dans les Réglages).
+// Völva 0.12.5 : relaisCompte / relaisSession, le compte MJ sur ce relais (la session ne quitte pas ce processus).
 const DEFAULT_CONFIG = {
-  accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '', relaisAdresse: '', relaisCle: '', portSeance: 7790,
+  accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '', relaisAdresse: '', relaisCle: '', relaisCompte: '', relaisSession: '', portSeance: 7790,
   claudeCommand: 'claude', claudeModel: '', claudeCommandes: false, claudeSansDemander: {}, // Loki (../commun/claude.js)
 };
 async function readConfig() {
@@ -86,7 +87,7 @@ function modifierConfig(fn) {
   file = suite.catch(() => {});
   return suite;
 }
-handle('config:read', async () => readConfig());
+handle('config:read', async () => { const { relaisSession, ...c } = await readConfig(); return { ...c, relaisConnecte: Boolean(relaisSession) }; });
 handle('config:write', async (_e, changes) => modifierConfig((c) => {
   for (const k of ['accentColor', 'glass', 'windowBlur', 'dossierCampagnes', 'relaisAdresse', 'relaisCle', 'portSeance', 'claudeCommand', 'claudeModel', 'claudeCommandes', 'claudeSansDemander']) if (k in changes) c[k] = changes[k];
 }));
@@ -601,7 +602,41 @@ handle('seance:relais', async () => {
   const config = await readConfig();
   if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne l\'adresse de ton relais dans les Réglages de Völva.');
   const meta = await lireJson(fichierCampagne(campagne), {});
-  return seance.relais.ouvrir({ adresse: config.relaisAdresse, cle: config.relaisCle, secretCampagne: await secretSalle(meta.id) });
+  return seance.relais.ouvrir({ adresse: config.relaisAdresse, cle: config.relaisCle, session: config.relaisSession, secretCampagne: await secretSalle(meta.id) });
+});
+// Völva 0.12.5 : le compte MJ sur le relais (Mes parties). La session sert à ouvrir la salle à la place de la clé.
+async function appelCompte(route, corps, session = '') {
+  const config = await readConfig();
+  if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne d\'abord l\'adresse de ton relais.');
+  const base = require('./relais-client').creer().normaliser(config.relaisAdresse);
+  const r = await fetch(`${base}/comptes/${route}`, {
+    method: corps ? 'POST' : 'GET',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': `Volva/${app.getVersion()} (${process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'Mac OS X' : 'Linux'})`, ...(session ? { Authorization: `Bearer ${session}` } : {}) },
+    ...(corps ? { body: JSON.stringify(corps) } : {}),
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+  if (!r) throw new Error('Le relais ne répond pas.');
+  const t = await r.text();
+  if (!r.ok) { const e = new Error(r.status === 404 ? 'Ce relais n\'a pas de comptes (version 6 ou plus).' : t || `Le relais répond ${r.status}.`); e.statut = r.status; throw e; }
+  return JSON.parse(t);
+}
+handle('relais:connexion', async (_e, id, mdp) => {
+  const r = await appelCompte('connexion', { id: String(id || ''), mdp: String(mdp || '') });
+  await modifierConfig((c) => { c.relaisCompte = r.compte.id; c.relaisSession = r.session; });
+  return { id: r.compte.id, mj: r.compte.mj, admin: r.compte.admin };
+});
+handle('relais:compte', async () => {
+  const config = await readConfig();
+  if (!config.relaisSession) return null;
+  try { const r = await appelCompte('moi', null, config.relaisSession); return { id: r.compte.id, mj: r.compte.mj, admin: r.compte.admin }; } catch (err) {
+    if (err.statut === 401) { await modifierConfig((c) => { c.relaisSession = ''; }); return null; }
+    return { id: config.relaisCompte, hors: err.message };
+  }
+});
+handle('relais:deconnexion', async () => {
+  const config = await readConfig();
+  if (config.relaisSession) await appelCompte('deconnexion', {}, config.relaisSession).catch(() => {});
+  await modifierConfig((c) => { c.relaisSession = ''; });
 });
 // Völva 0.8 : le coffre de la campagne sur le relais (les joueurs entre deux séances, coffre.js).
 const coffre = require('./coffre').creer({ log, donnees: () => app.getPath('userData') });

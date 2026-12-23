@@ -1,4 +1,4 @@
-// Le relais (relais/relais.js, v5) : les comptes joueur de « Mes parties ».
+// Le relais (relais/relais.js, v6) : les comptes joueur de « Mes parties », les comptes MJ.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -44,7 +44,7 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
   const post = (route, corps, session) => fetch(`${BASE}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
 
-  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 5 });
+  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 6 });
   assert.match(await (await fetch(`${BASE}/`)).text(), /Mes parties/);
   assert.equal((await post('creer', { id: 'Ka', mdp: 'motdepasse' })).status, 400);
   assert.equal((await post('creer', { id: 'karruk', mdp: 'court' })).status, 400);
@@ -130,4 +130,53 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   rejoindre('');
   q = await suivant('requete');
   assert.equal(JSON.parse(Buffer.from(q.corps, 'base64').toString()).compte, undefined);
+});
+
+test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', async (t) => {
+  const port = PORT + 1;
+  const base = `http://127.0.0.1:${port}`;
+  const donnees = fs.mkdtempSync(path.join(os.tmpdir(), 'relais-'));
+  const relais = spawn(process.execPath, [path.join(__dirname, '..', '..', 'relais', 'relais.js')], {
+    env: { ...process.env, PORT: String(port), HOTE: '127.0.0.1', DONNEES: donnees, COMPTES_CLE: 'cle-essai', RELAIS_ADMIN: 'ragna', RELAIS_CLE: '' }, stdio: 'ignore' });
+  const controles = [];
+  t.after(() => { for (const c of controles) c.abort(); relais.kill(); fs.rmSync(donnees, { recursive: true, force: true }); });
+  for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
+  const post = async (route, corps, session) => fetch(`${base}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
+  const creer = async (id) => (await (await post('creer', { id, mdp: 'motdepasse' })).json());
+  const admin = await creer('ragna');
+  const mj = await creer('bjorn');
+  const joueur = await creer('ael');
+  assert.equal(admin.compte.mj, true);
+  assert.equal(admin.compte.admin, true);
+  assert.equal(mj.compte.mj, false);
+  // Ouvrir une salle : sans clé ni compte, refusé (il y a un administrateur) ; un compte joueur, refusé.
+  const ouvrir = (session, camp = 'campagneBBBBBBBBBBBB') => {
+    const c = new AbortController(); controles.push(c);
+    return fetch(`${base}/hote/ouvrir?campagne=${camp}&cs=${'s'.repeat(24)}&nom=la-tour`, { signal: c.signal, headers: session ? { Authorization: `Bearer ${session}` } : {} });
+  };
+  assert.equal((await ouvrir('')).status, 403);
+  assert.equal((await ouvrir(mj.session)).status, 403);
+  // L'administrateur en fait un MJ : il ouvre sa salle ; la campagne est à lui.
+  assert.equal((await post('admin', { id: 'bjorn', mj: true }, joueur.session)).status, 403);
+  const liste = (await (await post('admin', { id: 'bjorn', mj: true }, admin.session)).json()).comptes;
+  assert.equal(liste.find((x) => x.id === 'bjorn').mj, true);
+  const h = await ouvrir(mj.session);
+  assert.equal(h.status, 200);
+  await h.body.getReader().read();
+  const moi = (await (await fetch(`${base}/comptes/moi`, { headers: { Authorization: `Bearer ${mj.session}` } })).json()).compte;
+  assert.equal(moi.mj, true);
+  assert.equal(moi.campagnesMj[0].nom, 'la-tour');
+  assert.equal(moi.campagnesMj[0].direct, true);
+  // Couper Bjorn : sa salle se ferme, il ne rouvre plus, son coffre refuse le dépôt.
+  await post('admin', { id: 'bjorn', coupe: true }, admin.session);
+  assert.equal((await fetch(`${base}/comptes/moi`, { headers: { Authorization: `Bearer ${mj.session}` } }).then((r) => r.json())).compte.campagnesMj, undefined);
+  const r = await ouvrir(mj.session);
+  assert.equal(r.status, 403);
+  assert.match(await r.text(), /coupé/);
+  assert.equal((await fetch(`${base}/campagne/campagneBBBBBBBBBBBB/coffre/${'b'.repeat(24)}?cs=${'s'.repeat(24)}`, { method: 'PUT', body: 'x' })).status >= 400, true);
+  // Rétabli : il rouvre.
+  await post('admin', { id: 'bjorn', coupe: false }, admin.session);
+  assert.equal((await ouvrir(mj.session)).status, 200);
+  assert.equal((await post('admin', { id: 'ragna', coupe: true }, admin.session)).status, 400);
+  assert.equal((await (await fetch(`${base}/sante`)).json()).mj, 2);
 });

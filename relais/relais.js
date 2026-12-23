@@ -36,6 +36,11 @@
 //   COMPTES_CLE       la clé qui chiffre les listes (sinon un fichier .cle-comptes dans DONNEES)
 //   SMTP_HOTE, SMTP_PORT (465), SMTP_UTILISATEUR, SMTP_MDP, SMTP_DE    le serveur de mail (TLS direct ; SMTP_TLS=non sinon)
 //   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
+//
+// Völva 0.12.5 (relais v6) : les comptes MJ. Völva ouvre la salle d'une campagne avec la session d'un compte MJ
+// (en-tête Authorization) au lieu de la clé partagée. L'administrateur du relais (RELAIS_ADMIN) fait d'un compte
+// un compte MJ, ou coupe un MJ (ses salles se ferment, son coffre ne reçoit plus rien), depuis Mon compte.
+//   RELAIS_ADMIN      l'identifiant du compte administrateur (avec lui, plus d'ouverture sans clé ni compte)
 
 'use strict';
 const http = require('node:http');
@@ -46,6 +51,7 @@ const path = require('node:path');
 const PORT = Number(process.env.PORT) || 8790;
 const HOTE = process.env.HOTE || '127.0.0.1';
 const CLE = process.env.RELAIS_CLE || '';
+const ADMIN = String(process.env.RELAIS_ADMIN || '').trim().toLowerCase();
 const MAX_SALLES = Number(process.env.MAX_SALLES) || 20;
 const CONFIANCE_PROXY = process.env.CONFIANCE_PROXY === '1';
 const DONNEES = path.resolve(process.env.DONNEES || path.join(__dirname, 'donnees'));
@@ -178,13 +184,21 @@ function fermerSalle(salle, raison) {
   journal('salle fermée', salle.id, raison);
 }
 function ouvrirFlux(req, res, url) {
-  if (CLE && !egal(url.searchParams.get('cle') || '', CLE)) return fin(res, 403, 'Mauvaise clé de relais.');
+  // Völva 0.12.5 : un compte MJ (sa session), sinon la clé du relais.
+  const s = req.headers.authorization ? compteDeSession(req) : null;
+  if (req.headers.authorization && !s) return fin(res, 403, 'Session MJ finie : reconnecte-toi dans les Réglages de Völva.');
+  if (s?.c.coupe) return fin(res, 403, 'Ton accès MJ à ce relais est coupé.');
+  const parCompte = Boolean(s) && estMj(s.id, s.c);
+  const parCle = CLE ? egal(url.searchParams.get('cle') || '', CLE) : !ADMIN;
+  if (!parCompte && !parCle) return fin(res, 403, s ? 'Ce compte n\'est pas un compte MJ sur ce relais.' : CLE ? 'Mauvaise clé de relais.' : 'Ce relais demande un compte MJ.');
   // Saga 1.38 : une campagne ouvre toujours la même salle (son id), prouvée par son secret.
   const idCampagne = url.searchParams.get('campagne') || '';
   if (idCampagne) {
     const c = proprietaire(idCampagne, url.searchParams.get('cs') || '', true);
     if (c === false) return fin(res, 403, 'Cette campagne appartient à un autre MJ sur ce relais.');
     if (!c) return fin(res, 503, 'Le relais ne peut pas garder de nouvelle campagne (plein, ou identifiant invalide).');
+    if (c.compte && comptes[c.compte]?.coupe) return fin(res, 403, 'L\'accès MJ de cette campagne est coupé sur ce relais.');
+    if (parCompte) c.compte = s.id;
     c.vu = Date.now();
     nommer(idCampagne, c, url.searchParams.get('nom') || '');
     garderCampagnes();
@@ -366,7 +380,7 @@ setInterval(() => { const t = Date.now(); for (const [k, l] of essais) if (!l.so
 // L'appareil d'une session, en clair pour le joueur (« Firefox · Android »), d'après son navigateur.
 function appareilDe(req) {
   const ua = String(req.headers['user-agent'] || '');
-  const nav = /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
+  const nav = /Volva\//.test(ua) ? 'Völva' : /Edg\//.test(ua) ? 'Edge' : /OPR\/|Opera/.test(ua) ? 'Opera' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Navigateur';
   const os = /iPhone|iPad/.test(ua) ? (/iPad/.test(ua) ? 'iPad' : 'iPhone') : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : '';
   return os ? `${nav} · ${os}` : nav;
 }
@@ -405,7 +419,12 @@ function enDirect(chemin) {
   const id = chemin.includes('/p/') ? m[1] : parNom(m[1]);
   return Boolean(id && salles.get(id)?.flux);
 }
-const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), cree: c.cree,
+// Völva 0.12.5 : MJ = l'administrateur, ou un compte qu'il a fait MJ ; un MJ coupé ne l'est plus.
+const estMj = (id, c) => Boolean(c) && !c.coupe && (id === ADMIN || Boolean(c.mj));
+const campagnesDe = (id) => Object.entries(campagnes).filter(([, x]) => x.compte === id).map(([k, x]) => ({ nom: x.nom || '', vu: x.vu || 0, direct: Boolean(salles.get(k)?.flux) }));
+// Couper un MJ : ses salles ouvertes se ferment tout de suite.
+function couperMj(id) { for (const [k, x] of Object.entries(campagnes)) if (x.compte === id && salles.get(k)) fermerSalle(salles.get(k), 'MJ coupé'); }
+const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), cree: c.cree,
   sessions: (c.sessions || []).filter((s) => s.fin > Date.now()).map((s) => ({ id: s.h.slice(0, 12), appareil: s.appareil || 'Appareil', cree: s.cree || 0, vu: s.vu || s.cree || 0, actuelle: s.h === h })).sort((a, b) => b.vu - a.vu) });
 function normPartie(p) {
   const chemin = String(p?.chemin || '');
@@ -479,7 +498,7 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 async function routeComptes(req, res, url) {
   const p = url.pathname;
   const ip = ipDe(req);
-  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 5 });
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 6 });
   if (req.method === 'GET' && p === '/comptes/page.js') {
     const f = lireFichier('mes-parties.js');
     if (!f) return fin(res, 404);
@@ -490,7 +509,7 @@ async function routeComptes(req, res, url) {
     const s = compteDeSession(req);
     return s ? json(res, 200, { compte: vueCompte(s.id, s.c, s.h) }) : fin(res, 401, 'Connecte-toi.');
   }
-  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer)$/);
+  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer|admin)$/);
   if (!m || req.method !== 'POST') return fin(res, 404);
   const corps = await lire(req, m[1] === 'avatar' || m[1] === 'parties' ? 96 * 1024 : 16 * 1024);
   let d = {};
@@ -606,6 +625,19 @@ async function routeComptes(req, res, url) {
     garderComptes();
     return vue();
   }
+  // Völva 0.12.5 : l'administrateur fait d'un compte un MJ, ou coupe un MJ. { } → la liste ; { id, mj } ; { id, coupe }
+  if (m[1] === 'admin') {
+    if (!ADMIN || id !== ADMIN) return fin(res, 403, 'Réservé à l\'administrateur du relais.');
+    const cible = typeof d.id === 'string' ? comptes[d.id] : null;
+    if (typeof d.id === 'string') {
+      if (!cible) return fin(res, 404, 'Compte inconnu.');
+      if (d.id === ADMIN) return fin(res, 400, 'L\'administrateur reste MJ.');
+      if ('mj' in d) { cible.mj = d.mj ? Date.now() : 0; if (!d.mj) couperMj(d.id); journal(d.mj ? 'MJ ajouté' : 'MJ retiré', d.id); }
+      if ('coupe' in d) { cible.coupe = d.coupe ? Date.now() : 0; if (d.coupe) couperMj(d.id); journal(d.coupe ? 'MJ coupé' : 'MJ rétabli', d.id); }
+      garderComptes();
+    }
+    return json(res, 200, { comptes: Object.entries(comptes).map(([k, x]) => ({ id: k, avatar: x.avatar || '', mj: estMj(k, x), coupe: Boolean(x.coupe), admin: k === ADMIN, cree: x.cree || 0, vu: x.vu || 0, campagnes: campagnesDe(k) })).sort((a, b) => Number(b.admin) - Number(a.admin) || Number(Boolean(b.mj || b.coupe)) - Number(Boolean(a.mj || a.coupe)) || b.vu - a.vu) });
+  }
   // Changer ses réglages ou supprimer son compte : le mot de passe actuel d'abord.
   if (trop(`rate|${id}|${ip}`, 8, 900e3)) return fin(res, 429, 'Trop d\'essais : réessaie dans un quart d\'heure.');
   if (!egal(empreinteMdp(d.mdp || '', c.sel), c.empreinte)) { noter(`rate|${id}|${ip}`); return fin(res, 401, 'Mot de passe actuel incorrect.'); }
@@ -617,6 +649,7 @@ async function routeComptes(req, res, url) {
       cle = String(d.identifiant).trim().toLowerCase();
       if (!ID_COMPTE.test(cle)) return fin(res, 400, 'Identifiant : 3 à 32 lettres minuscules, chiffres, point, tiret.');
       if (comptes[cle]) return fin(res, 409, 'Cet identifiant est déjà pris.');
+      if (id === ADMIN) return fin(res, 400, 'L\'administrateur du relais garde son identifiant (RELAIS_ADMIN).');
     }
     if ('email' in d) {
       const email = String(d.email || '').trim().toLowerCase();
@@ -630,7 +663,11 @@ async function routeComptes(req, res, url) {
       c.empreinte = empreinteMdp(d.nouveau, c.sel);
       c.sessions = (c.sessions || []).filter((x) => x.h === s.h);
     }
-    if (cle !== id) { comptes[cle] = c; delete comptes[id]; journal('compte renommé', id, '→', cle); }
+    if (cle !== id) {
+      comptes[cle] = c; delete comptes[id]; journal('compte renommé', id, '→', cle);
+      for (const x of Object.values(campagnes)) if (x.compte === id) x.compte = cle;
+      garderCampagnes();
+    }
     garderComptes();
     return json(res, 200, { compte: vueCompte(cle, c, s.h) });
   }
@@ -662,7 +699,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
     return res.end(pageMesParties);
   }
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 5, comptes: Object.keys(comptes).length }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 6, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
   return fin(res, 404);
 });
 
@@ -682,7 +719,7 @@ async function coffre(req, res, url) {
   const [, id, quoi = '', boite = '', prop = ''] = m;
   const c = campagnes[id];
   if (!c) return fin(res, 404, 'Campagne inconnue.');
-  const mj = () => proprietaire(id, url.searchParams.get('cs') || String(req.headers['x-campagne'] || '')) || null;
+  const mj = () => { const x = proprietaire(id, url.searchParams.get('cs') || String(req.headers['x-campagne'] || '')) || null; return x && x.compte && comptes[x.compte]?.coupe ? null : x; };
   const dossier = dossierDe(id);
   const copie = boite ? path.join(dossier, `${boite}.copie`) : '';
   const props = boite ? path.join(dossier, `${boite}.prop.json`) : '';
@@ -767,6 +804,6 @@ async function coffre(req, res, url) {
 }
 
 if (require.main === module) {
-  serveur.listen(PORT, HOTE, () => journal(`Relais de Saga sur http://${HOTE}:${PORT}${CLE ? ' (avec clé)' : ' (SANS clé : tout le monde peut ouvrir une salle)'}`));
+  serveur.listen(PORT, HOTE, () => journal(`Relais de Saga sur http://${HOTE}:${PORT}${CLE ? ' (avec clé)' : ADMIN ? '' : ' (SANS clé : tout le monde peut ouvrir une salle)'}${ADMIN ? ` (comptes MJ, administrateur : ${ADMIN})` : ''}`));
 }
 module.exports = { serveur };

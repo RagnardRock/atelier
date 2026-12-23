@@ -1322,6 +1322,8 @@ const App = (() => {
     const version = await api.version().catch(() => '');
     const pastilles = el('div', { className: 'accent-swatches' });
     const familles = ((await window.claude?.autorisations?.().catch(() => [])) || []).filter((f) => f.gardable);
+    let valeurs = {};
+    const compteMj = blocCompteMj(() => valeurs.relaisAdresse ?? config.relaisAdresse);
     const v = await Dialogs.form({
       title: 'Réglages de Völva',
       okLabel: 'Enregistrer',
@@ -1334,7 +1336,8 @@ const App = (() => {
         { key: 'dossierCampagnes', label: 'Dossier des campagnes', type: 'text', value: config.dossierCampagnes },
         { type: 'info', text: 'Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.' },
         { key: 'relaisAdresse', label: 'Relais des séances en ligne (adresse)', type: 'text', value: config.relaisAdresse || '' },
-        { key: 'relaisCle', label: 'Clé du relais (si ton relais en demande une)', type: 'text', value: config.relaisCle || '' },
+        { type: 'element', element: compteMj },
+        { key: 'relaisCle', label: 'Clé du relais (sans compte MJ)', type: 'text', value: config.relaisCle || '' },
         { type: 'info', text: 'Le relais (relais/ dans l\'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».' },
         { key: 'claudeModel', label: 'Modèle de Loki (propulsé par Claude)', type: 'select', value: config.claudeModel || '', choices: [['', 'Par défaut (celui de Claude Code)'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] },
         { key: 'claudeCommand', label: 'Commande Claude Code', type: 'text', value: config.claudeCommand || 'claude' },
@@ -1346,6 +1349,7 @@ const App = (() => {
         { type: 'info', text: `Völva ${version}.` },
       ],
       onInput(values, f) {
+        valeurs = values;
         if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
         document.documentElement.style.setProperty('--accent', values.accentColor);
         document.body.classList.toggle('glass', values.glass);
@@ -1358,6 +1362,37 @@ const App = (() => {
     const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim(), relaisCle: v.relaisCle.trim() }) : config;
     if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
     if (!etat.camp) listeCampagnes().catch(erreur);
+  }
+
+  // Völva 0.12.5 : le compte MJ sur le relais (celui de Mes parties, fait MJ par l'administrateur du relais).
+  function blocCompteMj(adresse) {
+    const zone = el('div', { className: 'compte-mj' });
+    const erreurMj = el('small', { className: 'erreur-mj' });
+    function connecte(c) {
+      zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'),
+        el('div', { className: 'compte-mj-etat' },
+          el('b', {}, `@${c.id}`),
+          c.hors ? el('small', {}, c.hors) : el('small', { className: c.mj ? 'ok' : 'erreur-mj' }, c.admin ? 'administrateur' : c.mj ? 'MJ' : 'pas MJ sur ce relais'),
+          el('span', { className: 'spacer' }),
+          el('button', { type: 'button', className: 'button small', onclick: async () => { await api.relaisDeconnexion().catch(erreur); deconnecte(); } }, 'Se déconnecter')));
+    }
+    function deconnecte() {
+      const id = el('input', { type: 'text', placeholder: 'identifiant', autocomplete: 'username' });
+      const mdp = el('input', { type: 'password', placeholder: 'mot de passe', autocomplete: 'current-password' });
+      const aller = async () => {
+        erreurMj.textContent = '';
+        try {
+          await api.writeConfig({ relaisAdresse: String(adresse() || '').trim() });
+          connecte(await api.relaisConnexion(id.value.trim(), mdp.value));
+        } catch (err) { erreurMj.textContent = cleanError(err); }
+      };
+      for (const i of [id, mdp]) i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); aller(); } });
+      zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'),
+        el('div', { className: 'compte-mj-form' }, id, mdp, el('button', { type: 'button', className: 'button small primary', onclick: aller }, 'Se connecter'), erreurMj));
+    }
+    zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'), el('small', {}, '…'));
+    api.relaisCompte().then((c) => (c ? connecte(c) : deconnecte())).catch(() => deconnecte());
+    return zone;
   }
 
   // « Lancer la séance » : reprendre celle en cours, sinon la prochaine séance prévue (ou en choisir une).
