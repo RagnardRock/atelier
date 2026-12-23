@@ -286,11 +286,29 @@ const Plateau = (() => {
 
     // --- Souris ---
     canvas.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    // Völva 0.8 : au doigt, deux doigts zooment et déplacent la carte (un téléphone, une tablette).
+    const doigts = new Map(); // pointerId → [ex, ey]
+    const pince = () => {
+      const [a, b] = [...doigts.values()];
+      return { d: Math.max(10, Math.hypot(b[0] - a[0], b[1] - a[1])), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+    };
+    const leverDoigt = (ev) => { doigts.delete(ev.pointerId); if (geste?.type === 'pince' && doigts.size < 2) geste = { type: 'fini' }; };
+    canvas.addEventListener('pointercancel', leverDoigt);
     canvas.addEventListener('pointerdown', (ev) => {
       canvas.focus();
       const [ex, ey] = pos(ev);
       const w = versMonde(ex, ey);
       canvas.setPointerCapture(ev.pointerId);
+      if (ev.pointerType === 'touch') {
+        doigts.set(ev.pointerId, [ex, ey]);
+        if (doigts.size >= 2) {
+          // Le premier doigt avait pris un pion : il revient à sa place.
+          if (geste?.type === 'pion') { geste.p.x = geste.x0; geste.p.y = geste.y0; }
+          const p = pince();
+          geste = { type: 'pince', d: p.d, s: vue.s, wc: versMonde(...p.c) };
+          return;
+        }
+      }
       // Bouton du milieu, ou Espace : se déplacer sur la carte
       if (ev.button === 1 || (ev.button === 0 && espace)) { geste = { type: 'pan', ex, ey, vx: vue.x, vy: vue.y }; return; }
       if (ev.button === 2) {
@@ -329,6 +347,16 @@ const Plateau = (() => {
     });
     canvas.addEventListener('pointermove', (ev) => {
       const [ex, ey] = pos(ev);
+      if (doigts.has(ev.pointerId)) doigts.set(ev.pointerId, [ex, ey]);
+      if (geste?.type === 'pince') {
+        if (doigts.size < 2) return;
+        const p = pince();
+        const s = Math.min(8, Math.max(0.05, geste.s * p.d / geste.d));
+        vue.s = s; vue.x = p.c[0] - geste.wc[0] * s; vue.y = p.c[1] - geste.wc[1] * s;
+        dessiner();
+        return;
+      }
+      if (geste?.type === 'fini') return;
       const w = versMonde(ex, ey);
       souris = w;
       rappels.survol?.(...w);
@@ -343,7 +371,9 @@ const Plateau = (() => {
       else if (geste.type === 'gabarit') { geste.g.b = w; dessiner(); }
       else if (geste.type === 'rect') { geste.b = w; dessiner(); }
     });
-    canvas.addEventListener('pointerup', () => {
+    canvas.addEventListener('pointerup', (ev) => {
+      leverDoigt(ev);
+      if (geste?.type === 'fini' && doigts.size) return;
       const ge = geste;
       geste = null;
       if (!ge) return;
@@ -389,7 +419,14 @@ const Plateau = (() => {
       if (t.length >= 2) rappels.trace?.(outilCourant, t);
       dessiner();
     }
-    new ResizeObserver(() => { if (!centre) centrer(); else dessiner(); }).observe(conteneur);
+    // Le cadre change de taille (un panneau replié, un tiroir de téléphone) : le milieu de la vue reste au milieu.
+    let cadre = null;
+    new ResizeObserver(() => {
+      const r = conteneur.getBoundingClientRect();
+      if (cadre && centre) { vue.x += (r.width - cadre[0]) / 2; vue.y += (r.height - cadre[1]) / 2; }
+      cadre = [r.width, r.height];
+      if (!centre) centrer(); else dessiner();
+    }).observe(conteneur);
 
     const api = {
       canvas,

@@ -138,3 +138,36 @@ test('Völva : la recherche fouille les textes, et les liens [[id]] relient les 
   const t = B.normTable({ nom: 'Coffre', lignes: [{ texte: '[[gemmes]] et [[epee-longue|une épée]]', poids: 1 }] });
   assert.equal(B.tirer(t, [sous]).texte, 'Un rubis et une épée');
 });
+
+test('Völva : inventaire et capacités d\'une fiche, remis d\'aplomb et cités par l\'objet', () => {
+  const f = B.normFiche({ sorte: 'pj', nom: 'Thorvald', or: '12',
+    inventaire: [{ ref: 'arc-long', nom: 'Arc long', quantite: '2', equipe: 1 }, { nom: '' }, 'rien'],
+    capacites: [{ nom: 'Marque', sorte: 'magie', max: '2', restant: 5, recharge: 'jour' }] });
+  assert.equal(f.or, 12);
+  assert.equal(f.inventaire.length, 1);
+  assert.equal(f.inventaire[0].quantite, 2);
+  assert.equal(f.inventaire[0].equipe, true);
+  const c = f.capacites[0];
+  assert.equal(c.sorte, 'aptitude');
+  assert.equal(c.max, 2);
+  assert.equal(c.restant, 2);
+  assert.equal(c.recharge, 'long');
+  assert.deepEqual([...f.progression], []);
+  const o = B.normFiche({ sorte: 'objet', nom: 'Arc long', jet: '1d8 + @mod_dex', prix: '50 po' });
+  assert.equal(o.jet, '1d8 + @mod_dex');
+  const camp = { fiches: [{ ...o, id: 'arc-long' }, { ...f, id: 'thorvald' }], notes: [], tables: [], medias: [] };
+  const liste = B.elements(camp);
+  assert.deepEqual([...B.citePar(liste, liste.find((e) => e.cle === 'fiches:arc-long')).map((e) => e.nom)], ['Thorvald']);
+});
+
+test('Völva : le coffre des joueurs chiffre, relit (aussi compressé) et refuse une autre clé', () => {
+  const zlib = require('node:zlib');
+  const crypto = require('node:crypto');
+  const { chiffrer, dechiffrer } = require('../../jdr/coffre');
+  const cle = crypto.randomBytes(32).toString('base64url');
+  const texte = JSON.stringify({ fiche: { nom: 'Thorvald', pv: 22 } });
+  assert.equal(dechiffrer(cle, chiffrer(cle, texte)), texte);
+  // Ce que le navigateur envoie : gzip puis chiffré.
+  assert.equal(dechiffrer(cle, chiffrer(cle, zlib.gzipSync(Buffer.from(texte)))), texte);
+  assert.throws(() => dechiffrer(crypto.randomBytes(32).toString('base64url'), chiffrer(cle, texte)));
+});

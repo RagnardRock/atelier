@@ -99,10 +99,34 @@ npm start
 - **Exporter** une campagne dans un fichier `.volva`, et **Importer une campagne** depuis l'écran
   des campagnes (pour la garder ou l'envoyer à un autre MJ).
 
+## Ce qu'apporte la 0.8
+
+- **Une fiche plus riche** : un inventaire relié aux fiches Objet (quantité, équipé, l'or ; le jet
+  d'un objet se lance depuis l'inventaire), les sorts et aptitudes (un jet, des utilisations qui se
+  rechargent au repos court ou long) et « Niveau +1 » (les PV gagnés sont lancés, la montée est
+  notée). Les joueurs lancent leurs capacités et s'équipent depuis leur page.
+- **Entre deux séances** : par le relais, chaque joueur rouvre le même lien et retrouve sa fiche,
+  ses tableaux et l'onglet Campagne. Völva dépose une copie chiffrée pour chacun à la fin de la
+  séance (le relais ne sait pas la lire) ; ce que le joueur y change arrive au MJ à la prochaine
+  ouverture du lien, avec les mêmes vérifications qu'en séance.
+- **Le suivi de la campagne** (section Suivi) : quêtes et pistes avec leurs objectifs, factions (de
+  hostile à alliée), calendrier du monde (la date, ses mois, les événements à venir). L'œil le montre
+  aux joueurs, dans l'onglet Campagne de leur page. Loki sait le remplir.
+- **Sauvegardes** : une copie de la campagne à l'ouverture (au plus toutes les 6 h) et à la fin de
+  chaque séance, 20 gardées ; « Ouvrir une copie » la rouvre à côté. Dans la bibliothèque, Ctrl+Z
+  annule (même une suppression), Ctrl+Y refait.
+- **Les dés** : un lanceur (plusieurs dés de plusieurs sortes, un bonus, l'avantage ou le
+  désavantage, les derniers jets à relancer d'un clic) et les dés en verre de Saga qui roulent à
+  l'écran, chez le MJ et chez chaque joueur, pour chaque jet (macros comprises). « Dés animés » se
+  coupe dans le chat du MJ et dans le menu du son des joueurs.
+- **Sur téléphone** : la carte prend l'écran, le panneau devient un tiroir (replié, moitié, plein :
+  la poignée ou l'onglet ouvert), deux doigts zooment, les touches sont plus grandes.
+- Essayé à plusieurs : relais local, trois joueurs en même temps (dont un téléphone).
+
 ## Raccourcis
 
 Hub : Ctrl+K recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
-supprime l'élément choisi.
+supprime l'élément choisi · Ctrl+Z / Ctrl+Y (bibliothèque) annuler, refaire.
 
 Séance : V pions · R règle · P signaler · G gabarit · F brouillard · H cacher un pion · N tour
 suivant · Suppr retirer le pion · Ctrl+Z / Ctrl+Y · Alt+clic signale · Échap.
@@ -119,12 +143,14 @@ scenes/<id>.json     une scène (carte, pions, brouillard, musique, initiative)
 seances/<id>.json    une séance (scènes dans l'ordre, journal, notes)
 tableaux/<id>.json   un tableau blanc (cartes, liens, traits)
 regles.json          règles de la campagne · modeles.json : modèle de fiche · macros.json
+suivi.json           quêtes, factions, calendrier du monde
 medias/              les fichiers tels quels + medias.json (dossier, tags, visibilité, nom affiché)
 ```
 
-Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`).
+Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`), avec `sauvegardes/` (les copies
+automatiques) et `coffres.json` (les clés des copies des joueurs entre deux séances).
 
 ## Les étapes suivantes
 
-0.8 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
+0.9 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
 1.0 première vraie séance.

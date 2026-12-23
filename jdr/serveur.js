@@ -23,7 +23,7 @@ const MAX_CLIENTS = 16, MAX_ATTENTE = 8, MAX_CORPS = 256 * 1024;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.opus': 'audio/ogg', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.pdf': 'application/pdf', '.json': 'application/json' };
 const SURETE = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' };
 // Les scripts de l'interface que la page des joueurs a le droit de charger.
-const SCRIPTS_PARTAGES = ['base.js', 'formules.js', 'regles.js', 'carte.js', 'plateau.js', 'fiche-html.js', 'tableau.js', 'tableau-vue.js', 'volva.svg', 'partage.css'];
+const SCRIPTS_PARTAGES = ['base.js', 'formules.js', 'regles.js', 'carte.js', 'plateau.js', 'fiche-html.js', 'tableau.js', 'tableau-vue.js', 'des-3d.js', 'des-piste.js', 'volva.svg', 'partage.css'];
 
 function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donnees }) {
   let serveur = null, port = 0, campagne = null;
@@ -149,6 +149,8 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
         return res.end(html);
       } catch { return fin(res, 500); }
     }
+    // Völva 0.8 : la page s'ouvre aussi entre deux séances (sa portée : la racine du lien de la campagne).
+    if (req.method === 'GET' && p === '/sw.js') return fichier(res, dossiers.web, 'sw.js', 'no-cache');
     if (req.method === 'GET' && p.startsWith('/web/')) return fichier(res, dossiers.web, p.slice(5));
     if (req.method === 'GET' && p.startsWith('/r/')) {
       const nom = p.slice(3);

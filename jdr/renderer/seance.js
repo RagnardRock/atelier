@@ -16,6 +16,7 @@ const Seance = (() => {
     selection: [], outil: 'main', optionsOutil: {}, onglet: 'chat', cacheJets: false,
     questions: new Map(), // qid → { resoudre, client }
     recherche: '',
+    coffre: null, // Völva 0.8 : { id, boites: { joueur: { boite, cle } } } quand le lien passe par le relais
   };
   const api = window.volva;
   let plateau = null, zonePlateau = null, audio = null;
@@ -43,8 +44,73 @@ const Seance = (() => {
     const r = await api.seanceRelais();
     notify(r.fixe ? 'Lien de la campagne ouvert sur le relais (le même à chaque séance).' : 'Lien ouvert sur le relais.', 'success');
     S.reseau = await api.seanceEtat();
+    if (r.fixe) {
+      await assurerCoffre().catch(() => {});
+      releverHors().catch((err) => notify(`Changements hors séance non relevés : ${err.message}`, 'warning', 8000));
+    }
     majVues();
     return r;
+  }
+
+  // =========================================================================
+  // Völva 0.8 : entre deux séances (le coffre de la campagne sur le relais)
+  // =========================================================================
+  // Chaque joueur de l'équipe a sa boîte et sa clé ; sa page les garde pour relire sa copie hors séance.
+  async function assurerCoffre() {
+    const joueurs = [...new Set([...equipe().map((x) => x.joueur), ...clientsListe().map((c) => c.joueur)].filter(Boolean))];
+    S.coffre = await api.coffreBoites(joueurs);
+    for (const c of clientsListe()) if (c.connecte) api.seanceEnvoyer(c.id, 'etat_jeu', etatJeu(c));
+  }
+  // La copie d'un joueur : ce qu'il voit en séance, figé (sans la carte ni les médias, qui restent chez le MJ).
+  function copiePour(x) {
+    const c = { id: '', joueur: x.joueur, nom: x.nom, fiche: x.fiche || '' };
+    const fiche = ficheVue(ficheDe(c.fiche));
+    if (fiche) fiche.image = '';
+    const tb = tableauxPour(c);
+    for (const r of Object.values(tb.refs)) r.image = '';
+    return {
+      v: 1, t: Date.now(), campagne: camp().meta.nom, seance: camp().seances.filter((z) => z.etat === 'terminee').at(-1)?.nom || '',
+      nom: x.nom, fiche, tableaux: tb, suivi: Suivi.pourJoueur(camp().suivi),
+      chat: S.chat.filter((e) => e.pour === 'tous').slice(-60),
+    };
+  }
+  async function deposerCopies({ silence = false } = {}) {
+    if (!S.coffre) { if (!silence) notify('Ouvre d\'abord le lien Internet (relais) de la campagne.', 'warning'); return null; }
+    await assurerCoffre();
+    const copies = equipe().filter((x) => x.joueur).map((x) => ({ joueur: x.joueur, nom: x.nom, json: JSON.stringify(copiePour(x)) }));
+    if (!copies.length) return null;
+    const r = await api.coffreDeposer(copies);
+    if (r.erreurs.length) notify(`Copies hors séance : ${r.erreurs.map((e) => `${e.nom} (${e.erreur})`).join(', ')}`, 'warning', 9000);
+    else if (!silence || r.deposes.length) notify(`Copies hors séance déposées pour ${r.deposes.join(', ')}.`, 'success', 4000);
+    camp().meta.coffreDepot = Date.now();
+    api.ecrireMeta(camp().meta).catch(() => {});
+    return r;
+  }
+  // Ce que les joueurs ont changé hors séance : rejoué comme en direct (mêmes vérifications), sans jets.
+  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'tableau_maj', 'tableau_partage']);
+  async function releverHors() {
+    const liste = await api.coffreRelever();
+    const bilan = [];
+    for (const p of liste) {
+      const x = equipe().find((y) => y.joueur === p.joueur);
+      if (!x) continue;
+      const enLigne = clientsListe().find((c) => c.joueur === p.joueur && c.connecte);
+      const c = { id: enLigne?.id || `hors:${p.joueur}`, joueur: p.joueur, nom: x.nom, fiche: enLigne?.fiche || x.fiche || '' };
+      let n = 0;
+      for (const a of p.actions) {
+        if (!PERMIS_HORS.has(a.type)) continue;
+        await action({ ...a, lancer: false }, c).catch(() => {});
+        n += 1;
+      }
+      if (n) bilan.push(`${x.nom} (${n})`);
+    }
+    if (bilan.length) {
+      notify(`Changements faits hors séance, appliqués : ${bilan.join(', ')}.`, 'info', 8000);
+      if (S.seance) journal('info', '', `Changements faits hors séance : ${bilan.join(', ')}.`);
+      envoyerTableaux();
+      if (!S.seance) ctx.rafraichir();
+    }
+    return bilan;
   }
   function brancher() {
     api.onSeance((type, data) => {
@@ -54,6 +120,7 @@ const Seance = (() => {
           S.reseau = data;
           S.ouvert = data.ouvert;
           noterEquipe(data);
+          if (S.coffre && data.clients.some((c) => c.joueur && !S.coffre.boites[c.joueur])) assurerCoffre().catch(() => {});
           for (const a of data.attente) if (!avant.has(a.id)) notify(`${a.nom} demande à rejoindre la partie.`, 'info', 8000, [{ label: 'Voir', run: () => { if (S.seance) S.onglet = 'joueurs'; else ctx.aller('joueurs'); majVues(); } }]);
           // Un joueur connu sans fiche : la fiche PJ qui porte son nom de joueur lui revient.
           for (const c of data.clients) if (!c.fiche) {
@@ -111,6 +178,11 @@ const Seance = (() => {
       macros: camp().macros.filter((m) => m.joueurs && (!m.fiche || m.fiche === f.id)).map((m) => ({ id: m.id, nom: m.nom, icone: m.icone, perso: Boolean(m.fiche) })),
       jets: regles.jets.map((j) => ({ nom: j.nom, formule: j.formule })),
       etats: (S.scene?.pions.find((p) => p.fiche === f.id)?.etats) || [],
+      // L'inventaire (avec le jet de l'objet relié) et les capacités ; un objet relié que le joueur ne voit
+      // pas garde seulement le nom écrit sur la fiche.
+      inventaire: (f.inventaire || []).map((x, i) => { const o = x.ref ? Biblio.resoudre(Biblio.elements(camp()), x.ref) : null; return { i, nom: x.nom || o?.nom || x.ref, quantite: x.quantite, equipe: x.equipe, jet: o?.sorte === 'objet' ? o.ref.jet || '' : '', resume: o?.sorte === 'objet' && o.ref.visible === 'tous' ? o.ref.resume || '' : '' }; }),
+      or: f.or || 0,
+      capacites: (f.capacites || []).map((x, i) => ({ i, nom: x.nom || x.ref, sorte: x.sorte, jet: x.jet, max: x.max, restant: x.restant })),
       mise: { html: modeles.mise?.html || '', css: modeles.mise?.css || '', stylesJoueurs: modeles.mise?.stylesJoueurs !== false, cssJoueur: f.styleJoueur || '' },
     };
   }
@@ -121,6 +193,8 @@ const Seance = (() => {
       campagne: camp().meta.nom, enSeance: Boolean(S.seance), seance: S.seance?.nom || '', scene: sceneDuClient(c.id)?.nom || '',
       creation: !c.fiche ? { caracs: camp().regles.caracs, proposition: props.length > 0 } : null,
       tour: S.scene?.initiative.actif ? actifInitiative()?.fiche === c.fiche && Boolean(c.fiche) : false,
+      // Sa boîte au coffre de la campagne : sa page la garde pour relire sa copie entre deux séances.
+      hors: S.coffre && c.joueur && S.coffre.boites[c.joueur] ? { id: S.coffre.id, ...S.coffre.boites[c.joueur] } : null,
     };
   }
   function permissions(c, vue) {
@@ -146,7 +220,17 @@ const Seance = (() => {
       api.seanceEnvoyer(id, 'chat', { entrees: chatPour(c).slice(-150) });
       api.seanceEnvoyer(id, 'musique', S.musique);
       api.seanceEnvoyer(id, 'document', S.document);
+      api.seanceEnvoyer(id, 'suivi', Suivi.pourJoueur(camp().suivi));
     }
+  }
+  // Völva 0.8 : le suivi (quêtes, factions, date du monde) a changé : chacun reçoit ce qu'il en voit.
+  let minuterieSuivi = null;
+  function suiviChange() {
+    clearTimeout(minuterieSuivi);
+    minuterieSuivi = setTimeout(() => { if (camp()) api.seanceEnvoyer('*', 'suivi', Suivi.pourJoueur(camp().suivi)); }, 300);
+  }
+  function dateChange(avant, apres) {
+    if (S.seance && avant !== apres) journal('info', '', `Le temps passe : nous sommes le ${apres}.`);
   }
   let minuterieEnvoi = null;
   // Toute la table change : chacun reçoit sa vue (groupé : au plus toutes les 60 ms).
@@ -174,6 +258,7 @@ const Seance = (() => {
     else if (S.seance) journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, `(caché) ${e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte}`, e.detail || '');
     if (S.onglet === 'chat') majPanneau();
     else if (S.seance) $('#seance-onglets [data-onglet=chat]')?.classList.add('nouveau');
+    if (e.sorte === 'jet' && S.seance) piste().montrer(e);
   }
   function contexteFiche(f, extra = {}) {
     return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
@@ -183,7 +268,9 @@ const Seance = (() => {
     try {
       const v = contexteFiche(fiche);
       const r = Formules.evaluer(formule, { variable: (n) => v.variable(n) });
-      dire({ sorte: 'jet', de, client: cl, texte: nom || formule, total: r.total, detail: r.detail, critique: Formules.naturel(r), pour });
+      // Les dés eux-mêmes (pour qu'ils roulent à l'écran, chez le MJ et chez les joueurs).
+      const des = r.des.slice(0, 12).map((x) => ({ faces: x.faces, valeurs: x.valeurs.slice(0, 40), gardes: x.gardes.slice(0, 40) }));
+      dire({ sorte: 'jet', de, client: cl, texte: nom || formule, total: r.total, detail: r.detail, critique: Formules.naturel(r), pour, des });
       return r;
     } catch (err) {
       if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${nom || formule} : ${err.message}` });
@@ -225,7 +312,7 @@ const Seance = (() => {
         },
       });
       for (const x of r.sorties) {
-        if (x.sorte === 'jet') dire({ sorte: 'jet', de, client: cl, texte: `${m.nom} · ${x.texte}`, total: x.total, detail: x.detail, critique: x.critique, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
+        if (x.sorte === 'jet') dire({ sorte: 'jet', de, client: cl, texte: `${m.nom} · ${x.texte}`, total: x.total, detail: x.detail, critique: x.critique, des: x.des, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
         else dire({ sorte: x.sorte === 'fiche' ? 'info' : 'chat', de, client: cl, texte: x.texte, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
       }
     } catch (err) {
@@ -245,8 +332,8 @@ const Seance = (() => {
   // =========================================================================
   // Les actions des joueurs (tout est vérifié ici)
   // =========================================================================
-  async function action(a) {
-    const c = client(a.client);
+  async function action(a, hors = null) {
+    const c = hors || client(a.client);
     if (!c || !camp()) return;
     const fiche = ficheDe(c.fiche);
     const de = fiche ? `${fiche.nom}` : c.nom;
@@ -289,6 +376,25 @@ const Seance = (() => {
           if (S.scene) { dessiner(); envoyerTout(); }
           majPanneau();
         }
+        break;
+      }
+      case 'capacite': {
+        // Le joueur lance une capacité (le jet part dans le chat) ou en dépense une utilisation.
+        const x = fiche?.capacites?.[Number(a.i)];
+        if (!x) break;
+        if (a.lancer && x.jet) lancer(x.jet, { nom: nomCourt(x.nom, 80), fiche, de, client: c.id });
+        if (x.max && x.restant > 0) x.restant -= 1;
+        ctx.sauverFiche(fiche);
+        api.seanceEnvoyer(c.id, 'fiche', fichePour(c));
+        majPanneau();
+        break;
+      }
+      case 'equiper': {
+        const x = fiche?.inventaire?.[Number(a.i)];
+        if (!x) break;
+        x.equipe = Boolean(a.oui);
+        ctx.sauverFiche(fiche);
+        api.seanceEnvoyer(c.id, 'fiche', fichePour(c));
         break;
       }
       case 'fiche_style': {
@@ -546,6 +652,10 @@ const Seance = (() => {
     for (const c of clientsListe()) if (c.connecte) envoyerA(c.id);
     afficherVue(false);
     ctx.aller('seances');
+    // Une sauvegarde de la campagne telle qu'elle est à la fin de la séance ; et la copie de chaque joueur
+    // pour l'entre-deux (si le lien passe par le relais).
+    setTimeout(() => api.sauvegarder().catch(() => {}), 800);
+    if (S.coffre) deposerCopies({ silence: true }).catch((err) => notify(`Copies hors séance non déposées : ${err.message}`, 'warning', 8000));
   }
 
   // =========================================================================
@@ -934,6 +1044,12 @@ const Seance = (() => {
     if (e.sorte === 'info') return el('div', { className: 'msg info' }, el('span', {}, e.texte), cache);
     return el('div', { className: 'msg' }, el('div', { className: 'msg-tete' }, el('b', {}, e.de || 'MJ'), cache, el('small', {}, h)), el('div', {}, e.texte));
   }
+  // Völva 0.8 : les dés qui roulent à l'écran (les dés de Saga), et le lanceur de dés.
+  let pisteDes = null;
+  function piste() {
+    if (!pisteDes) { pisteDes = PisteDes.creer({ accent: '#a78bfa' }); pisteDes.actif = localStorage.getItem('volva-des-animes') !== '0'; }
+    return pisteDes;
+  }
   function panneauChat() {
     const liste = el('div', { className: 'defile chat' }, ...S.chat.slice(-200).map(entreeChat));
     const champ = el('input', { type: 'text', placeholder: 'Message, ou /r 1d20+5', 'aria-label': 'Message' });
@@ -941,11 +1057,15 @@ const Seance = (() => {
     cache.addEventListener('change', () => { S.cacheJets = cache.checked; });
     const envoyer = () => { const t = champ.value; champ.value = ''; const f = ficheDe(S.scene?.pions.find((p) => p.id === S.selection[0])?.fiche); texteChat(t, { de: 'MJ', fiche: f, pourMj: S.cacheJets }); champ.focus(); };
     champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyer(); });
-    const des = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map((d) => el('button', { className: 'de', title: `Lancer 1${d}`, onclick: () => lancer(`1${d}`, { pour: S.cacheJets ? 'mj' : 'tous' }) }, d));
+    const composeur = ComposeurDes.creer({ cle: 'volva-des-mj', lancer: (f) => lancer(f, { pour: S.cacheJets ? 'mj' : 'tous' }) });
+    const anime = el('input', { type: 'checkbox', checked: piste().actif });
+    anime.addEventListener('change', () => { piste().actif = anime.checked; localStorage.setItem('volva-des-animes', anime.checked ? '1' : '0'); });
     return el('div', { className: 'panneau-chat' }, liste,
-      el('div', { className: 'des' }, ...des),
+      composeur,
       el('div', { className: 'saisie' }, champ, el('button', { className: 'icon-button', title: 'Envoyer', onclick: envoyer }, ico('send'))),
-      el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)')));
+      el('div', { className: 'rangee-cases' },
+        el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)')),
+        el('label', { className: 'champ case petit' }, anime, el('span', {}, 'Dés animés'))));
   }
   function panneauInitiative() {
     const scene = S.scene;
@@ -1068,7 +1188,7 @@ const Seance = (() => {
     lancer: (seance, c) => lancer_(seance, c),
     reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
     clavier, terminer, ficheVue, envoyerTableaux, envoyerMorceau, nomJoueur, equipe,
-    ouvrirServeur, fermerServeur, ouvrirRelais, validerProposition, accepter,
+    ouvrirServeur, fermerServeur, ouvrirRelais, validerProposition, accepter, deposerCopies, releverHors, suiviChange, dateChange,
     get S() { return S; },
     get enCours() { return Boolean(S.seance); },
   };

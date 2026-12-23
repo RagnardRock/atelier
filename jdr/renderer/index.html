@@ -53,11 +53,13 @@
       <button data-vue="biblio" class="section"><i class="codicon codicon-library"></i>Bibliothèque</button>
       <button data-vue="seances" class="section"><i class="codicon codicon-calendar"></i>Séances</button>
       <button data-vue="cartes" class="section"><i class="codicon codicon-map"></i>Cartes</button>
+      <button data-vue="suivi" class="section"><i class="codicon codicon-checklist"></i>Suivi</button>
       <button data-vue="tableaux" class="section"><i class="codicon codicon-pinned"></i>Tableaux</button>
       <button data-vue="regles" class="section"><i class="codicon codicon-law"></i>Règles</button>
       <button data-vue="macros" class="section"><i class="codicon codicon-symbol-event"></i>Macros</button>
       <button data-vue="joueurs" class="section"><i class="codicon codicon-organization"></i>Joueurs</button>
       <span class="spacer"></span>
+      <button id="btn-sauvegardes" class="section discret" title="Les sauvegardes automatiques de la campagne"><i class="codicon codicon-history"></i>Sauvegardes</button>
       <button id="btn-exporter" class="section discret" title="Toute la campagne dans un seul fichier .volva, pour la garder ou l'envoyer à un autre MJ"><i class="codicon codicon-package"></i>Exporter</button>
       <button id="btn-dossier" class="section discret" title="Ouvrir le dossier de la campagne dans l'explorateur"><i class="codicon codicon-folder-opened"></i>Dossier</button>
       <button id="btn-fermer" class="section discret" title="Revenir à la liste des campagnes"><i class="codicon codicon-arrow-left"></i>Campagnes</button>
@@ -84,6 +86,7 @@
     </section>
     <section id="vue-seances" class="vue" hidden></section>
     <section id="vue-cartes" class="vue" hidden></section>
+    <section id="vue-suivi" class="vue" hidden></section>
     <section id="vue-tableaux" class="vue" hidden></section>
     <section id="vue-regles" class="vue" hidden></section>
     <section id="vue-macros" class="vue" hidden></section>
@@ -108,12 +111,16 @@
   <script src="tableau.js"></script>
   <script src="tableau-vue.js"></script>
   <script src="plateau.js"></script>
+  <script src="des-3d.js"></script>
+  <script src="des-piste.js"></script>
+  <script src="suivi.js"></script>
   <script src="hub-regles.js"></script>
   <script src="hub-macros.js"></script>
   <script src="hub-cartes.js"></script>
   <script src="hub-tableaux.js"></script>
   <script src="hub-seances.js"></script>
   <script src="hub-joueurs.js"></script>
+  <script src="hub-suivi.js"></script>
   <script src="seance.js"></script>
   <script src="biblio-mj.js"></script>
   <script src="import-tafl.js"></script>

@@ -111,7 +111,7 @@ const Macros = (() => {
         if (b.type === 'jet') {
           const r = calc(b.formule);
           if (b.variable) locales[b.variable] = r.total;
-          sorties.push({ sorte: 'jet', texte: b.libelle || b.formule, total: r.total, detail: r.detail, critique: F.naturel(r) });
+          sorties.push({ sorte: 'jet', texte: b.libelle || b.formule, total: r.total, detail: r.detail, critique: F.naturel(r), des: r.des.slice(0, 12).map((x) => ({ faces: x.faces, valeurs: x.valeurs.slice(0, 40), gardes: x.gardes.slice(0, 40) })) });
         } else if (b.type === 'annonce') {
           const t = F.texte(b.texte, ctx).trim();
           if (t) sorties.push({ sorte: 'texte', texte: t });

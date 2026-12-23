@@ -17,7 +17,7 @@ const FicheHtml = (() => {
     'figure', 'figcaption', 'blockquote', 'details', 'summary', 'label', 'button', 'input', 'img', 'progress', 'meter', 'abbr', 'sub', 'sup', 'code', 'pre', 'kbd']);
   const ATTRIBUTS = new Set(['class', 'title', 'colspan', 'rowspan', 'data-bloc', 'data-jet', 'data-macro', 'data-champ', 'placeholder', 'open', 'alt', 'value', 'max', 'min', 'low', 'high', 'optimum', 'style', 'src', 'type']);
   const TYPES_INPUT = new Set(['text', 'number', 'checkbox']);
-  const BLOCS = ['portrait', 'pv', 'caracs', 'etats', 'macros', 'jets', 'champs', 'calculees', 'notes'];
+  const BLOCS = ['portrait', 'pv', 'caracs', 'etats', 'macros', 'jets', 'champs', 'calculees', 'inventaire', 'capacites', 'notes'];
 
   // --- Le CSS : rien qui aille chercher dehors ---
   function nettoyerCss(css) {
@@ -97,6 +97,28 @@ const FicheHtml = (() => {
       champs,
       calculees: () => (f.calculees.length ? el('details', { className: 'replie' }, el('summary', {}, 'Valeurs calculées'), el('div', { className: 'calculees' }, ...f.calculees.map((c) => el('div', { className: 'valeur' }, el('span', {}, c.nom), el('b', {}, Formules.joli(c.valeur)))))) : null),
       notes: () => (f.notes ? el('div', { className: 'notes-fiche' }, f.notes) : null),
+      inventaire: () => {
+        const l = f.inventaire || [];
+        if (!l.length && !f.or) return null;
+        return el('div', { className: 'inventaire' },
+          ...l.map((x) => {
+            const eq = el('input', { type: 'checkbox', checked: x.equipe, title: 'Équipé' });
+            eq.addEventListener('change', () => agir.equiper?.(x.i, eq.checked));
+            return el('div', { className: `ligne-inv${x.equipe ? ' equipe' : ''}`, title: x.resume || '' }, eq, el('span', { className: 'nom' }, x.nom),
+              x.quantite !== 1 ? el('small', {}, `×${x.quantite}`) : '',
+              x.jet ? el('button', { className: 'icon-button', title: `Lancer ${x.jet}`, onclick: () => agir.jet(x.nom, x.jet) }, ico('symbol-event')) : '');
+          }),
+          f.or ? el('div', { className: 'or' }, `${f.or} po`) : '');
+      },
+      capacites: () => {
+        const l = f.capacites || [];
+        if (!l.length) return null;
+        return el('div', { className: 'capacites' }, ...l.map((x) => el('div', { className: 'ligne-cap' },
+          el('span', { className: 'nom' }, x.nom),
+          x.max ? el('small', { className: x.restant ? '' : 'epuise' }, `${x.restant}/${x.max}`) : '',
+          x.jet ? el('button', { className: 'button small', disabled: Boolean(x.max && !x.restant), title: x.jet, onclick: () => agir.capacite?.(x.i, true) }, ico('symbol-event'), 'Lancer')
+            : x.max ? el('button', { className: 'button small', disabled: !x.restant, onclick: () => agir.capacite?.(x.i, false) }, 'Utiliser') : '')));
+      },
     };
   }
 
@@ -145,6 +167,10 @@ const FicheHtml = (() => {
 <h4>Jets</h4>
 <div data-bloc="jets"></div>
 <div data-bloc="champs"></div>
+<h4>Sorts et aptitudes</h4>
+<div data-bloc="capacites"></div>
+<h4>Inventaire</h4>
+<div data-bloc="inventaire"></div>
 <div data-bloc="calculees"></div>
 <div data-bloc="notes"></div>`;
 
@@ -156,8 +182,14 @@ const FicheHtml = (() => {
 .identite small { color: var(--muted); }
 .valeurs { display: flex; gap: 6px; }
 .valeurs span { padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,.06); }
+.ligne-inv, .ligne-cap { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,.04); margin-bottom: 3px; }
+.ligne-inv.equipe { box-shadow: inset 2px 0 0 var(--accent); }
+.ligne-inv .nom, .ligne-cap .nom { flex: 1; min-width: 0; }
+.ligne-inv input { width: auto; margin: 0; }
+.ligne-cap small.epuise { color: var(--muted); text-decoration: line-through; }
+.inventaire .or { color: var(--muted); font-size: 12px; padding: 2px 6px; }
 h4 { margin: 6px 0 0; color: var(--muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
-.vide + h4, h4:has(+ .vide) { display: none; }
+h4:has(+ .vide) { display: none; }
 `;
 
   return { nettoyerHtml, nettoyerCss, valeurs, remplir, monter, blocs, BLOCS, HTML_DEFAUT, CSS_DEFAUT };

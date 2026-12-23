@@ -118,8 +118,21 @@ const VueJoueurs = (() => {
     const connus = (r.connus || []).map((x) => el('div', { className: 'ligne' }, ico('person'), el('span', { className: 'ligne-nom' }, x.nom), el('small', {}, ficheNom(x.fiche) || 'sans fiche'),
       el('button', { className: 'button small', title: 'Il devra redemander à rejoindre', onclick: () => api.seanceOublier(x.jeton).catch(ctx.erreur) }, 'Oublier')));
 
+    // --- Entre deux séances (Völva 0.8) : la copie de chaque joueur au coffre du relais ---
+    const depot = c.meta.coffreDepot ? new Date(c.meta.coffreDepot).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const entreDeux = [
+      el('p', { className: 'aide' }, 'Hors séance, chaque joueur rouvre le même lien et retrouve sa fiche et ses tableaux (une copie chiffrée, déposée sur ton relais à la fin de chaque séance). Ce qu\'il y change t\'arrive à la prochaine ouverture du lien.'),
+      S.coffre
+        ? el('div', { className: 'ajouts' },
+          el('button', { className: 'button small primary', onclick: () => Seance.deposerCopies().then(() => ctx.rafraichir()).catch(ctx.erreur) }, ico('cloud-upload'), 'Déposer les copies maintenant'),
+          el('button', { className: 'button small', onclick: () => Seance.releverHors().then((b) => { if (!b.length) notify('Aucun changement fait hors séance.', 'info'); }).catch(ctx.erreur) }, ico('cloud-download'), 'Relever les changements'),
+          depot ? el('small', { className: 'pousse-droite' }, `Dernier dépôt : ${depot}`) : '')
+        : el('small', { className: 'aide' }, 'Ouvre le lien Internet (relais) pour t\'en servir.'),
+    ];
+
     return el('div', { className: 'page-joueurs' },
       bloc('Accueil des joueurs', ...accueil),
+      bloc('Entre deux séances', ...entreDeux),
       demandes.length ? bloc('Demandes', ...demandes) : '',
       S.ouvert ? bloc('Joueurs là', presents.length ? el('div', { className: 'liste' }, ...presents) : el('p', { className: 'aide' }, 'Personne pour l\'instant. Une fiche PJ dont le champ « Joueur » porte son prénom lui est donnée tout seul.')) : '',
       props.length ? bloc('Personnages proposés', ...props) : '',

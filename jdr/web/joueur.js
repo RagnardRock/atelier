@@ -28,7 +28,16 @@
   // --- Rejoindre ---
   async function rejoindre(nom) {
     const r = await fetch('rejoindre', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nom, jeton: etat.jeton }) }).catch(() => null);
-    if (!r) { statut('Hors ligne'); return 'reseau'; }
+    // Le MJ n'est pas là (le relais répond à sa place) ou pas de réseau : l'entre-deux, si on l'a déjà connu.
+    if (!r || r.status >= 500 || r.status === 404) {
+      clearTimeout(hors.retour);
+      hors.retour = setTimeout(() => rejoindre(etat.nom), 20000);
+      if (await entrerHors()) return 'hors';
+      statut('Hors ligne');
+      if (!flux) { ecran('rejoindre'); $('#msg-rejoindre').textContent = 'La séance n\'est pas ouverte : reviens quand ton MJ la lance (le lien reste le même).'; }
+      return 'reseau';
+    }
+    clearTimeout(hors.retour);
     const d = await r.json().catch(() => ({}));
     if (d.jeton) { etat.jeton = d.jeton; localStorage.setItem(CLE, d.jeton); }
     if (r.status === 200) { etat.id = d.id; etat.nom = d.nom; localStorage.setItem('volva-nom', d.nom); ecouter(); return 'ok'; }
@@ -60,17 +69,18 @@
       }
     });
     const on = (sorte, fn) => flux.addEventListener(sorte, (ev) => { try { fn(JSON.parse(ev.data)); } catch (err) { console.error(err); } });
-    on('bienvenue', () => { ecran('table'); statut('Connecté', true); });
-    on('etat_jeu', (d) => { etat.jeu = d; majJeu(); });
+    on('bienvenue', () => { ecran('table'); statut('Connecté', true); if (hors.actif || lireJson(CLE_ENVOI)?.length) sortirHors(); });
+    on('etat_jeu', (d) => { etat.jeu = d; garderHors(d.hors); majJeu(); });
     on('vue', (v) => { etat.vue = v; majCarte(); majInitiative(); });
     on('fiche', (f) => { etat.fiche = f; majFiche(); });
     on('chat', (d) => { etat.chat = d.entrees || []; majChat(); });
-    on('chat+', (e) => { etat.chat.push(e); if (etat.chat.length > 300) etat.chat.shift(); ajouterChat(e); if (etat.onglet !== 'chat') $('[data-onglet=chat]').classList.add('nouveau'); });
+    on('chat+', (e) => { if (e.sorte === 'jet') piste.montrer(e); etat.chat.push(e); if (etat.chat.length > 300) etat.chat.shift(); ajouterChat(e); if (etat.onglet !== 'chat') $('[data-onglet=chat]').classList.add('nouveau'); });
     on('musique', (m) => { etat.musique = m; majMusique(); });
     on('document', (d) => montrerDocument(d));
     on('question', (q) => poser(q));
     on('ping', (p) => plateau?.ping(p.x, p.y, p.couleur));
     on('tableaux', (d) => recevoirTableaux(d));
+    on('suivi', (d) => { const nouveau = etat.suivi && JSON.stringify(d.quetes) !== JSON.stringify(etat.suivi.quetes); etat.suivi = d; majCampagne(); if (nouveau && etat.onglet !== 'campagne') $('[data-onglet=campagne]').classList.add('nouveau'); });
     on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
     on('fin', (d) => {
@@ -80,6 +90,7 @@
     });
   }
   async function envoyer(a) {
+    if (hors.actif) { proposer(a); return; }
     const r = await fetch(`action?j=${encodeURIComponent(etat.jeton)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(a) }).catch(() => null);
     if (!r) message('Pas de connexion : réessaie dans un instant.', 'error');
     else if (r.status === 401) rejoindre(etat.nom);
@@ -89,6 +100,7 @@
   let reglePrete = 0;
   function majCarte() {
     const v = etat.vue;
+    document.body.classList.toggle('sans-carte', !v);
     $('#sans-scene').hidden = Boolean(v);
     $('#outils').hidden = !v;
     if (!v) { if (plateau) plateau.afficher({ carte: null, pions: [] }); return; }
@@ -139,6 +151,8 @@
       jet: (nom, formule) => envoyer({ type: 'jet', nom: nom.slice(0, 80), formule: formule.slice(0, 200) }),
       macro: (nom) => { const m = f.macros.find((x) => x.nom.toLowerCase() === nom.toLowerCase() || x.id === nom); if (m) envoyer({ type: 'macro', id: m.id }); else message(`Pas d'action « ${nom} » sur ta fiche.`, 'error'); },
       champ: (cle, valeur) => envoyer({ type: 'fiche', champ: cle, valeur }),
+      capacite: (i, lancer) => envoyer({ type: 'capacite', i, lancer }),
+      equiper: (i, oui) => envoyer({ type: 'equiper', i, oui }),
     };
     FicheHtml.monter(hote, {
       html: mise.html, css: mise.css || undefined, cssJoueur: styleEssai ?? mise.cssJoueur, fiche: f, urlMedia, agir,
@@ -206,7 +220,10 @@
   }
   $('#envoyer').addEventListener('click', envoyerMessage);
   $('#message').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyerMessage(); });
-  $('#des').append(...['d4', 'd6', 'd8', 'd10', 'd12', 'd20'].map((d) => el('button', { className: 'de', onclick: () => envoyer({ type: 'jet', nom: `1${d}`, formule: `1${d}`, mj: $('#au-mj').checked }) }, d)));
+  // Völva 0.8 : le lanceur de dés (plusieurs dés, bonus, avantage), et les dés qui roulent à l'écran.
+  $('#des').replaceWith(ComposeurDes.creer({ cle: `volva-des:${location.pathname}`, lancer: (f) => envoyer({ type: 'jet', nom: f, formule: f, mj: $('#au-mj').checked }) }));
+  const piste = PisteDes.creer({ accent: '#a78bfa' });
+  piste.actif = localStorage.getItem('volva-des-animes') !== '0';
 
   // --- Initiative ---
   function majInitiative() {
@@ -216,13 +233,59 @@
     z.replaceChildren(el('div', { className: 'round' }, `Round ${i.round}`), el('div', { className: 'liste initiative' }, ...i.liste.map((x, n) => el('div', { className: `ligne${n === i.tour ? ' on' : ''}` }, el('span', { className: 'ligne-nom' }, x.nom), x.valeur !== null ? el('small', {}, String(x.valeur)) : ''))));
   }
 
+  // --- La campagne (Völva 0.8) : la date du monde, les quêtes, les factions que le MJ montre ---
+  function majCampagne() {
+    const s = etat.suivi;
+    const z = $('#onglet-campagne');
+    if (!s) { z.replaceChildren(el('p', { className: 'aide' }, 'Rien pour l\'instant.')); return; }
+    const aVenir = s.evenements.filter((e) => !e.passe);
+    const quand = (n) => (n === 0 ? 'aujourd\'hui' : n === 1 ? 'demain' : `dans ${n} jours`);
+    z.replaceChildren(
+      s.date ? el('div', { className: 'date-monde-joueur' }, ico('calendar'), el('b', {}, s.date)) : '',
+      el('div', { className: 'sous-titre' }, 'Quêtes'),
+      s.quetes.length ? el('div', { className: 'quetes-joueur' }, ...s.quetes.map((q) => el('details', { className: `quete-joueur etat-${q.etat}`, open: q.etat === 'cours' },
+        el('summary', {}, el('span', { className: 'pastille-etat' }), el('b', {}, q.nom), el('small', {}, q.etiquette)),
+        q.objectifs.length ? el('div', { className: 'objectifs-joueur' }, ...q.objectifs.map((o) => el('div', { className: `objectif${o.fait ? ' fait' : ''}` }, ico(o.fait ? 'pass-filled' : 'circle-large'), el('span', {}, o.texte)))) : '',
+        q.texte ? el('p', { className: 'aide' }, q.texte.replace(/\[\[([^\]|]+)\|?([^\]]*)\]\]/g, (_, id, t) => t || id)) : '')))
+        : el('p', { className: 'aide' }, 'Pas encore de quête.'),
+      s.factions.length ? el('div', { className: 'sous-titre' }, 'Factions') : '',
+      ...s.factions.map((f) => el('div', { className: `faction-joueur att${f.attitude}` }, el('b', {}, f.nom), el('small', {}, f.etiquette), f.texte ? el('p', { className: 'aide' }, f.texte) : '')),
+      aVenir.length ? el('div', { className: 'sous-titre' }, 'À venir') : '',
+      ...aVenir.map((e) => el('div', { className: 'evenement-joueur' }, el('small', {}, `${e.date} · ${quand(e.dans)}`), el('span', {}, e.texte))));
+  }
+
+  // --- Sur téléphone (Völva 0.8) : la carte en grand, le panneau en tiroir (replié, moitié, plein) ---
+  const telephone = window.matchMedia('(max-width: 760px)');
+  const TIROIRS = ['replie', 'moitie', 'plein'];
+  const tiroir = (t) => { document.body.dataset.tiroir = t; };
+  tiroir('moitie');
+  const poignee = el('button', { className: 'poignee', title: 'Agrandir ou réduire', 'aria-label': 'Agrandir ou réduire le panneau' });
+  $('#panneau').prepend(poignee);
+  let glisse = null;
+  poignee.addEventListener('pointerdown', (ev) => { glisse = ev.clientY; poignee.setPointerCapture(ev.pointerId); });
+  poignee.addEventListener('pointerup', (ev) => {
+    const dy = glisse === null ? 0 : ev.clientY - glisse;
+    glisse = null;
+    const i = TIROIRS.indexOf(document.body.dataset.tiroir);
+    // Glisser vers le haut agrandit, vers le bas réduit ; toucher passe à l'état suivant.
+    if (dy < -25) tiroir(TIROIRS[Math.min(2, i + 1)]);
+    else if (dy > 25) tiroir(TIROIRS[Math.max(0, i - 1)]);
+    else tiroir(i === 2 ? 'replie' : TIROIRS[i + 1]);
+  });
+
   // --- Onglets ---
   for (const b of $$('.onglets [data-onglet]')) {
     b.addEventListener('click', () => {
+      // Sur téléphone : toucher l'onglet ouvert replie le tiroir ; un autre onglet le rouvre.
+      if (telephone.matches && tb.mode === 'tableaux') basculer('carte');
+      else if (telephone.matches && !document.body.classList.contains('sans-carte')) {
+        if (b.classList.contains('on') && document.body.dataset.tiroir !== 'replie') { tiroir('replie'); return; }
+        if (document.body.dataset.tiroir === 'replie') tiroir('moitie');
+      }
       etat.onglet = b.dataset.onglet;
       b.classList.remove('nouveau');
       for (const x of $$('.onglets [data-onglet]')) x.classList.toggle('on', x === b);
-      for (const o of ['fiche', 'chat', 'initiative']) $(`#onglet-${o}`).hidden = o !== etat.onglet;
+      for (const o of ['fiche', 'chat', 'initiative', 'campagne']) $(`#onglet-${o}`).hidden = o !== etat.onglet;
       if (etat.onglet === 'chat') $('#chat').scrollTop = 1e9;
     });
   }
@@ -245,6 +308,7 @@
   $('#btn-son').addEventListener('click', (ev) => ouvrirMenu(ev.currentTarget, [
     { icone: etat.muet ? 'unmute' : 'mute', libelle: etat.muet ? 'Remettre le son' : 'Couper le son', faire: () => { etat.muet = !etat.muet; localStorage.setItem('volva-muet', etat.muet ? '1' : '0'); majMusique(); } },
     ...[1, 0.6, 0.3].map((v) => ({ icone: 'unmute', coche: etat.volume === v, libelle: `Volume ${Math.round(v * 100)} %`, faire: () => { etat.volume = v; localStorage.setItem('volva-volume', String(v)); majMusique(); } })),
+    '-', { icone: 'symbol-event', coche: piste.actif, libelle: 'Dés animés', faire: () => { piste.actif = !piste.actif; localStorage.setItem('volva-des-animes', piste.actif ? '1' : '0'); } },
   ]));
 
   // --- Document montré par le MJ ---
@@ -277,6 +341,7 @@
   const tableauCourant = () => tb.liste.find((t) => t.id === tb.sel) || null;
   function basculer(mode) {
     tb.mode = mode;
+    document.body.classList.toggle('mode-tableaux', mode === 'tableaux');
     for (const b of $$('#bascule button')) b.classList.toggle('on', b.dataset.mode === mode);
     if (mode === 'tableaux') $('[data-mode=tableaux]').classList.remove('nouveau');
     $('#zone-carte').hidden = mode !== 'carte';
@@ -382,6 +447,155 @@
     ouvrirMenu(ancre, [{ titre: 'Envoyer une copie à' }, { libelle: 'Le MJ', icone: 'shield', faire: () => { envoyer({ type: 'tableau_envoyer', id: t.id, ids, a: 'mj' }); message('Envoyé au MJ.'); } },
       ...tb.joueurs.map((j) => ({ libelle: j.nom, icone: 'person', faire: () => { envoyer({ type: 'tableau_envoyer', id: t.id, ids, a: j.joueur }); message(`Envoyé à ${j.nom}.`); } }))]);
   }
+
+  // =========================================================================
+  // Völva 0.8 : entre deux séances. En séance, le MJ donne à cette page sa boîte au coffre de la campagne
+  // (sur le relais) et sa clé. Hors séance, la page relit sa copie (chiffrée : le relais ne sait pas la lire),
+  // et y laisse les changements du joueur, que le MJ reçoit à la prochaine séance.
+  // =========================================================================
+  const CLE_HORS = `volva-hors:${location.pathname}`, CLE_COPIE = `volva-copie:${location.pathname}`;
+  const CLE_ATTENTE = `volva-attente:${location.pathname}`, CLE_ENVOI = `volva-envoi:${location.pathname}`;
+  const hors = { actif: false, copie: null, minuterie: null, retour: null };
+  function lireJson(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+  const ecrireJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* plein */ } };
+  // Le relais peut être sous un chemin (https://serveur/relais/p/<campagne>/).
+  const racineRelais = () => location.pathname.replace(/\/p\/[^/]+\/.*$/, '');
+  const deB64 = (t) => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  const b64 = (o) => { let t = ''; for (let i = 0; i < o.length; i += 0x8000) t += String.fromCharCode(...o.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  const cleAes = (h) => crypto.subtle.importKey('raw', deB64(h.cle), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const flot = (octets, t) => new Response(new Blob([octets]).stream().pipeThrough(t)).arrayBuffer().then((b) => new Uint8Array(b));
+  async function dechiffrer(h, octets) {
+    let clair = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: octets.slice(0, 12) }, await cleAes(h), octets.slice(12)));
+    if (clair[0] === 0x1f && clair[1] === 0x8b) clair = await flot(clair, new DecompressionStream('gzip'));
+    return new TextDecoder().decode(clair);
+  }
+  async function chiffrer(h, texte) {
+    let octets = new TextEncoder().encode(texte);
+    if (window.CompressionStream) octets = await flot(octets, new CompressionStream('gzip'));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cleAes(h), octets));
+    const tout = new Uint8Array(12 + c.length);
+    tout.set(iv); tout.set(c, 12);
+    return b64(tout);
+  }
+  // La boîte reçue en séance (une nouvelle clé : l'ancienne copie ne vaut plus).
+  function garderHors(h) {
+    if (!h?.boite) return;
+    const avant = lireJson(CLE_HORS);
+    if (avant?.cle === h.cle && avant?.boite === h.boite) return;
+    ecrireJson(CLE_HORS, h);
+    localStorage.removeItem(CLE_COPIE);
+    localStorage.removeItem(CLE_ATTENTE);
+  }
+  // Ce qu'on peut changer hors séance (le MJ revérifie tout à la séance suivante).
+  const PERMIS_HORS = new Set(['fiche', 'equiper', 'capacite', 'fiche_style', 'tableau_maj', 'tableau_partage']);
+  const cleAction = (a) => ({ fiche: `fiche:${a.champ}`, equiper: `equiper:${a.i}`, fiche_style: 'style', tableau_maj: `tb:${a.id}`, tableau_partage: `tp:${a.id}` })[a.type] || '';
+  // Un seul changement gardé par champ, objet ou tableau (le dernier) ; les utilisations s'ajoutent.
+  const fusionner = (liste, a) => { const k = cleAction(a); return [...(k ? liste.filter((x) => cleAction(x) !== k) : liste), a]; };
+  function appliquer(copie, a) {
+    const f = copie?.fiche;
+    if (a.type === 'fiche' && f) {
+      if (a.champ === 'pv') f.pv = Number(a.valeur) || 0;
+      const ch = f.champs?.find((x) => x.cle === a.champ);
+      if (ch) ch.valeur = a.valeur;
+    } else if (a.type === 'equiper' && f) { const x = f.inventaire?.find((y) => y.i === a.i); if (x) x.equipe = Boolean(a.oui); }
+    else if (a.type === 'capacite' && f) { const x = f.capacites?.find((y) => y.i === a.i); if (x?.max && x.restant > 0) x.restant -= 1; }
+    else if (a.type === 'fiche_style' && f?.mise) f.mise.cssJoueur = a.css;
+    else if (a.type === 'tableau_maj' || a.type === 'tableau_partage') {
+      const t = copie?.tableaux?.tableaux?.find((x) => x.id === a.id);
+      if (!t) return;
+      if (a.type === 'tableau_partage') t.partage = { avec: a.avec, modifier: a.modifier };
+      else Object.assign(t, { elements: a.elements, liens: a.liens, traits: a.traits }, a.nom !== undefined ? { nom: a.nom } : {});
+    }
+  }
+  async function entrerHors() {
+    const h = lireJson(CLE_HORS);
+    if (!h?.boite || !window.crypto?.subtle) return false;
+    if (hors.actif) return true;
+    hors.actif = true;
+    flux?.close(); flux = null;
+    statut('Hors séance');
+    let copie = null;
+    try {
+      const r = await fetch(`${racineRelais()}/campagne/${encodeURIComponent(h.id)}/coffre/${encodeURIComponent(h.boite)}`, { cache: 'no-cache' });
+      if (r.ok) { copie = JSON.parse(await dechiffrer(h, new Uint8Array(await r.arrayBuffer()))); ecrireJson(CLE_COPIE, copie); }
+    } catch { /* sans réseau : la copie gardée ici */ }
+    copie = copie || lireJson(CLE_COPIE);
+    // Les changements faits depuis cette copie (une copie plus récente du MJ les contient déjà).
+    const att = lireJson(CLE_ATTENTE);
+    if (copie && att?.base === copie.t) for (const a of att.actions) appliquer(copie, a);
+    else localStorage.removeItem(CLE_ATTENTE);
+    hors.copie = copie;
+    afficherHors();
+    planifierEnvoi(500);
+    return true;
+  }
+  function afficherHors() {
+    const c = hors.copie;
+    ecran('table');
+    etat.vue = null; etat.jeu = { campagne: c?.campagne || '', enSeance: false, hors: true };
+    etat.fiche = c?.fiche || null;
+    etat.chat = c?.chat || [];
+    etat.suivi = c?.suivi || null;
+    majCarte(); majChat(); majFiche(); majInitiative(); majCampagne();
+    $('#scene-nom').textContent = '';
+    $('#tour').hidden = true;
+    $('#sans-scene-titre').textContent = 'Entre deux séances';
+    const date = c ? new Date(c.t).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    $('#sans-scene-texte').textContent = c ? `Ta fiche et tes tableaux tels qu'ils étaient le ${date}${c.seance ? ` (fin de « ${c.seance} »)` : ''}. Ce que tu y changes part à ton MJ : il le reçoit à la prochaine séance.` : 'Ton MJ n\'a pas encore déposé ta copie : elle arrive à la fin de la prochaine séance.';
+    for (const x of [$('#message'), $('#envoyer'), $('#au-mj')]) x.disabled = true;
+    $('#message').placeholder = 'Le chat reprend à la prochaine séance';
+    $('#tb-nouveau').hidden = true;
+    if (c?.tableaux) recevoirTableaux(c.tableaux);
+  }
+  function proposer(a) {
+    if (!PERMIS_HORS.has(a.type)) {
+      message(a.type === 'jet' || a.type === 'macro' || a.type === 'chat' ? 'Hors séance : les dés et le chat reprennent à la prochaine séance.' : 'Hors séance : ça attendra la prochaine séance.');
+      return;
+    }
+    const x = a.type === 'capacite' ? { ...a, lancer: false } : a;
+    if (!hors.copie) { message('Pas encore de copie de ta fiche : attends la fin de la prochaine séance.', 'error'); return; }
+    appliquer(hors.copie, x);
+    const att = lireJson(CLE_ATTENTE);
+    ecrireJson(CLE_ATTENTE, { base: hors.copie.t, actions: fusionner(att?.base === hors.copie.t ? att.actions : [], x) });
+    ecrireJson(CLE_ENVOI, fusionner(lireJson(CLE_ENVOI) || [], x));
+    if (a.type === 'capacite') message('Utilisation notée (sans jet hors séance).');
+    if (!a.type.startsWith('tableau')) majFiche();
+    planifierEnvoi();
+  }
+  // Les changements partent au coffre groupés (2 s après le dernier) ; sans réseau, ils attendent ici.
+  function planifierEnvoi(delai = 2000) { clearTimeout(hors.minuterie); hors.minuterie = setTimeout(envoyerHors, delai); }
+  async function envoyerHors() {
+    const h = lireJson(CLE_HORS), lot = lireJson(CLE_ENVOI) || [];
+    if (!hors.actif || !h || !lot.length) return;
+    try {
+      const corps = await chiffrer(h, JSON.stringify({ actions: lot }));
+      if (corps.length > 30000) throw Object.assign(new Error('gros'), { garder: true });
+      const r = await fetch(`${racineRelais()}/campagne/${encodeURIComponent(h.id)}/coffre/${encodeURIComponent(h.boite)}/proposition`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: corps });
+      if (r.status === 413 || r.status === 429) throw Object.assign(new Error('plein'), { garder: true });
+      if (!r.ok) throw new Error(String(r.status));
+      // Partis : seuls restent ceux faits pendant l'envoi.
+      const reste = (lireJson(CLE_ENVOI) || []).filter((x) => !lot.includes(x) && !lot.some((y) => JSON.stringify(y) === JSON.stringify(x)));
+      ecrireJson(CLE_ENVOI, reste);
+    } catch (err) {
+      // Trop gros pour le coffre : ils partiront dès que la séance s'ouvre (la page s'en souvient).
+      if (err.garder) message('Ces changements partiront à ton MJ dès la prochaine séance.');
+      else planifierEnvoi(15000);
+    }
+  }
+  // La séance est ouverte : les changements pas encore partis vont au MJ en direct.
+  function sortirHors() {
+    hors.actif = false;
+    clearTimeout(hors.minuterie); clearTimeout(hors.retour);
+    for (const x of [$('#message'), $('#envoyer'), $('#au-mj')]) x.disabled = false;
+    $('#message').placeholder = 'Message, ou /r 1d20+3';
+    $('#tb-nouveau').hidden = false;
+    const reste = lireJson(CLE_ENVOI) || [];
+    localStorage.removeItem(CLE_ENVOI);
+    localStorage.removeItem(CLE_ATTENTE);
+    for (const a of reste) envoyer(a);
+  }
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // Revenir tout seul si on a déjà un jeton.
   if (etat.jeton) rejoindre(etat.nom); else ecran('rejoindre');

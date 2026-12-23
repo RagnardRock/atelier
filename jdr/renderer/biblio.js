@@ -66,6 +66,7 @@ const Biblio = (() => {
     }
     return f;
   }
+  const CAPACITES = [['sort', 'Sort'], ['aptitude', 'Aptitude'], ['pouvoir', 'Pouvoir'], ['autre', 'Autre']];
   function normFiche(f) {
     const sorte = SORTES[f.sorte] && SORTES[f.sorte].groupe === 'fiches' ? f.sorte : 'pnj';
     const base = ficheVide(sorte);
@@ -80,6 +81,24 @@ const Biblio = (() => {
     n.etats = Array.isArray(f.etats) ? f.etats.map(String).slice(0, 30) : [];
     for (const k of ['pv', 'pv_max', 'ca', 'vitesse', 'niveau', 'nombre']) if (k in base) n[k] = nombre(n[k], base[k]);
     if (n.styleJoueur !== undefined) n.styleJoueur = String(n.styleJoueur || '').slice(0, 40000);
+    // Un objet : son prix, son poids, et son jet (dégâts…) qu'on lance depuis l'inventaire.
+    if (sorte === 'objet') {
+      n.prix = String(f.prix ?? '').slice(0, 40); n.poids = String(f.poids ?? '').slice(0, 20); n.jet = String(f.jet ?? '').slice(0, 200);
+    } else {
+      // L'inventaire : des lignes, reliées (ref) ou non à une fiche Objet de la bibliothèque.
+      n.inventaire = (Array.isArray(f.inventaire) ? f.inventaire : []).filter((i) => i?.nom || i?.ref).slice(0, 200).map((i) => ({
+        ref: String(i?.ref || '').slice(0, 90), nom: String(i?.nom || '').slice(0, 80), quantite: Math.max(0, nombre(i?.quantite, 1)), equipe: Boolean(i?.equipe), notes: String(i?.notes || '').slice(0, 300),
+      }));
+      n.or = nombre(f.or, 0);
+      // Les sorts, aptitudes, pouvoirs : un jet, des utilisations qui se rechargent au repos.
+      n.capacites = (Array.isArray(f.capacites) ? f.capacites : []).filter((c) => c?.nom || c?.ref).slice(0, 200).map((c) => ({
+        ref: String(c?.ref || '').slice(0, 90), nom: String(c?.nom || '').slice(0, 80), sorte: CAPACITES.some(([k]) => k === c?.sorte) ? c.sorte : 'aptitude',
+        jet: String(c?.jet || '').slice(0, 200), max: Math.max(0, nombre(c?.max, 0)), restant: Math.max(0, nombre(c?.restant ?? c?.max, 0)),
+        recharge: ['court', 'long', ''].includes(c?.recharge) ? c.recharge : 'long', notes: String(c?.notes || '').slice(0, 300),
+      })).map((c) => (c.max ? { ...c, restant: Math.min(c.restant, c.max) } : c));
+      // Les montées de niveau : { niveau, date, pv, note }.
+      n.progression = (Array.isArray(f.progression) ? f.progression : []).slice(-40).map((x) => ({ niveau: nombre(x?.niveau, 1), date: String(x?.date || '').slice(0, 30), pv: nombre(x?.pv, 0), note: String(x?.note || '').slice(0, 300) }));
+    }
     n.maj = nombre(f.maj, 0);
     return n;
   }
@@ -238,7 +257,11 @@ const Biblio = (() => {
   // Le texte d'un élément, au-delà de son nom : ce que la recherche fouille aussi.
   function texteDe(e) {
     const r = e.ref || {};
-    if (e.cle.startsWith('fiches:')) return [r.resume, r.role, r.classe, r.joueur, r.notes, ...(r.etats || []), ...Object.values(r.valeurs || {})].filter((x) => x !== undefined && x !== null && x !== '').join('\n');
+    if (e.cle.startsWith('fiches:')) {
+      // L'inventaire et les capacités reliés à la bibliothèque comptent comme des liens (« Cité dans »).
+      const lien = (x) => (x.ref ? `[[${x.ref}${x.nom ? `|${x.nom}` : ''}]]` : x.nom);
+      return [r.resume, r.role, r.classe, r.joueur, r.notes, ...(r.etats || []), ...Object.values(r.valeurs || {}), ...(r.inventaire || []).map(lien), ...(r.capacites || []).map(lien)].filter((x) => x !== undefined && x !== null && x !== '').join('\n');
+    }
     if (e.cle.startsWith('notes:')) return r.texte || '';
     if (e.cle.startsWith('tables:')) return (r.lignes || []).map((l) => l.texte).join('\n');
     return '';
@@ -347,7 +370,7 @@ const Biblio = (() => {
   return {
     SORTES, FILTRES, CARACS, VISIBILITES, EXT_MEDIA,
     slug, uid, mod, signe, sansAccents, dossier, tags,
-    ficheVide, normFiche, ligneFiche,
+    ficheVide, normFiche, ligneFiche, CAPACITES,
     lireNote, ecrireNote, markdown, echapper, texteDe, analyser, extrait, idDe, resoudre, liensDans, liensDe, citePar, lienVers,
     lancer, normTable, deTable, plages, tirer,
     sorteMedia, nomMedia, taille,
