@@ -606,7 +606,7 @@ const App = (() => {
       return el('tr', {}, el('td', {}, x.nom), el('td', {}, String(j.des)), el('td', {}, String(j.critiques)), el('td', {}, String(j.echecs)), el('td', {}, m === null ? '·' : (Math.round(m * 10) / 10).toLocaleString('fr-FR')), el('td', {}, Stats.metres(j.metres)));
     });
     const carteChiffres = st && (st.prep || st.joue || st.jets) ? el('section', { className: 'panneau carte-accueil carte-chiffres' },
-      el('div', { className: 'panneau-tete' }, 'Chiffres'),
+      el('div', { className: 'panneau-tete' }, 'Statistiques'),
       el('div', { className: 'bloc-corps' },
         el('div', { className: 'recap-chiffres' },
           chiffre(Stats.duree(st.prep), 'de préparation'),
