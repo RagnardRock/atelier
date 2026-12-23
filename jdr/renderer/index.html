@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <!-- Sécurité : seuls les scripts locaux s'exécutent. Les médias de la campagne passent par volva-media:. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: volva-media:; media-src volva-media: blob:">
+  <title>Völva</title>
+  <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
+  <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="partage.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="glass">
+  <header id="titlebar">
+    <span id="brand"><img class="logo" src="volva.svg" alt="">Völva</span>
+    <span id="camp-titre" hidden></span>
+    <label id="recherche-cadre" hidden title="Chercher dans la bibliothèque (Ctrl+K)">
+      <i class="codicon codicon-search"></i>
+      <input id="recherche" type="search" placeholder="Chercher une fiche, une note, une musique…" aria-label="Chercher dans la bibliothèque">
+      <kbd>Ctrl+K</kbd>
+    </label>
+    <div class="title-actions">
+      <button id="btn-seance" class="button small primary" hidden title="Lancer la prochaine séance (ou reprendre celle en cours)"><i class="codicon codicon-play"></i> Lancer la séance</button>
+      <button id="btn-reglages" class="icon-button" title="Réglages de Völva (Ctrl+,)"><i class="codicon codicon-gear"></i></button>
+      <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de Völva"><i class="codicon codicon-cloud-download"></i></button>
+    </div>
+  </header>
+
+  <!-- Accueil : la liste des campagnes -->
+  <section id="accueil">
+    <img class="welcome-logo" src="volva.svg" alt="">
+    <h1>Völva</h1>
+    <p class="welcome-sub">Le hub de campagne du MJ : fiches, notes, médias et tables aléatoires, tout au même endroit.</p>
+    <div class="welcome-actions">
+      <button id="accueil-nouvelle" class="button primary"><i class="codicon codicon-add"></i> Nouvelle campagne</button>
+      <button id="accueil-ouvrir" class="button"><i class="codicon codicon-folder-opened"></i> Ouvrir un dossier</button>
+      <button id="accueil-exemple" class="button"><i class="codicon codicon-book"></i> Campagne d'exemple</button>
+    </div>
+    <h2 id="campagnes-titre" hidden>Campagnes</h2>
+    <div id="campagnes"></div>
+    <p class="dossier-campagnes">Dossier des campagnes : <span id="dossier-campagnes"></span> <button id="changer-dossier" class="lien">Changer</button></p>
+    <p class="version">Version <span id="version"></span></p>
+  </section>
+
+  <!-- Le hub d'une campagne -->
+  <main id="hub" hidden>
+    <nav id="sections" class="panneau" aria-label="Sections">
+      <button data-vue="accueil" class="section"><i class="codicon codicon-home"></i>Accueil</button>
+      <button data-vue="biblio" class="section"><i class="codicon codicon-library"></i>Bibliothèque</button>
+      <button data-vue="seances" class="section"><i class="codicon codicon-calendar"></i>Séances</button>
+      <button data-vue="cartes" class="section"><i class="codicon codicon-map"></i>Cartes</button>
+      <button data-vue="tableaux" class="section"><i class="codicon codicon-pinned"></i>Tableaux</button>
+      <button data-vue="regles" class="section"><i class="codicon codicon-law"></i>Règles</button>
+      <button data-vue="macros" class="section"><i class="codicon codicon-symbol-event"></i>Macros</button>
+      <button data-vue="joueurs" class="section"><i class="codicon codicon-organization"></i>Joueurs</button>
+      <span class="spacer"></span>
+      <button id="btn-dossier" class="section discret" title="Ouvrir le dossier de la campagne dans l'explorateur"><i class="codicon codicon-folder-opened"></i>Dossier</button>
+      <button id="btn-fermer" class="section discret" title="Revenir à la liste des campagnes"><i class="codicon codicon-arrow-left"></i>Campagnes</button>
+    </nav>
+
+    <section id="vue-accueil" class="vue" hidden></section>
+
+    <section id="vue-biblio" class="vue" hidden>
+      <aside id="dossiers" class="panneau">
+        <div class="panneau-tete">Dossiers <button id="btn-nouveau-dossier" class="icon-button" title="Nouveau dossier"><i class="codicon codicon-new-folder"></i></button></div>
+        <div id="arbre" class="defile"></div>
+      </aside>
+      <div id="centre">
+        <div id="barre">
+          <div id="filtres" class="puces"></div>
+          <span class="spacer"></span>
+          <button id="btn-ajouter" class="button small primary"><i class="codicon codicon-add"></i> Ajouter</button>
+        </div>
+        <div id="grille" class="defile"></div>
+        <div id="depot" hidden><i class="codicon codicon-cloud-upload"></i>Dépose tes images, musiques, vidéos ou PDF</div>
+      </div>
+      <aside id="detail" class="panneau" hidden></aside>
+    </section>
+    <section id="vue-seances" class="vue" hidden></section>
+    <section id="vue-cartes" class="vue" hidden></section>
+    <section id="vue-tableaux" class="vue" hidden></section>
+    <section id="vue-regles" class="vue" hidden></section>
+    <section id="vue-macros" class="vue" hidden></section>
+    <section id="vue-joueurs" class="vue" hidden></section>
+  </main>
+
+  <!-- La séance en cours (vue du MJ) -->
+  <main id="seance-vue" hidden></main>
+
+  <div id="modal-root"></div>
+
+  <script src="base.js"></script>
+  <script src="../commun/notifications.js" data-api="volva"></script>
+  <script src="../commun/dialogues.js"></script>
+  <script src="biblio.js"></script>
+  <script src="exemple.js"></script>
+  <script src="formules.js"></script>
+  <script src="regles.js"></script>
+  <script src="macros.js"></script>
+  <script src="carte.js"></script>
+  <script src="fiche-html.js"></script>
+  <script src="tableau.js"></script>
+  <script src="tableau-vue.js"></script>
+  <script src="plateau.js"></script>
+  <script src="hub-regles.js"></script>
+  <script src="hub-macros.js"></script>
+  <script src="hub-cartes.js"></script>
+  <script src="hub-tableaux.js"></script>
+  <script src="hub-seances.js"></script>
+  <script src="hub-joueurs.js"></script>
+  <script src="seance.js"></script>
+  <script src="app.js"></script>
+  <script src="../commun/mise-a-jour.js" data-api="volva" data-nom="Völva"></script>
+</body>
+</html>

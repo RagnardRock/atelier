@@ -1,0 +1,77 @@
+/* Völva : la page des joueurs (navigateur, ordinateur ou téléphone). */
+html, body { height: 100%; }
+body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden; }
+#tete { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 14px; flex-shrink: 0; border-bottom: 1px solid var(--plate-border); background: rgba(16, 16, 22, .7); backdrop-filter: blur(20px); }
+.marque { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+.marque img { width: 22px; height: 22px; }
+#scene-nom { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.statut { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.statut.ok { color: #86efac; }
+.ecran-centre { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; }
+.ecran-centre > .codicon { font-size: 40px; color: var(--accent); opacity: .7; }
+.ecran-centre h1, .ecran-centre h2 { margin: 4px 0; color: var(--text-strong); font-weight: 600; }
+.ecran-centre.petit { flex: 0; padding: 24px 8px; }
+.logo-grand { width: 72px; height: 72px; filter: drop-shadow(0 6px 24px color-mix(in srgb, var(--accent) 45%, transparent)); }
+#form-rejoindre { align-items: center; margin-top: 6px; }
+#form-rejoindre input { height: 36px; width: 220px; font-size: 15px; }
+#form-rejoindre .button { height: 36px; }
+.msg-erreur { color: var(--error); min-height: 18px; }
+.sablier .codicon { font-size: 36px; color: var(--accent); }
+#table { flex: 1; display: flex; gap: 8px; min-height: 0; padding: 8px; }
+#zone-carte { flex: 1; display: flex; flex-direction: column; }
+#sans-scene { position: absolute; inset: 0; z-index: 2; }
+.tour { position: absolute; z-index: 4; bottom: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-weight: 700; box-shadow: var(--shadow); animation: pop .25s ease-out; }
+#panneau { width: 340px; flex-shrink: 0; display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); overflow: hidden; }
+.onglet { flex: 1; min-height: 0; }
+#onglet-chat { display: flex; flex-direction: column; }
+#onglet-chat[hidden] { display: none; }
+#onglet-chat .champ { margin: 0 8px 8px; }
+.creation { display: flex; flex-direction: column; }
+.creation h3 { margin: 4px 0; color: var(--text-strong); }
+.creation .button.primary { margin-top: 10px; align-self: flex-start; }
+.creation > .button.small { margin-top: 6px; align-self: flex-start; }
+.voile { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(5, 5, 10, .7); backdrop-filter: blur(6px); }
+.cadre-document { display: flex; flex-direction: column; width: min(1100px, 100%); height: min(85vh, 100%); border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); overflow: hidden; animation: pop .2s ease-out; }
+.tete-document { display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 6px 0 14px; border-bottom: 1px solid var(--plate-border); color: var(--text-strong); }
+#document-corps { flex: 1; display: grid; place-items: center; min-height: 0; background: #08080c; }
+#document-corps img, #document-corps video { max-width: 100%; max-height: 100%; object-fit: contain; }
+#document-corps iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.cadre-question { width: min(440px, 100%); padding: 16px 18px; border: 1px solid var(--plate-border); border-radius: 12px; background: rgba(30, 31, 40, .96); box-shadow: var(--shadow); animation: pop .2s ease-out; }
+.cadre-question b { color: var(--text-strong); font-size: 15px; }
+.cadre-question .ajouts { padding: 10px 0 0; }
+.cadre-question input { width: 100px; }
+#notifs { position: fixed; z-index: 50; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
+#notifs .notification { position: static; animation: pop .2s ease-out; }
+@media (max-width: 760px) {
+  #table { flex-direction: column; padding: 4px; gap: 4px; }
+  #zone-carte { min-height: 52vh; }
+  #panneau { width: auto; flex: 1; }
+  .onglets button span { display: none; }
+  #scene-nom { display: none; }
+  .caracs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* --- Tableaux blancs du joueur --- */
+.bascule { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--plate-border); border-radius: 10px; background: rgba(0,0,0,.25); }
+.bascule[hidden] { display: none; }
+.bascule button { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12.5px; cursor: pointer; }
+.bascule button.on { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-strong); }
+.bascule button.nouveau::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+#zone-tableaux { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: 0; }
+#zone-tableaux[hidden], #zone-carte[hidden] { display: none; }
+#tb-liste { height: 32px; max-width: 240px; }
+.tb-info { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.tb-corps-joueur { flex: 1; display: flex; flex-direction: column; min-height: 0; position: relative; }
+.tb-corps-joueur > .ecran-centre { border: 1px solid var(--plate-border); border-radius: 12px; }
+#tb-barre .barre-outils { flex-wrap: wrap; border: 1px solid var(--plate-border); border-radius: 10px; background: var(--plate); }
+@media (max-width: 760px) {
+  .bascule button span, #tb-ajouter span { display: none; }
+  #zone-tableaux { min-height: 60vh; }
+  .tb-tete .spacer { display: none; }
+}
+
+/* --- Fiche en HTML (mise en page du MJ, style du joueur) --- */
+.cadre-question input[type=text] { width: 100%; margin-top: 8px; }
+.cadre-question.large { width: min(640px, 100%); }
+.code-style { width: 100%; min-height: 260px; margin-top: 8px; font-family: var(--mono-font, ui-monospace, monospace); font-size: 12.5px; line-height: 1.5; tab-size: 2; }
+.pied-fiche { display: flex; justify-content: flex-end; padding: 4px 10px 12px; }

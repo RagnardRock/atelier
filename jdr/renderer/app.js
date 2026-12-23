@@ -1,0 +1,965 @@
+// L'interface de Völva : la liste des campagnes, puis le hub d'une campagne (Accueil, Bibliothèque).
+// Les données vivent dans le dossier de la campagne (voir main.js) ; ici on les garde en mémoire,
+// on les affiche, et chaque changement est écrit sur le disque un instant plus tard.
+
+const App = (() => {
+  const api = window.volva;
+  const B = Biblio;
+  const etat = {
+    camp: null, // { dossier, meta, fiches, notes, tables, medias }
+    vue: 'accueil',
+    filtre: 'tout',
+    dans: '', // le dossier choisi dans l'arbre ('' = tout)
+    recherche: '',
+    sel: null, // la clé de l'élément ouvert à droite
+    tirages: [], // les derniers tirages de tables
+  };
+  const ecrire = plusTard(400);
+  const erreur = (err) => notify(cleanError(err), 'error');
+  const urlMedia = (fichier) => `volva-media://campagne/${encodeURIComponent(fichier)}`;
+
+  // --- Ce que les sections (hub-*.js) utilisent ---
+  // Les fichiers seuls (regles.json, modeles.json, macros.json), écrits un instant après le dernier changement.
+  function sauverFichier(nom) {
+    ecrire(`fichier:${nom}`, () => {
+      const camp = etat.camp;
+      if (!camp) return;
+      const valeur = nom === 'macros' ? { macros: camp.macros } : camp[nom];
+      api.ecrireFichier(nom, JSON.stringify(valeur, null, 2)).catch(erreur);
+    });
+  }
+  // Les cartes, scènes et séances : un fichier .json chacune.
+  function sauverObjet(sorte, objet, tout = false) {
+    objet.maj = Date.now();
+    const action = () => { const { id, ...d } = objet; api.ecrireElement(sorte, id, JSON.stringify(d, null, 2)).catch(erreur); };
+    if (tout) action(); else ecrire(`${sorte}:${objet.id}`, action);
+  }
+  async function nouvelObjet(sorte, objet) {
+    const id = B.uid(objet.nom || sorte, new Set(etat.camp[sorte].map((x) => x.id)));
+    const o = { ...objet, id, maj: Date.now() };
+    etat.camp[sorte].push(o);
+    const { id: _, ...d } = o;
+    await api.ecrireElement(sorte, id, JSON.stringify(d, null, 2));
+    return o;
+  }
+  async function supprimerObjet(sorte, objet) {
+    const liste = etat.camp[sorte];
+    const i = liste.indexOf(objet);
+    if (i >= 0) liste.splice(i, 1);
+    await api.supprimerElement(sorte, objet.id);
+  }
+  const trouverTable = (nom) => etat.camp.tables.find((t) => B.sansAccents(t.nom).toLowerCase() === B.sansAccents(String(nom)).toLowerCase()) || null;
+  // Lancer une macro dans le hub (essai) : les questions passent par des fenêtres ; la fiche n'est
+  // changée que si appliquer est vrai (en séance).
+  async function executerMacro(macro, fiche, { appliquer = false, demanderChoix, demanderNombre, modifierFiche } = {}) {
+    const camp = etat.camp;
+    const copie = fiche ? structuredClone(fiche) : { nom: 'Sans fiche', sorte: 'pj' };
+    const vars = () => Regles.contexte(copie, camp.regles, camp.modeles, { nom: copie.nom });
+    return Macros.executer(macro, {
+      variable: (n) => vars().variable(n),
+      demanderChoix: demanderChoix || (async (question, libelles) => {
+        const r = await Dialogs.ask(macro.nom, question, [...libelles.map((l, i) => ({ label: l, value: i, primary: i === 0 })), { label: 'Arrêter', value: -1 }]);
+        return r === undefined || r === null ? -1 : Number(r);
+      }),
+      demanderNombre: demanderNombre || (async (question, defaut) => {
+        const v = await Dialogs.form({ title: macro.nom, okLabel: 'Continuer', fields: [{ key: 'n', label: question, type: 'number', value: defaut }] });
+        return v ? Number(v.n) : null;
+      }),
+      tirerTable: (nom) => { const t = trouverTable(nom); return t ? B.tirer(t, camp.tables).texte : null; },
+      modifierFiche: async (champ, operation, valeur) => {
+        const ecrireDans = (f) => {
+          const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
+          const avant = base ? Number(f[champ]) || 0 : Number(f.valeurs?.[champ]) || 0;
+          const apres = operation === 'fixer' ? valeur : avant + valeur;
+          if (base) f[champ] = apres; else f.valeurs = { ...f.valeurs, [champ]: apres };
+        };
+        ecrireDans(copie);
+        if (modifierFiche) await modifierFiche(champ, operation, valeur);
+        else if (appliquer && fiche) { ecrireDans(fiche); const e = trouver(`fiches:${fiche.id}`); if (e) sauver(e); }
+      },
+    });
+  }
+  // Lancer une formule pour une fiche (bouton d'un jet).
+  function lancerFormule(nom, formule, fiche) {
+    try {
+      const camp = etat.camp;
+      const r = Formules.evaluer(formule, { variable: (n) => Regles.contexte(fiche || {}, camp.regles, camp.modeles, { nom: fiche?.nom || '' }).variable(n) });
+      notify(`${fiche ? `${fiche.nom} · ` : ''}${nom} : ${Formules.joli(r.total)}  (${r.detail})`, 'info', 6000);
+      return r;
+    } catch (err) { notify(`${nom} : ${err.message}`, 'error'); return null; }
+  }
+  const ctx = {
+    etat, api, erreur, urlMedia,
+    get rafraichir() { return rafraichir; },
+    get champ() { return champ; },
+    sauverFichier, sauverObjet, nouvelObjet, supprimerObjet, executerMacro, lancerFormule, trouverTable,
+    ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
+    importerFaits: (r) => importer(Promise.resolve(r)),
+    sauverFiche: (f) => { const e = trouver(`fiches:${f.id}`); if (e) sauver(e); },
+    ajouterFiche: (objet) => ajouter('fiches', objet, false),
+    nouvelleScene: (carte, seance) => VueSeances.nouvelleScene(ctx, carte, seance),
+    lancerSeance: (seance) => Seance.lancer(seance, ctx),
+    aller: (vue) => { etat.vue = vue; rafraichir(); },
+  };
+
+  // =========================================================================
+  // Campagnes
+  // =========================================================================
+  async function listeCampagnes() {
+    const { dossier, campagnes } = await api.campagnes();
+    $('#dossier-campagnes').textContent = dossier;
+    const liste = $('#campagnes');
+    liste.replaceChildren();
+    $('#campagnes-titre').hidden = !campagnes.length;
+    for (const c of campagnes) {
+      liste.append(el('button', { className: 'campagne', title: c.dossier, onclick: () => ouvrir(c.dossier).catch(erreur) },
+        el('img', { src: 'volva.svg', alt: '' }),
+        el('span', { className: 'campagne-texte' }, el('b', {}, c.nom), el('small', {}, c.description || c.dossier)),
+        el('small', { className: 'campagne-date' }, dateCourte(c.maj))));
+    }
+  }
+
+  async function nouvelleCampagne(exemple = false) {
+    const v = await Dialogs.form({
+      title: exemple ? 'Campagne d\'exemple' : 'Nouvelle campagne',
+      okLabel: 'Créer',
+      fields: [
+        { key: 'nom', label: 'Nom', type: 'text', value: exemple ? 'La crypte de Brumeval' : '' },
+        { key: 'description', label: 'Description', type: 'textarea', value: exemple ? 'Un village, une prêtresse qui ment, une crypte sous la chapelle.' : '' },
+        { type: 'info', text: 'Règles de départ : D&D 5e (SRD). Tu pourras les dériver dans une prochaine version.' },
+      ],
+    });
+    if (!v || !v.nom.trim()) return;
+    const dossier = await api.creerCampagne({ nom: v.nom.trim(), description: v.description });
+    await ouvrir(dossier);
+    if (exemple) await remplirExemple();
+  }
+
+  async function remplirExemple() {
+    const { fiches, notes, tables, macros, seances } = Exemple.contenu();
+    for (const f of fiches) await ajouter('fiches', f, false);
+    for (const n of notes) await ajouter('notes', n, false);
+    for (const t of tables) await ajouter('tables', t, false);
+    const ids = new Set();
+    etat.camp.macros = macros.map((m) => { const id = B.uid(m.nom, ids); ids.add(id); return { ...Macros.norm(m), id }; });
+    sauverFichier('macros');
+    for (const s of seances) await nouvelObjet('seances', Carte.normSeance(s));
+    etat.camp.meta.dossiers = ['Brumeval', 'La crypte', 'Personnages joueurs', 'Ambiances'];
+    await api.ecrireMeta(etat.camp.meta);
+    rafraichir();
+  }
+
+  async function ouvrir(dossier) {
+    ecrire.maintenant();
+    const c = await api.ouvrirCampagne(dossier);
+    etat.camp = {
+      dossier: c.dossier,
+      meta: { dossiers: [], ...c.meta },
+      fiches: c.fiches.map((f) => ({ ...B.normFiche(f), id: f.id })),
+      notes: c.notes.map((n) => B.lireNote(n.id, n.texteBrut)),
+      tables: c.tables.map((t) => ({ ...B.normTable(t), id: t.id })),
+      medias: c.medias.map((m) => ({ ...m, dossier: B.dossier(m.dossier), tags: B.tags(m.tags), visible: m.visible === 'tous' ? 'tous' : 'mj' })),
+    };
+    const camp = etat.camp;
+    camp.regles = Regles.norm(c.regles || Regles.modele5e());
+    camp.modeles = Regles.normModeles(c.modeles || Regles.modeleFichesVide(), camp.regles);
+    camp.macros = (Array.isArray(c.macros?.macros) ? c.macros.macros : []).map((m) => ({ ...Macros.norm(m), id: Macros.norm(m).id || B.uid(m.nom || 'macro') }));
+    camp.cartes = (c.cartes || []).map((x) => ({ ...Carte.normCarte(x), id: x.id }));
+    camp.scenes = (c.scenes || []).map((x) => ({ ...Carte.normScene(x), id: x.id }));
+    camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
+    camp.tableaux = (c.tableaux || []).map((x) => ({ ...Tableau.norm(x), id: x.id }));
+    Object.assign(etat, { vue: 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
+    $('#recherche').value = '';
+    $('#accueil').hidden = true;
+    $('#hub').hidden = false;
+    $('#camp-titre').hidden = false;
+    $('#recherche-cadre').hidden = false;
+    $('#btn-seance').hidden = false;
+    rafraichir();
+  }
+
+  async function fermer() {
+    ecrire.maintenant();
+    etat.camp = null;
+    $('#hub').hidden = true;
+    $('#accueil').hidden = false;
+    $('#camp-titre').hidden = true;
+    $('#recherche-cadre').hidden = true;
+    $('#btn-seance').hidden = true;
+    await listeCampagnes().catch(erreur);
+  }
+
+  // =========================================================================
+  // Les éléments : trouver, écrire, ajouter, supprimer
+  // =========================================================================
+  const tous = () => B.elements(etat.camp);
+  const trouver = (cle) => tous().find((e) => e.cle === cle) || null;
+  const groupe = (cle) => cle.split(':')[0];
+
+  function sauver(e) {
+    const ref = e.ref;
+    ref.maj = Date.now();
+    const g = groupe(e.cle);
+    ecrire(e.cle, () => {
+      let promesse;
+      if (g === 'fiches' || g === 'tables') {
+        const { id, ...donnees } = ref;
+        promesse = api.ecrireElement(g, id, JSON.stringify(donnees, null, 2));
+      } else if (g === 'notes') {
+        promesse = api.ecrireElement('notes', ref.id, B.ecrireNote(ref));
+      } else {
+        promesse = sauverRangement();
+      }
+      promesse.catch(erreur);
+    });
+  }
+  function sauverRangement() {
+    const r = {};
+    for (const m of etat.camp.medias) {
+      const { fichier, taille, maj, ...reste } = m;
+      r[fichier] = reste;
+    }
+    return api.ecrireRangementMedias(r);
+  }
+
+  const idsExistants = (g) => new Set(etat.camp[g].map((x) => x.id));
+  async function ajouter(g, objet, choisir = true) {
+    const id = B.uid(objet.nom, idsExistants(g));
+    let ref;
+    if (g === 'fiches') ref = { ...B.normFiche(objet), id };
+    else if (g === 'tables') ref = { ...B.normTable(objet), id };
+    else ref = { ...B.lireNote(id, ''), ...objet, id, dossier: B.dossier(objet.dossier), tags: B.tags(objet.tags) };
+    ref.maj = Date.now();
+    etat.camp[g].push(ref);
+    const cle = `${g}:${id}`;
+    const { id: _, ...donnees } = ref;
+    await api.ecrireElement(g, id, g === 'notes' ? B.ecrireNote(ref) : JSON.stringify(donnees, null, 2));
+    if (choisir) {
+      etat.sel = cle;
+      etat.vue = 'biblio';
+      rafraichir();
+      setTimeout(() => { const n = $('#detail [data-champ=nom]'); if (n) { n.focus(); n.select(); } }, 30);
+    }
+    return cle;
+  }
+
+  async function creer(sorte) {
+    const dans = etat.dans;
+    if (B.SORTES[sorte].groupe === 'fiches') return ajouter('fiches', B.ficheVide(sorte, `${B.SORTES[sorte].libelle}`, dans));
+    if (sorte === 'note') return ajouter('notes', { nom: 'Nouvelle note', dossier: dans, texte: '' });
+    if (sorte === 'table') return ajouter('tables', { nom: 'Nouvelle table', dossier: dans, lignes: [{ texte: '', poids: 1 }] });
+  }
+
+  async function dupliquer(e) {
+    const g = groupe(e.cle);
+    if (g === 'medias') return;
+    const { id, ...copie } = structuredClone(e.ref);
+    copie.nom = `${copie.nom} (copie)`;
+    await ajouter(g, copie);
+  }
+
+  async function supprimer(e) {
+    const choix = await Dialogs.ask(`Supprimer « ${e.nom} » ?`, 'Le fichier part dans la corbeille de Windows : tu pourras l\'en sortir si besoin.',
+      [{ label: 'Annuler', value: false }, { label: 'Supprimer', value: true, primary: true }]);
+    if (!choix) return;
+    const g = groupe(e.cle);
+    if (g === 'medias') {
+      await api.supprimerMedia(e.ref.fichier);
+      etat.camp.medias = etat.camp.medias.filter((m) => m !== e.ref);
+      await sauverRangement();
+    } else {
+      await api.supprimerElement(g, e.ref.id);
+      etat.camp[g] = etat.camp[g].filter((x) => x !== e.ref);
+    }
+    if (etat.sel === e.cle) etat.sel = null;
+    rafraichir();
+  }
+
+  // --- Médias ---
+  async function importer(resultat) {
+    const { faits, refuses } = await resultat;
+    for (const m of faits) etat.camp.medias.push({ ...m, dossier: etat.dans, tags: [], visible: 'mj' });
+    if (faits.length) await sauverRangement();
+    if (refuses.length) notify(`Pas importé (ni image, ni musique, ni vidéo, ni PDF) : ${refuses.join(', ')}`, 'warning', 6000);
+    if (faits.length) {
+      notify(faits.length === 1 ? `« ${faits[0].fichier} » ajouté à la bibliothèque` : `${faits.length} médias ajoutés à la bibliothèque`, 'success');
+      etat.sel = `medias:${faits[faits.length - 1].fichier}`;
+    }
+    rafraichir();
+  }
+
+  // --- Dossiers ---
+  async function nouveauDossier(parent = etat.dans) {
+    const v = await Dialogs.form({
+      title: 'Nouveau dossier', okLabel: 'Créer',
+      fields: [{ key: 'nom', label: 'Nom', type: 'text', value: '' }, ...(parent ? [{ type: 'info', text: `Dans « ${parent} »` }] : [])],
+    });
+    const nom = v && v.nom.replace(/\//g, '-').trim();
+    if (!nom) return;
+    const chemin = B.dossier(parent ? `${parent}/${nom}` : nom);
+    etat.camp.meta.dossiers = [...new Set([...(etat.camp.meta.dossiers || []), chemin])];
+    await api.ecrireMeta(etat.camp.meta);
+    etat.dans = chemin;
+    rafraichir();
+  }
+  async function renommerDossier(chemin) {
+    const parent = chemin.split('/').slice(0, -1).join('/');
+    const v = await Dialogs.form({ title: 'Renommer le dossier', okLabel: 'Renommer', fields: [{ key: 'nom', label: 'Nom', type: 'text', value: chemin.split('/').pop() }] });
+    const nom = v && v.nom.replace(/\//g, '-').trim();
+    if (!nom) return;
+    const vers = B.dossier(parent ? `${parent}/${nom}` : nom);
+    deplacerDossier(chemin, vers);
+  }
+  function deplacerDossier(de, vers) {
+    if (de === vers || vers.startsWith(`${de}/`)) return;
+    for (const e of tous()) {
+      const d = B.deplacerChemin(e.dossier, de, vers);
+      if (d !== e.dossier) { e.ref.dossier = d; sauver(e); }
+    }
+    etat.camp.meta.dossiers = (etat.camp.meta.dossiers || []).map((d) => B.deplacerChemin(d, de, vers));
+    api.ecrireMeta(etat.camp.meta).catch(erreur);
+    if (etat.dans === de || etat.dans.startsWith(`${de}/`)) etat.dans = B.deplacerChemin(etat.dans, de, vers);
+    rafraichir();
+  }
+  async function supprimerDossier(chemin) {
+    const dedans = tous().filter((e) => e.dossier === chemin || e.dossier.startsWith(`${chemin}/`));
+    const parent = chemin.split('/').slice(0, -1).join('/');
+    if (dedans.length) {
+      const ok = await Dialogs.ask(`Supprimer le dossier « ${chemin.split('/').pop()} » ?`, `Ses ${dedans.length} élément(s) ne sont pas supprimés : ils remontent ${parent ? `dans « ${parent} »` : 'à la racine'}.`,
+        [{ label: 'Annuler', value: false }, { label: 'Supprimer le dossier', value: true, primary: true }]);
+      if (!ok) return;
+    }
+    for (const e of dedans) { e.ref.dossier = B.deplacerChemin(e.dossier, chemin, parent); sauver(e); }
+    etat.camp.meta.dossiers = (etat.camp.meta.dossiers || []).filter((d) => d !== chemin && !d.startsWith(`${chemin}/`));
+    await api.ecrireMeta(etat.camp.meta);
+    if (etat.dans === chemin || etat.dans.startsWith(`${chemin}/`)) etat.dans = parent;
+    rafraichir();
+  }
+  function ranger(cle, dossier) {
+    const e = trouver(cle);
+    if (!e || e.dossier === dossier) return;
+    e.ref.dossier = dossier;
+    sauver(e);
+    notify(`« ${e.nom} » rangé dans ${dossier ? `« ${dossier} »` : 'la racine'}`, 'info', 2200);
+    rafraichir();
+  }
+
+  // =========================================================================
+  // Affichage
+  // =========================================================================
+  function rafraichir() {
+    if (!etat.camp) return;
+    $('#camp-titre').textContent = etat.camp.meta.nom;
+    for (const b of $$('#sections [data-vue]')) b.classList.toggle('on', b.dataset.vue === etat.vue);
+    for (const v of $$('#hub > .vue')) v.hidden = v.id !== `vue-${etat.vue}`;
+    if (etat.vue === 'accueil') vueAccueil();
+    else if (etat.vue === 'biblio') vueBiblio();
+    else if (SECTIONS[etat.vue]) SECTIONS[etat.vue].rendre($(`#vue-${etat.vue}`), ctx);
+  }
+
+  // Les sections dans leurs propres fichiers (hub-*.js).
+  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, tableaux: VueTableaux, joueurs: VueJoueurs };
+
+  // --- Accueil de la campagne : le tableau de bord ---
+  function vueAccueil() {
+    const c = etat.camp;
+    const liste = tous();
+    const n = B.compter(liste);
+    const v = $('#vue-accueil');
+    const nom = el('input', { className: 'titre-campagne', value: c.meta.nom, 'aria-label': 'Nom de la campagne' });
+    nom.addEventListener('change', () => { c.meta.nom = nom.value.trim() || c.meta.nom; api.ecrireMeta(c.meta).catch(erreur); $('#camp-titre').textContent = c.meta.nom; });
+    const desc = el('textarea', { className: 'description-campagne', value: c.meta.description || '', placeholder: 'Une phrase pour situer la campagne…', rows: 2 });
+    desc.addEventListener('change', () => { c.meta.description = desc.value; api.ecrireMeta(c.meta).catch(erreur); });
+    const aller = (vue, plus = {}) => { Object.assign(etat, { vue, ...plus }); rafraichir(); };
+
+    // La couverture : une image de la bibliothèque.
+    const images = c.medias.filter((m) => B.sorteMedia(m.fichier) === 'image');
+    const couverture = c.meta.couverture && c.medias.some((m) => m.fichier === c.meta.couverture) ? c.meta.couverture : '';
+    const choisirCouverture = (ev) => ouvrirMenu(ev.currentTarget, images.length
+      ? [{ titre: 'Image de couverture' }, ...images.slice(0, 40).map((m) => ({ libelle: B.nomMedia(m), icone: 'file-media', coche: m.fichier === couverture, faire: () => { c.meta.couverture = m.fichier; api.ecrireMeta(c.meta).catch(erreur); rafraichir(); } })), couverture ? '-' : null, couverture ? { libelle: 'Sans couverture', icone: 'close', faire: () => { c.meta.couverture = ''; api.ecrireMeta(c.meta).catch(erreur); rafraichir(); } } : null]
+      : [{ libelle: 'Ajoute d\'abord des images à la bibliothèque', icone: 'info', inactif: true, faire: () => {} }]);
+    const tete = el('div', { className: `tete-campagne${couverture ? ' avec-image' : ''}` },
+      couverture ? el('div', { className: 'couverture', style: `background-image:url("${urlMedia(couverture)}")` }) : '',
+      el('div', { className: 'tete-texte' }, nom, desc),
+      el('button', { className: 'icon-button bouton-couverture', title: 'Image de couverture', onclick: choisirCouverture }, ico('file-media')));
+
+    // Les séances : la prochaine, la dernière.
+    const seances = [...c.seances].sort((a, b) => String(a.date || '9999').localeCompare(String(b.date || '9999')) || a.maj - b.maj);
+    const prochaine = seances.find((s) => s.etat === 'en_cours') || seances.find((s) => s.etat === 'prevue');
+    const derniere = [...seances].reverse().find((s) => s.etat === 'terminee');
+    const jours = (d) => { if (!d) return ''; const j = Math.round((new Date(`${d}T12:00`) - new Date(new Date().toDateString())) / 864e5); return j === 0 ? 'aujourd\'hui' : j === 1 ? 'demain' : j > 1 ? `dans ${j} jours` : j === -1 ? 'hier' : `il y a ${-j} jours`; };
+    const dateLongue = (d) => (d ? new Date(`${d}T12:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
+    const ouvrirSeance = (s) => { VueSeances.selSeance = s.id; VueSeances.selScene = null; aller('seances'); };
+    const carteProchaine = el('section', { className: 'panneau carte-accueil carte-seance' },
+      el('div', { className: 'panneau-tete' }, prochaine?.etat === 'en_cours' ? 'Séance en cours' : 'Prochaine séance'),
+      prochaine
+        ? el('div', { className: 'bloc-corps' },
+          el('b', { className: 'grand' }, prochaine.nom),
+          el('p', { className: 'aide' }, prochaine.date ? `${dateLongue(prochaine.date)} · ${jours(prochaine.date)}` : 'Pas encore de date'),
+          el('div', { className: 'mini-valeurs' }, el('span', {}, `${prochaine.scenes.length} scène${prochaine.scenes.length > 1 ? 's' : ''}`), prochaine.jouees.length ? el('span', {}, `${prochaine.jouees.length} jouée${prochaine.jouees.length > 1 ? 's' : ''}`) : ''),
+          el('div', { className: 'ajouts' },
+            el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('play'), prochaine.etat === 'en_cours' ? 'Reprendre' : 'Lancer'),
+            el('button', { className: 'button small', onclick: () => ouvrirSeance(prochaine) }, ico('edit'), 'Préparer')))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Aucune séance prévue.'),
+          el('button', { className: 'button small primary', onclick: () => boutonSeance().catch(erreur) }, ico('add'), 'Planifier une séance')));
+    const resume = derniere ? (derniere.notes || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 3).join(' ') : '';
+    const jets = derniere ? derniere.journal.filter((j) => j.sorte === 'jet').length : 0;
+    const carteDerniere = el('section', { className: 'panneau carte-accueil carte-seance' },
+      el('div', { className: 'panneau-tete' }, 'Dernière séance'),
+      derniere
+        ? el('div', { className: 'bloc-corps' },
+          el('b', { className: 'grand' }, derniere.nom),
+          el('p', { className: 'aide' }, derniere.date ? `${dateLongue(derniere.date)} · ${jours(derniere.date)}` : ''),
+          resume ? el('p', { className: 'resume-seance' }, resume.slice(0, 280)) : '',
+          el('div', { className: 'mini-valeurs' }, el('span', {}, `${derniere.jouees.length} scène${derniere.jouees.length > 1 ? 's' : ''} jouée${derniere.jouees.length > 1 ? 's' : ''}`), el('span', {}, `${jets} jet${jets > 1 ? 's' : ''}`), el('span', {}, `${derniere.journal.length} lignes au journal`)),
+          el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: () => ouvrirSeance(derniere) }, ico('history'), 'Revoir')))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Pas encore de séance jouée.')));
+
+    // L'équipe : qui joue qui, et qui est là.
+    const eq = c.meta.equipe || [];
+    const enLigne = new Set((Seance.S.reseau?.clients || []).filter((k) => k.connecte).map((k) => k.joueur));
+    const terminees = seances.filter((s) => s.etat !== 'prevue');
+    const carteEquipe = el('section', { className: 'panneau carte-accueil' },
+      el('div', { className: 'panneau-tete' }, 'L\'équipe', el('span', { className: 'spacer' }), el('button', { className: 'button small', onclick: () => aller('joueurs') }, 'Gérer')),
+      eq.length
+        ? el('div', { className: 'bloc-corps equipe-mini' }, ...eq.map((x) => {
+          const f = c.fiches.find((y) => y.id === x.fiche);
+          const venu = terminees.filter((s) => x.seances.includes(s.id)).length;
+          return el('div', { className: 'membre' },
+            f?.image ? el('img', { src: urlMedia(f.image), alt: '' }) : el('span', { className: 'pastille' }, (x.nom || '?')[0].toUpperCase()),
+            el('div', {}, el('b', {}, x.nom, enLigne.has(x.joueur) ? el('span', { className: 'point en-ligne', title: 'En ligne' }) : ''), el('small', {}, f ? f.nom : x.invite && !x.joueur ? 'invité' : 'sans personnage')),
+            terminees.length ? el('small', { className: 'presence' }, `${venu}/${terminees.length}`) : '');
+        }))
+        : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Personne encore. Invite tes joueurs depuis la section Joueurs.'),
+          el('button', { className: 'button small', onclick: () => aller('joueurs') }, ico('person-add'), 'Inviter')));
+
+    // Les tableaux blancs : les derniers touchés (les tiens et ceux que les joueurs partagent).
+    const tableaux = [...c.tableaux].sort((a, b) => (b.maj || 0) - (a.maj || 0)).slice(0, 5);
+    const carteTableaux = el('section', { className: 'panneau carte-accueil' },
+      el('div', { className: 'panneau-tete' }, 'Tableaux blancs'),
+      tableaux.length
+        ? el('div', { className: 'liste' }, ...tableaux.map((t) => el('button', { className: 'ligne-element', onclick: () => { VueTableaux.ouvrir(t.id); aller('tableaux'); } },
+          ico('pinned'), el('span', { className: 'ligne-nom' }, t.nom), el('small', {}, t.proprietaire ? Seance.nomJoueur(t.proprietaire) : `${t.elements.length} carte${t.elements.length > 1 ? 's' : ''}`))))
+        : el('p', { className: 'aide' }, 'Pour réfléchir : pistes, intrigues, liens entre les PNJ.'));
+
+    const tuiles = el('div', { className: 'tuiles' });
+    for (const [id, libelle] of B.FILTRES.slice(1)) {
+      tuiles.append(el('button', { className: 'tuile', onclick: () => aller('biblio', { filtre: id, dans: '' }) },
+        el('b', {}, String(n[id])), el('span', {}, libelle)));
+    }
+    const recents = [...liste].sort((a, b) => b.maj - a.maj).slice(0, 8);
+    const listeRecents = el('div', { className: 'liste' });
+    for (const e of recents) listeRecents.append(ligneElement(e, () => aller('biblio', { sel: e.cle })));
+    v.replaceChildren(el('div', { className: 'accueil-campagne' },
+      tete,
+      el('div', { className: 'colonnes trois' }, carteProchaine, carteDerniere, carteEquipe),
+      tuiles,
+      el('div', { className: 'colonnes trois' },
+        el('section', { className: 'panneau carte-accueil' },
+          el('div', { className: 'panneau-tete' }, 'Modifiés récemment'),
+          recents.length ? listeRecents : el('p', { className: 'aide' }, 'Rien encore. Ouvre la Bibliothèque et ajoute une fiche, une note ou dépose des images.')),
+        carteTableaux,
+        el('section', { className: 'panneau carte-accueil' },
+          el('div', { className: 'panneau-tete' }, 'Ajouter'),
+          el('div', { className: 'ajouts' },
+            ...['pj', 'pnj', 'monstre', 'objet', 'note', 'table'].map((s) => el('button', { className: 'button small', onclick: () => creer(s).catch(erreur) }, ico(B.SORTES[s].icone), B.SORTES[s].libelle)),
+            el('button', { className: 'button small', onclick: () => importer(api.choisirMedias()).catch(erreur) }, ico('file-media'), 'Médias…'))),
+      )));
+  }
+
+  function ligneElement(e, onclick) {
+    const s = B.SORTES[e.sorte];
+    return el('button', { className: 'ligne-element', onclick },
+      el('i', { className: `codicon codicon-${s.icone}`, style: `color:${s.couleur}` }),
+      el('span', { className: 'ligne-nom' }, e.nom),
+      el('small', {}, e.dossier || s.court));
+  }
+
+  // --- Bibliothèque ---
+  function vueBiblio() {
+    const liste = tous();
+    // Le dossier choisi a pu disparaître (renommé, supprimé).
+    const dossiers = B.tousDossiers(liste, etat.camp.meta.dossiers || []);
+    if (etat.dans && !dossiers.includes(etat.dans)) etat.dans = '';
+    arbre(liste, dossiers);
+    filtres(B.filtrer(liste, { dans: etat.dans, recherche: etat.recherche }));
+    grille(B.filtrer(liste, etat));
+    detail();
+  }
+
+  function arbre(liste, dossiers) {
+    const a = $('#arbre');
+    a.replaceChildren();
+    const ligne = (chemin, nom, niveau) => {
+      const n = liste.filter((e) => e.dossier === chemin || (chemin && e.dossier.startsWith(`${chemin}/`))).length;
+      const r = el('div', { className: `ligne dossier${etat.dans === chemin ? ' on' : ''}`, style: `padding-left:${6 + niveau * 14}px`, title: chemin || 'Toute la bibliothèque', onclick: () => { etat.dans = chemin; rafraichir(); } },
+        ico(chemin ? (etat.dans === chemin ? 'folder-opened' : 'folder') : 'library'),
+        el('span', { className: 'ligne-nom' }, nom),
+        el('small', {}, String(chemin ? n : liste.length)));
+      if (chemin) {
+        r.append(el('span', { className: 'ligne-actions' },
+          el('button', { className: 'icon-button', title: 'Nouveau sous-dossier', onclick: (ev) => { ev.stopPropagation(); nouveauDossier(chemin).catch(erreur); } }, ico('new-folder')),
+          el('button', { className: 'icon-button', title: 'Renommer', onclick: (ev) => { ev.stopPropagation(); renommerDossier(chemin).catch(erreur); } }, ico('edit')),
+          el('button', { className: 'icon-button', title: 'Supprimer le dossier', onclick: (ev) => { ev.stopPropagation(); supprimerDossier(chemin).catch(erreur); } }, ico('trash'))));
+      }
+      // Glisser une carte (ou un dossier) ici pour la ranger.
+      r.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('text/volva') || ev.dataTransfer.types.includes('text/volva-dossier')) { ev.preventDefault(); r.classList.add('cible'); } });
+      r.addEventListener('dragleave', () => r.classList.remove('cible'));
+      r.addEventListener('drop', (ev) => {
+        r.classList.remove('cible');
+        const cle = ev.dataTransfer.getData('text/volva');
+        const dos = ev.dataTransfer.getData('text/volva-dossier');
+        if (cle) { ev.preventDefault(); ranger(cle, chemin); }
+        if (dos) { ev.preventDefault(); deplacerDossier(dos, B.dossier(`${chemin}/${dos.split('/').pop()}`)); }
+      });
+      if (chemin) {
+        r.draggable = true;
+        r.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/volva-dossier', chemin));
+      }
+      a.append(r);
+    };
+    ligne('', 'Toute la bibliothèque', 0);
+    for (const d of dossiers) ligne(d, d.split('/').pop(), d.split('/').length);
+  }
+
+  function filtres(visibles) {
+    const n = B.compter(visibles);
+    $('#filtres').replaceChildren(...B.FILTRES.map(([id, libelle]) => el('button', {
+      className: `puce${etat.filtre === id ? ' on' : ''}`,
+      onclick: () => { etat.filtre = id; rafraichir(); },
+    }, libelle, el('small', {}, ` ${n[id]}`))));
+  }
+
+  function vignette(e) {
+    const image = e.sorte === 'image' ? e.ref.fichier : e.ref.image;
+    if (image) return el('div', { className: 'vignette', style: `background-image:url("${urlMedia(image)}")` });
+    const s = B.SORTES[e.sorte];
+    return el('div', { className: 'vignette vide', style: `--c:${s.couleur}` }, ico(s.icone));
+  }
+
+  function grille(liste) {
+    const g = $('#grille');
+    g.replaceChildren();
+    const tri = [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base', numeric: true }));
+    if (!tri.length) {
+      const vide = !tous().length;
+      g.append(el('div', { className: 'grille-vide' },
+        ico(vide ? 'library' : 'search'),
+        el('p', {}, vide ? 'La bibliothèque est vide.' : 'Rien ne correspond.'),
+        el('p', { className: 'aide' }, vide ? 'Ajoute une fiche, une note ou une table, ou dépose ici des images, musiques, vidéos et PDF.' : 'Essaie un autre filtre, un autre dossier, ou une autre recherche.')));
+      return;
+    }
+    const cartes = el('div', { className: 'cartes' });
+    for (const e of tri) {
+      const s = B.SORTES[e.sorte];
+      const c = el('button', { className: `carte${etat.sel === e.cle ? ' on' : ''}`, draggable: true, onclick: () => { etat.sel = e.cle; rafraichir(); } },
+        vignette(e),
+        el('span', { className: 'carte-sorte', style: `color:${s.couleur}` }, s.court, e.ref.visible === 'tous' ? el('i', { className: 'codicon codicon-eye', title: 'Visible par tout le monde' }) : ''),
+        el('span', { className: 'carte-nom' }, e.nom),
+        e.ligne ? el('span', { className: 'carte-ligne' }, e.ligne) : '',
+        e.tags.length ? el('span', { className: 'carte-tags' }, ...e.tags.slice(0, 4).map((t) => el('span', { className: 'tag' }, t))) : '');
+      c.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/volva', e.cle); ev.dataTransfer.effectAllowed = 'move'; });
+      cartes.append(c);
+    }
+    g.append(cartes);
+  }
+
+  // =========================================================================
+  // Le panneau de droite : l'élément choisi
+  // =========================================================================
+  function champ(nom, controle, aide) {
+    return el('label', { className: 'champ' }, el('span', { className: 'champ-nom' }, nom), controle, aide ? el('span', { className: 'champ-aide' }, aide) : '');
+  }
+  function entree(e, cle, props = {}) {
+    const i = el('input', { type: 'text', value: e.ref[cle] ?? '', ...props });
+    i.dataset.champ = cle;
+    i.addEventListener('input', () => {
+      e.ref[cle] = props.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value;
+      if (cle === 'nom') e.nom = i.value;
+      sauver(e);
+      rafraichirLeger(e);
+    });
+    return i;
+  }
+  function choix(e, cle, options, apres) {
+    const s = el('select', {}, ...options.map(([v, l]) => el('option', { value: v, textContent: l, selected: String(e.ref[cle] ?? '') === String(v) })));
+    s.addEventListener('change', () => { e.ref[cle] = s.value; sauver(e); if (apres) apres(); else rafraichir(); });
+    return s;
+  }
+  // Après une frappe : la carte de la grille et le titre se mettent à jour sans tout redessiner.
+  function rafraichirLeger(e) {
+    const frais = trouver(e.cle);
+    if (!frais) return;
+    const carte = $$('#grille .carte.on')[0];
+    if (carte) {
+      $('.carte-nom', carte).textContent = frais.nom;
+      const l = $('.carte-ligne', carte);
+      if (l) l.textContent = frais.ligne;
+    }
+    const t = $('#detail .detail-titre');
+    if (t) t.textContent = frais.nom;
+  }
+  function champsCommuns(e) {
+    const dossiers = B.tousDossiers(tous(), etat.camp.meta.dossiers || []);
+    const tags = el('input', { type: 'text', value: e.ref.tags.join(', '), placeholder: 'secret, taverne…' });
+    tags.addEventListener('change', () => { e.ref.tags = B.tags(tags.value); sauver(e); rafraichir(); });
+    return el('div', { className: 'rangee deux' },
+      champ('Dossier', choix(e, 'dossier', [['', '(racine)'], ...dossiers.map((d) => [d, d])])),
+      champ('Visible par', choix(e, 'visible', B.VISIBILITES)),
+      champ('Tags', tags, 'séparés par des virgules'));
+  }
+
+  function detail() {
+    const d = $('#detail');
+    const e = etat.sel ? trouver(etat.sel) : null;
+    d.hidden = !e;
+    if (!e) { d.replaceChildren(); return; }
+    const s = B.SORTES[e.sorte];
+    const g = groupe(e.cle);
+    const tete = el('div', { className: 'detail-tete' },
+      el('i', { className: `codicon codicon-${s.icone}`, style: `color:${s.couleur}` }),
+      el('span', { className: 'detail-titre' }, e.nom),
+      el('span', { className: 'detail-sorte' }, s.libelle),
+      el('button', { className: 'icon-button', title: 'Fermer (Échap)', onclick: () => { etat.sel = null; rafraichir(); } }, ico('close')));
+    const corps = el('div', { className: 'defile detail-corps' });
+    if (g === 'fiches') editeurFiche(e, corps);
+    else if (g === 'notes') editeurNote(e, corps);
+    else if (g === 'tables') editeurTable(e, corps);
+    else editeurMedia(e, corps);
+    const pied = el('div', { className: 'detail-pied' },
+      g !== 'medias' ? el('button', { className: 'button small', onclick: () => dupliquer(e).catch(erreur) }, ico('copy'), 'Dupliquer') : el('button', { className: 'button small', onclick: () => api.montrerDossier(e.ref.fichier).catch(erreur) }, ico('folder-opened'), 'Montrer le fichier'),
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'button small danger', onclick: () => supprimer(e).catch(erreur) }, ico('trash'), 'Supprimer'));
+    d.replaceChildren(tete, corps, pied);
+  }
+
+  function editeurFiche(e, corps) {
+    const f = e.ref;
+    const sortes = Object.entries(B.SORTES).filter(([, s]) => s.groupe === 'fiches').map(([id, s]) => [id, s.libelle]);
+    corps.append(champ('Nom', entree(e, 'nom')));
+    corps.append(el('div', { className: 'rangee' },
+      champ('Sorte', choix(e, 'sorte', sortes, () => { Object.assign(f, { ...B.normFiche({ ...B.ficheVide(f.sorte), ...f }) }); rafraichir(); })),
+      ...(f.sorte === 'pj' ? [champ('Joueur', entree(e, 'joueur'))] : f.sorte === 'pnj' ? [champ('Rôle', entree(e, 'role'))] : f.sorte === 'monstre' ? [champ('FP', entree(e, 'fp')), champ('Nombre', entree(e, 'nombre', { type: 'number', min: 1 }))] : [])));
+    if (f.sorte === 'pj') corps.append(el('div', { className: 'rangee' }, champ('Classe', entree(e, 'classe')), champ('Niveau', entree(e, 'niveau', { type: 'number', min: 1, max: 20 }))));
+    corps.append(champ('En une ligne', entree(e, 'resume', { placeholder: 'Ce qu\'on retient en le voyant' })));
+    // Portrait : une image de la bibliothèque.
+    const images = etat.camp.medias.filter((m) => B.sorteMedia(m.fichier) === 'image');
+    const portrait = el('div', { className: 'portrait' });
+    const dessinerPortrait = () => portrait.replaceChildren(f.image ? el('img', { src: urlMedia(f.image), alt: '' }) : el('span', { className: 'aide' }, images.length ? 'Pas d\'image' : 'Ajoute des images à la bibliothèque pour en choisir une'));
+    dessinerPortrait();
+    corps.append(el('div', { className: 'rangee portrait-rangee' }, portrait,
+      champ('Image', choix(e, 'image', [['', '(aucune)'], ...images.map((m) => [m.fichier, B.nomMedia(m)])], () => { dessinerPortrait(); rafraichir(); }))));
+    if (f.carac) {
+      // Les caractéristiques viennent des règles de la campagne (FOR, DEX… ou les tiennes).
+      const regles = etat.camp.regles;
+      const caracs = el('div', { className: 'caracs' });
+      const mods = [];
+      const majMods = () => { const v = Regles.contexte(f, regles, etat.camp.modeles); for (const [k, m] of mods) { try { const x = v.variable(`mod_${k}`); m.textContent = x === undefined ? '' : B.signe(x); } catch { m.textContent = ''; } } };
+      for (const c of regles.caracs) {
+        if (!(c.cle in f.carac)) f.carac[c.cle] = 10;
+        const m = el('small', {});
+        mods.push([c.cle, m]);
+        const i = el('input', { type: 'number', value: f.carac[c.cle], min: 0, max: 99, 'aria-label': c.nom, title: `${c.nom} (@${c.cle})` });
+        i.addEventListener('input', () => { f.carac[c.cle] = Number(i.value) || 0; majMods(); sauver(e); majCalculees(); });
+        caracs.append(el('label', { className: 'carac' }, el('span', {}, c.court), i, m));
+      }
+      caracs.style.gridTemplateColumns = `repeat(${Math.min(6, Math.max(1, regles.caracs.length))}, minmax(0, 1fr))`;
+      majMods();
+      if (regles.caracs.length) corps.append(el('div', { className: 'sous-titre' }, 'Caractéristiques'), caracs);
+      corps.append(el('div', { className: 'rangee quatre' },
+        champ('PV', entree(e, 'pv', { type: 'number' })), champ('PV max', entree(e, 'pv_max', { type: 'number' })),
+        champ('CA', entree(e, 'ca', { type: 'number' })), champ('Vitesse (m)', entree(e, 'vitesse', { type: 'number' }))));
+      // Les champs du modèle de fiche (Santé mentale, Destin…), rangés par bloc.
+      const champsModele = Regles.champsPour(etat.camp.modeles, f.sorte);
+      const blocs = new Map();
+      for (const c of champsModele) { const k = c.bloc || 'Champs de la campagne'; if (!blocs.has(k)) blocs.set(k, []); blocs.get(k).push(c); }
+      for (const [titre, liste] of blocs) {
+        const grille = el('div', { className: 'champs-fiche' });
+        for (const c of liste) {
+          const val = f.valeurs[c.cle] ?? c.defaut;
+          let ctrl;
+          if (c.type === 'calcul') { ctrl = el('output', { className: 'valeur-calculee' }); ctrl.dataset.calcul = c.cle; }
+          else if (c.type === 'case') { ctrl = el('input', { type: 'checkbox', checked: Number(val) === 1 }); ctrl.addEventListener('change', () => { f.valeurs[c.cle] = ctrl.checked ? 1 : 0; sauver(e); majCalculees(); }); }
+          else if (c.type === 'texte') { ctrl = el('input', { type: 'text', value: val }); ctrl.addEventListener('input', () => { f.valeurs[c.cle] = ctrl.value; sauver(e); }); }
+          else {
+            ctrl = el('input', { type: 'number', value: Number(val) || 0 });
+            ctrl.addEventListener('input', () => { f.valeurs[c.cle] = Number(ctrl.value) || 0; sauver(e); majCalculees(); });
+            if (c.type === 'jauge') {
+              const max = el('output', { className: 'valeur-calculee' }); max.dataset.calcul = `${c.cle}_max`;
+              ctrl = el('span', { className: 'jauge' }, ctrl, el('span', {}, '/'), max);
+            }
+          }
+          grille.append(champ(c.nom, ctrl, c.visible === 'mj' ? 'MJ seulement' : ''));
+        }
+        corps.append(el('div', { className: 'sous-titre' }, titre), grille);
+      }
+      // Les variables calculées des règles (repliées).
+      const calc = el('div', { className: 'calculees' });
+      corps.append(el('details', { className: 'replie' }, el('summary', {}, 'Valeurs calculées'), calc));
+      function majCalculees() {
+        const v = Regles.contexte(f, regles, etat.camp.modeles);
+        for (const o of $$('[data-calcul]', corps)) { try { o.textContent = Formules.joli(v.variable(o.dataset.calcul)); } catch (err) { o.textContent = '⚠'; o.title = err.message; } }
+        calc.replaceChildren(...Regles.calculees(f, regles, etat.camp.modeles).map((l) => el('div', { className: 'valeur' }, el('span', {}, l.nom), el('code', {}, `@${l.cle}`), el('b', { title: l.erreur || '' }, l.erreur ? '⚠' : Formules.joli(l.valeur)))));
+      }
+      // Les macros de la fiche et de la campagne, et les jets des règles.
+      const macros = etat.camp.macros.filter((m) => m.fiche === f.id || !m.fiche);
+      corps.append(el('div', { className: 'sous-titre' }, 'Macros et jets'), el('div', { className: 'boutons-macros' },
+        ...macros.map((m) => el('button', { className: `button small${m.fiche ? ' primary' : ''}`, title: m.fiche ? 'Macro de cette fiche' : 'Macro de la campagne', onclick: async () => {
+          try {
+            const r = await executerMacro(m, f);
+            for (const x of r.sorties) notify(x.sorte === 'jet' ? `${m.nom} · ${x.texte} : ${Formules.joli(x.total)}  (${x.detail})` : `${m.nom} · ${x.texte}`, 'info', 6000);
+          } catch (err) { notify(`${m.nom} : ${err.message}`, 'error'); }
+        } }, ico(m.icone), m.nom)),
+        ...regles.jets.slice(0, 3).map((j) => el('button', { className: 'button small', onclick: () => lancerFormule(j.nom, j.formule, f) }, ico('symbol-event'), j.nom)),
+        el('button', { className: 'button small', title: 'Créer une macro pour cette fiche', onclick: () => {
+          const m = { ...Macros.norm(Macros.simple(`Attaque de ${f.nom}`, '1d20 + @mod_for + @maitrise')), id: B.uid('macro', new Set(etat.camp.macros.map((x) => x.id))), fiche: f.id };
+          etat.camp.macros.push(m); sauverFichier('macros'); VueMacros.sel = m.id; etat.vue = 'macros'; rafraichir();
+        } }, ico('add'), 'Macro')));
+      majCalculees();
+    }
+    const notes = el('textarea', { value: f.notes || '', rows: 7, placeholder: f.sorte === 'monstre' ? 'Attaques, capacités, tactique…' : 'Ce qu\'il faut savoir…' });
+    notes.addEventListener('input', () => { f.notes = notes.value; sauver(e); });
+    corps.append(champ('Notes', notes));
+    corps.append(champsCommuns(e));
+  }
+
+  function editeurNote(e, corps) {
+    const n = e.ref;
+    corps.append(champ('Nom', entree(e, 'nom')));
+    const lire = el('div', { className: 'markdown' });
+    const ecrireZone = el('textarea', { className: 'zone-note', value: n.texte, rows: 16, placeholder: '# Titre\n\n- une liste\n**gras**, *italique*, [[Nom d\'une table]]' });
+    ecrireZone.addEventListener('input', () => { n.texte = ecrireZone.value; sauver(e); });
+    const bascule = el('div', { className: 'seg' });
+    const montrer = (mode) => {
+      etat.modeNote = mode;
+      for (const b of bascule.children) b.classList.toggle('on', b.dataset.mode === mode);
+      if (mode === 'lire') lire.innerHTML = B.markdown(n.texte) || '<p class="aide">Note vide.</p>';
+      lire.hidden = mode !== 'lire';
+      ecrireZone.hidden = mode === 'lire';
+    };
+    for (const [mode, libelle] of [['ecrire', 'Écrire'], ['lire', 'Lire']]) bascule.append(el('button', { textContent: libelle, onclick: () => montrer(mode) }));
+    for (const b of bascule.children) b.dataset.mode = b.textContent === 'Écrire' ? 'ecrire' : 'lire';
+    corps.append(el('div', { className: 'rangee note-barre' }, bascule, el('span', { className: 'champ-aide' }, 'Markdown : # titre, - liste, **gras**')), ecrireZone, lire);
+    // Un lien [[Table]] dans une note lue : on la tire.
+    lire.addEventListener('click', (ev) => {
+      const l = ev.target.closest('.lien-interne');
+      if (!l) return;
+      const t = etat.camp.tables.find((x) => B.sansAccents(x.nom).toLowerCase() === B.sansAccents(l.textContent).toLowerCase());
+      if (t) tirage(t);
+    });
+    montrer(etat.modeNote || (n.texte ? 'lire' : 'ecrire'));
+    corps.append(champsCommuns(e));
+  }
+
+  function tirage(t) {
+    const r = B.tirer(t, etat.camp.tables);
+    etat.tirages = [{ table: t.nom, ...r }, ...etat.tirages].slice(0, 6);
+    // Le panneau de la table montre déjà le tirage ; ailleurs (lien dans une note), une notification.
+    if (etat.sel === `tables:${t.id}`) detail();
+    else notify(`${t.nom} : ${r.texte}`, 'info', 5000);
+    return r;
+  }
+
+  function editeurTable(e, corps) {
+    const t = e.ref;
+    corps.append(champ('Nom', entree(e, 'nom')));
+    const resultat = el('div', { className: 'tirage' });
+    const derniers = etat.tirages.filter((x) => x.table === t.nom);
+    if (derniers.length) {
+      resultat.append(el('div', { className: 'tirage-principal' }, el('small', {}, derniers[0].jet ? `Jet : ${derniers[0].jet}` : ''), el('b', {}, derniers[0].texte)));
+      for (const x of derniers.slice(1, 4)) resultat.append(el('div', { className: 'tirage-ancien' }, x.texte));
+    }
+    corps.append(el('div', { className: 'rangee' },
+      el('button', { className: 'button primary', onclick: () => tirage(t) }, ico('symbol-event'), `Tirer${B.deTable(t) ? ` (${B.deTable(t)})` : ''}`),
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'button small', title: 'Une ligne par résultat', onclick: () => collerListe(e).catch(erreur) }, ico('list-unordered'), 'Coller une liste')), resultat);
+    const lignes = el('div', { className: 'lignes-table' });
+    const dessiner = () => {
+      const plages = B.plages(t);
+      lignes.replaceChildren(el('div', { className: 'ligne-table tete' }, el('span', {}, 'Dé'), el('span', {}, 'Résultat'), el('span', { title: 'Poids : 2 = deux fois plus de chances' }, 'Poids'), el('span', {})));
+      t.lignes.forEach((l, i) => {
+        const texte = el('input', { type: 'text', value: l.texte, placeholder: 'ex. {1d4} gobelins, ou [[Butin]]' });
+        texte.addEventListener('input', () => { l.texte = texte.value; sauver(e); });
+        const poids = el('input', { type: 'number', value: l.poids, min: 1, max: 100 });
+        poids.addEventListener('change', () => { l.poids = Math.max(1, Math.round(Number(poids.value) || 1)); sauver(e); dessiner(); rafraichirLeger(e); });
+        lignes.append(el('div', { className: 'ligne-table' }, el('span', { className: 'plage' }, plages[i]), texte, poids,
+          el('button', { className: 'icon-button', title: 'Enlever la ligne', onclick: () => { t.lignes.splice(i, 1); sauver(e); dessiner(); rafraichirLeger(e); } }, ico('close'))));
+      });
+      lignes.append(el('button', { className: 'button small ajout-ligne', onclick: () => { t.lignes.push({ texte: '', poids: 1 }); sauver(e); dessiner(); rafraichirLeger(e); $$('.ligne-table input[type=text]', lignes).pop()?.focus(); } }, ico('add'), 'Ajouter une ligne'));
+    };
+    dessiner();
+    corps.append(el('div', { className: 'sous-titre' }, 'Lignes'), lignes,
+      el('p', { className: 'aide' }, 'Dés entre accolades : {2d6}. Le nom d\'une autre table entre doubles crochets la tire aussi : [[Butin]].'));
+    corps.append(champsCommuns(e));
+  }
+
+  async function collerListe(e) {
+    const v = await Dialogs.form({ title: 'Coller une liste', okLabel: 'Remplacer les lignes', width: 480,
+      fields: [{ key: 'texte', label: 'Une ligne par résultat', type: 'textarea', value: e.ref.lignes.map((l) => l.texte).join('\n') }] });
+    if (!v) return;
+    e.ref.lignes = v.texte.split('\n').map((l) => l.replace(/^\s*(\d+(-\d+)?|[-*•])[.):]?\s+/, '').trim()).filter(Boolean).map((texte) => ({ texte, poids: 1 }));
+    sauver(e);
+    rafraichir();
+  }
+
+  function editeurMedia(e, corps) {
+    const m = e.ref;
+    const url = urlMedia(m.fichier);
+    const apercu = el('div', { className: 'apercu-media' });
+    if (e.sorte === 'image') apercu.append(el('img', { src: url, alt: '' }));
+    else if (e.sorte === 'musique') apercu.append(el('div', { className: 'icone-media' }, ico('unmute')), el('audio', { src: url, controls: true, preload: 'metadata' }));
+    else if (e.sorte === 'video') apercu.append(el('video', { src: url, controls: true, preload: 'metadata' }));
+    else apercu.append(el('div', { className: 'icone-media' }, ico('file-pdf')), el('p', { className: 'aide' }, 'Un PDF : « Montrer le fichier » l\'ouvre dans l\'explorateur.'));
+    if (m.nom === undefined) m.nom = B.nomMedia(m);
+    corps.append(apercu, champ('Nom', entree(e, 'nom')), el('p', { className: 'aide' }, `${m.fichier} · ${B.taille(m.taille || 0)}`));
+    corps.append(champsCommuns(e));
+  }
+
+  // =========================================================================
+  // Menus, raccourcis, réglages
+  // =========================================================================
+  function menuAjouter(bouton) {
+    const r = bouton.getBoundingClientRect();
+    const menu = el('div', { className: 'menu', style: `top:${r.bottom + 4}px; right:${window.innerWidth - r.right}px` });
+    const fermerMenu = () => { menu.remove(); document.removeEventListener('mousedown', dehors, true); };
+    const dehors = (ev) => { if (!menu.contains(ev.target)) fermerMenu(); };
+    const item = (icone, libelle, faire) => menu.append(el('button', { className: 'menu-item', onclick: () => { fermerMenu(); faire().catch(erreur); } }, ico(icone), libelle));
+    for (const s of ['pj', 'pnj', 'monstre', 'objet']) item(B.SORTES[s].icone, B.SORTES[s].libelle, () => creer(s));
+    menu.append(el('div', { className: 'menu-sep' }));
+    item('note', 'Note', () => creer('note'));
+    item('symbol-event', 'Table aléatoire', () => creer('table'));
+    menu.append(el('div', { className: 'menu-sep' }));
+    item('file-media', 'Images, musiques, vidéos, PDF…', () => importer(api.choisirMedias()));
+    item('new-folder', 'Dossier', () => nouveauDossier());
+    document.body.append(menu);
+    setTimeout(() => document.addEventListener('mousedown', dehors, true));
+  }
+
+  // Déposer des fichiers depuis l'explorateur sur la bibliothèque.
+  function brancherDepot() {
+    const centre = $('#centre');
+    const depot = $('#depot');
+    let compte = 0;
+    const fichiers = (ev) => ev.dataTransfer && [...ev.dataTransfer.types].includes('Files');
+    centre.addEventListener('dragenter', (ev) => { if (fichiers(ev)) { compte++; depot.hidden = false; } });
+    centre.addEventListener('dragleave', (ev) => { if (fichiers(ev) && --compte <= 0) { compte = 0; depot.hidden = true; } });
+    centre.addEventListener('dragover', (ev) => { if (fichiers(ev)) ev.preventDefault(); });
+    centre.addEventListener('drop', (ev) => {
+      if (!fichiers(ev)) return;
+      ev.preventDefault();
+      compte = 0;
+      depot.hidden = true;
+      const chemins = [...ev.dataTransfer.files].map((f) => api.cheminFichier(f)).filter(Boolean);
+      if (chemins.length) importer(api.importerMedias(chemins)).catch(erreur);
+    });
+  }
+
+  function clavier(ev) {
+    if (Dialogs.isOpen()) return;
+    if (Seance.enCours && !$('#seance-vue').hidden) { Seance.clavier(ev); return; }
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    const saisie = ev.target.closest('input, textarea, select, [contenteditable]');
+    if (ctrl && ev.key === ',') { ev.preventDefault(); reglages(); return; }
+    if (!etat.camp) return;
+    if (ctrl && ev.key.toLowerCase() === 'k') { ev.preventDefault(); etat.vue = 'biblio'; rafraichir(); $('#recherche').focus(); $('#recherche').select(); return; }
+    if (ev.key === 'Escape') {
+      if (saisie === $('#recherche') && etat.recherche) { $('#recherche').value = ''; etat.recherche = ''; rafraichir(); return; }
+      if (etat.sel && !saisie) { etat.sel = null; rafraichir(); }
+      return;
+    }
+    if (saisie) return;
+    if (ev.key === 'Delete' && etat.sel && etat.vue === 'biblio') { const e = trouver(etat.sel); if (e) supprimer(e).catch(erreur); }
+  }
+
+  const ACCENTS = ['#a78bfa', '#5ad1e6', '#ff7a3d', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];
+  async function appliquerTheme(c) {
+    if (c.accentColor) document.documentElement.style.setProperty('--accent', c.accentColor);
+    document.body.classList.toggle('glass', c.glass !== false);
+    const r = await api.setWindowTheme({ glass: c.glass !== false, blur: Boolean(c.windowBlur) }).catch(() => null);
+    document.body.classList.toggle('window-blur', Boolean(r && r.blur));
+    return Boolean(r && r.needsRestart);
+  }
+  async function reglages() {
+    if (Dialogs.isOpen()) return;
+    const config = await api.readConfig();
+    const blurOk = await api.blurSupported().catch(() => false);
+    const version = await api.version().catch(() => '');
+    const pastilles = el('div', { className: 'accent-swatches' });
+    const v = await Dialogs.form({
+      title: 'Réglages de Völva',
+      okLabel: 'Enregistrer',
+      width: 520,
+      fields: [
+        { key: 'accentColor', label: 'Couleur d\'accent', type: 'color', value: config.accentColor || ACCENTS[0] },
+        { type: 'element', element: pastilles },
+        { key: 'glass', label: 'Verre dépoli (glassmorphism)', type: 'checkbox', value: config.glass !== false },
+        { key: 'windowBlur', label: blurOk ? 'Flou de Windows 11 derrière la fenêtre' : 'Flou de Windows 11 (non disponible ici)', type: 'checkbox', value: Boolean(config.windowBlur) },
+        { key: 'dossierCampagnes', label: 'Dossier des campagnes', type: 'text', value: config.dossierCampagnes },
+        { type: 'info', text: 'Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.' },
+        { key: 'relaisAdresse', label: 'Relais des séances en ligne (adresse)', type: 'text', value: config.relaisAdresse || '' },
+        { key: 'relaisCle', label: 'Clé du relais (si ton relais en demande une)', type: 'text', value: config.relaisCle || '' },
+        { type: 'info', text: `Le relais (relais/ dans l'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».\n\nVölva ${version}.` },
+      ],
+      onInput(values, f) {
+        if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
+        document.documentElement.style.setProperty('--accent', values.accentColor);
+        document.body.classList.toggle('glass', values.glass);
+      },
+    });
+    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim(), relaisCle: v.relaisCle.trim() }) : config;
+    if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
+    if (!etat.camp) listeCampagnes().catch(erreur);
+  }
+
+  // « Lancer la séance » : reprendre celle en cours, sinon la prochaine séance prévue (ou en choisir une).
+  async function boutonSeance() {
+    if (!etat.camp) return;
+    if (Seance.enCours) { Seance.reprendre(); return; }
+    const prevues = etat.camp.seances.filter((s) => s.etat !== 'terminee').sort((a, b) => String(a.date || '9').localeCompare(String(b.date || '9')));
+    if (!prevues.length) {
+      const s = await nouvelObjet('seances', Carte.normSeance({ nom: `Séance ${etat.camp.seances.length + 1}` }));
+      VueSeances.selSeance = s.id; VueSeances.selScene = null;
+      etat.vue = 'seances'; rafraichir();
+      notify('Une séance est créée : ajoute-lui des scènes, puis « Lancer ».', 'info', 6000);
+      return;
+    }
+    const enCours = prevues.find((s) => s.etat === 'en_cours');
+    await Seance.lancer(enCours || prevues[0], ctx);
+  }
+
+  async function init() {
+    await appliquerTheme(await api.readConfig().catch(() => ({})));
+    $('#version').textContent = await api.version().catch(() => '');
+    $('#btn-reglages').addEventListener('click', reglages);
+    $('#accueil-nouvelle').addEventListener('click', () => nouvelleCampagne().catch(erreur));
+    $('#accueil-exemple').addEventListener('click', () => nouvelleCampagne(true).catch(erreur));
+    $('#accueil-ouvrir').addEventListener('click', async () => { try { const d = await api.choisirCampagne(); if (d) await ouvrir(d); } catch (err) { erreur(err); } });
+    $('#changer-dossier').addEventListener('click', async () => {
+      try {
+        const d = await api.choisirDossierCampagnes();
+        if (d) { await api.writeConfig({ dossierCampagnes: d }); await listeCampagnes(); }
+      } catch (err) { erreur(err); }
+    });
+    for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
+    $('#btn-fermer').addEventListener('click', () => fermer());
+    $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
+    $('#btn-nouveau-dossier').addEventListener('click', () => nouveauDossier().catch(erreur));
+    $('#btn-ajouter').addEventListener('click', (ev) => menuAjouter(ev.currentTarget));
+    $('#recherche').addEventListener('input', () => {
+      // La recherche de la barre de titre porte sur toute la bibliothèque.
+      if (!etat.recherche) Object.assign(etat, { dans: '', filtre: 'tout' });
+      etat.recherche = $('#recherche').value;
+      if (etat.vue !== 'biblio') etat.vue = 'biblio';
+      rafraichir();
+    });
+    $('#btn-seance').addEventListener('click', () => boutonSeance().catch(erreur));
+    Seance.init(ctx);
+    document.addEventListener('keydown', clavier);
+    window.addEventListener('beforeunload', () => ecrire.maintenant());
+    brancherDepot();
+    await listeCampagnes();
+  }
+  init().catch(erreur);
+
+  return { etat, ouvrir, fermer, creer, tirage, avantMiseAJour: () => { ecrire.maintenant(); return true; } };
+})();

@@ -39,7 +39,7 @@ export default [
     ],
   },
   { files: ['**/*.js', '**/*.cjs'], languageOptions: { ecmaVersion: 'latest', sourceType: 'commonjs' }, rules: regles },
-  { files: ['*/renderer/**/*.js', 'commun/**/*.js'], languageOptions: { sourceType: 'script' } },
+  { files: ['*/renderer/**/*.js', 'commun/**/*.js', 'jdr/web/**/*.js'], languageOptions: { sourceType: 'script' } },
   {
     files: ['**/*.mjs', ...['app', 'bibliotheque', 'claude-actions', 'etat', 'lecture', 'livre'].map((f) => `liseuse/renderer/${f}.js`)],
     languageOptions: { sourceType: 'module' },

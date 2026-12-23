@@ -1,0 +1,109 @@
+# Völva ᚹ
+
+L'outil de JdR sur table de l'Atelier, pensé pour le confort du MJ et des joueurs. Il remplacera
+à terme le mode table de Tafl + Saga. « Völva » : la voyante, celle qui raconte, dans les sagas.
+
+Völva se construit par étapes (plan : Campagne > Séances > Scènes). La 0.1 est le **hub de
+campagne** ; la 0.5 y ajoute les règles, les macros, les cartes, les séances et la **séance en
+ligne** (les joueurs jouent dans leur navigateur, rien à installer).
+
+## Lancer depuis le clone
+
+```
+cd jdr
+npm install
+npm start
+```
+
+## Ce qu'on fait dans Völva 0.1
+
+- **Campagnes** : une campagne = un dossier lisible (par défaut `D:\Projets\JdR\<campagne>`, ou
+  `Documents\JdR`), modifiable dans l'écran d'accueil ou les Réglages. « Campagne d'exemple » crée
+  *La crypte de Brumeval* pour essayer.
+- **Accueil de la campagne** : nom, description, nombre de fiches / notes / tables / médias, derniers
+  éléments modifiés, boutons d'ajout.
+- **Bibliothèque** : dossiers (glisser une carte sur un dossier pour la ranger), filtres par sorte,
+  recherche Ctrl+K sans accents, panneau de détail pour tout modifier. Enregistré tout seul.
+  - **Fiches** : personnage joueur, PNJ, monstre, objet (caractéristiques, PV, CA, vitesse, portrait,
+    notes). Les règles et fiches personnalisables arrivent en 0.2.
+  - **Notes** en Markdown (Écrire / Lire). `[[Nom d'une table]]` dans une note la tire d'un clic.
+  - **Tables aléatoires** : lignes avec poids, dé calculé tout seul, `{2d6}` dans une ligne,
+    `[[Autre table]]` pour tirer dans une autre table, « Coller une liste ».
+  - **Médias** : images, musiques, vidéos, PDF, glissés dans la fenêtre ou ajoutés par « Médias… ».
+- Chaque élément a un **dossier**, des **tags** et une visibilité (MJ seulement / tout le monde),
+  utilisée par les séances en ligne plus tard.
+- Supprimer envoie à la corbeille de Windows.
+
+## Ce qu'apportent les 0.2 à 0.5
+
+- **Règles** (0.2) : caractéristiques, variables calculées (`@mod_for = plancher((@for - 10) / 2)`),
+  jets proposés à tous, formule d'initiative, états avec leur couleur. Départ D&D 5e (SRD) ou sur
+  mesure. Les formules sont vérifiées pendant qu'on tape ; « Essai sur une fiche » montre les valeurs.
+  Dés : `1d20`, `2d20kh1` (avantage), `4d6kh3`, `d%` ; fonctions `plancher`, `plafond`, `min`, `max`…
+- **Modèle de fiche** : des champs en plus (nombre, jauge avec maximum, texte, case, calcul), par
+  sorte de fiche (PJ, PNJ, monstre), avec qui le modifie et qui le voit.
+- **Macros en blocs**, sans code : Lancer, Annoncer, Si… alors… sinon, Demander un choix, Demander
+  un nombre, Répéter, Retenir une valeur, Tirer une table, Changer la fiche. Panneau « Essai ».
+  Une macro est pour toute la campagne ou pour une fiche, visible des joueurs ou non.
+- **Cartes** (0.3) : une image de la bibliothèque, battlemap (grille réglable) ou carte libre ;
+  murs, portes, pièces (à révéler d'un clic), décors animés (images ou vidéos, calque du MJ possible).
+- **Séances et scènes** : une séance = des scènes dans l'ordre ; une scène = une carte + ses pions
+  (glissés depuis les fiches), son brouillard, sa musique, ses notes et documents. Les scènes non
+  jouées passent à la séance suivante.
+- **Séance en ligne** (0.4) : « Lancer » ouvre la table. Les joueurs viennent par un lien fixe de la
+  campagne (réseau local, ou le relais réglé dans les Réglages), le MJ les accepte une fois ; ils
+  reviennent ensuite seuls, même après une coupure. Chaque joueur ne reçoit que ce qu'il voit :
+  brouillard, vision bloquée par les murs et portes, pions cachés, santé en mots pour les autres pions.
+  Les joueurs déplacent leur pion, mesurent, signalent, lancent leurs jets et macros, modifient leur
+  fiche, discutent, et peuvent **créer leur personnage** par le lien (le MJ le valide).
+- **Tableaux** : un tableau blanc pour le MJ (thinking board). Notes, textes, cadres, fiches /
+  notes / tables / images glissées depuis la bibliothèque, liens fléchés avec un texte, crayon,
+  surligneur, entourer, gomme, couleurs, Ctrl+Z. Double-clic sur le fond : une note.
+- **Confort** (0.5) : glisser fiches et médias de la bibliothèque sur la carte, musique synchronisée,
+  initiative, documents montrés aux joueurs, gabarits, règle partagée, Ctrl+Z / Ctrl+Y, journal de
+  séance, revenir au hub pendant la séance.
+
+## Ce qu'apporte la 0.6
+
+- **Tableaux des joueurs** : chaque joueur a ses tableaux blancs dans sa page (bouton Tableaux en
+  haut). Il les partage à tous ou à certains (MJ compris), en lecture ou en modification, et peut
+  envoyer une copie de quelques cartes à un autre joueur ou au MJ (« Reçu de … »). Le MJ voit tous
+  les tableaux dans la section Tableaux et peut aussi partager les siens.
+- **Fiche des joueurs en HTML** (Règles › Fiche des joueurs) : le MJ écrit la mise en page (HTML +
+  CSS, avec `{{nom}}`, `data-bloc`, `data-jet`, `data-champ`…) et la voit en aperçu. Chaque joueur
+  peut ajouter son propre style (bouton « Mon style »). Pas de script ni d'adresse extérieure, et la
+  fiche est isolée du reste de la page.
+- **Équipe** (section Joueurs) : chaque joueur, son personnage et les anciens, sa présence aux
+  séances, tes notes. On peut inviter quelqu'un à l'avance, avec un personnage déjà prêt.
+- **Tableau de bord** (Accueil) : couverture, prochaine et dernière séance, l'équipe, les derniers
+  tableaux.
+
+## Raccourcis
+
+Hub : Ctrl+K recherche · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
+supprime l'élément choisi.
+
+Séance : V pions · R règle · P signaler · G gabarit · F brouillard · H cacher un pion · N tour
+suivant · Suppr retirer le pion · Ctrl+Z / Ctrl+Y · Alt+clic signale · Échap.
+
+## Le dossier d'une campagne
+
+```
+campagne.json        nom, description, règles, dossiers
+fiches/<id>.json     une fiche par fichier
+notes/<id>.md        Markdown, avec un petit en-tête (nom, dossier, tags, visible)
+tables/<id>.json     une table aléatoire par fichier
+cartes/<id>.json     une carte (image, grille, murs, portes, pièces, décors)
+scenes/<id>.json     une scène (carte, pions, brouillard, musique, initiative)
+seances/<id>.json    une séance (scènes dans l'ordre, journal, notes)
+tableaux/<id>.json   un tableau blanc (cartes, liens, traits)
+regles.json          règles de la campagne · modeles.json : modèle de fiche · macros.json
+medias/              les fichiers tels quels + medias.json (dossier, tags, visibilité, nom affiché)
+```
+
+Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`).
+
+## Les étapes suivantes
+
+0.7 Loki (qui connaît Völva), import Tafl/Saga, export, bibliothèque du MJ · 0.8 enregistrement audio et
+transcription · 1.0 première vraie séance.

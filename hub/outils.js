@@ -144,6 +144,18 @@ const OUTILS = [
     icone: 'drog.svg',
     dossier: 'maquette',
   },
+  {
+    id: 'volva',
+    categorie: 'jeu',
+    nom: 'Volva', // sans accent : c'est aussi le nom de l'installeur et celui inscrit dans Windows
+    affiche: 'Völva',
+    glyphe: 'ᚹ',
+    description: 'JdR sur table : hub de campagne du MJ et séance en ligne (cartes, brouillard, macros)',
+    prefixe: 'volva-v',
+    exe: 'Volva.exe',
+    icone: 'volva.svg',
+    dossier: 'jdr',
+  },
 ];
 
 // Les rayons de la colonne Outils, dans l'ordre d'affichage.
