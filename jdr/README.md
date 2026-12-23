@@ -154,6 +154,7 @@ npm start
 - 0.11.1 : pas à pas dans l'aide pour les Règles (petit système maison), les Macros (trois macros) et la
   fiche HTML des joueurs ; blocs de code dans l'aide. Une caractéristique ou une variable neuve prend la
   variable de son nom (« Agilité » → `@agilite` au lieu de `@carac_2`).
+- 0.11.2 : le sommaire de l'aide déroule les parties de la page ouverte (clic : on y descend) ; Loki lit l'aide (action aide : sommaire, recherche, page) et peut l'ouvrir chez le MJ.
 
 ## Raccourcis
 

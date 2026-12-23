@@ -1,7 +1,7 @@
 // Ce que Loki peut faire dans Völva (panneau commun, ../commun/claude-panneau.js).
 //
 // Chaque action est décrite pour Loki (description, paramètres) et faite ici, dans la fenêtre, avec
-// les mêmes fonctions que les boutons du hub. Les actions « lecture » (campagne, chercher, lire,
+// les mêmes fonctions que les boutons du hub. Les actions « lecture » (campagne, chercher, lire, aide,
 // regles, macros, lancer, montrer) ne demandent pas la permission ; les autres affichent la carte
 // Autoriser / Refuser. Ce que Loki crée se voit tout de suite dans la fenêtre.
 //
@@ -106,6 +106,28 @@
       description: 'Lit un élément en entier par sa clé : fiche (tous ses champs), note (Markdown), table (ses lignes), média, macro (ses blocs), carte, scène, séance (notes et journal), tableau (cartes et liens).',
       schema: { type: 'object', properties: { cle: { type: 'string' } }, required: ['cle'] },
       faire: (a) => { const { g, o } = objetDe(a.cle); return decrireObjet(g, o); },
+    },
+    aide: {
+      lecture: true, icone: 'question', libelle: (a) => (a.page ? `Lit l'aide : ${a.page}` : a.texte ? `Cherche « ${a.texte} » dans l'aide` : 'Regarde le sommaire de l\'aide'),
+      description: 'L\'aide de Völva (le mode d\'emploi du MJ et des joueurs, celui que F1 ouvre). Sans rien : le sommaire. texte : les pages qui en parlent, avec les lignes trouvées. page (son id) : la page entière, en Markdown. ouvrir : montre aussi cette page au MJ dans la fenêtre d\'aide.',
+      schema: { type: 'object', properties: { page: { type: 'string', description: 'Id de la page (voir le sommaire).' }, texte: { type: 'string', description: 'Mots à chercher.' }, ouvrir: { type: 'boolean' } } },
+      faire: (a) => {
+        const pages = typeof AIDE_PAGES !== 'undefined' ? AIDE_PAGES : [];
+        if (a.page) {
+          const p = pages.find((x) => x.id === a.page) || pages.find((x) => B.sansAccents(x.titre).toLowerCase() === B.sansAccents(a.page).toLowerCase());
+          if (!p) throw new Error(`Pas de page « ${a.page} ». Pages : ${pages.map((x) => x.id).join(', ')}.`);
+          if (a.ouvrir) Aide.ouvrir(p.id);
+          return p.md;
+        }
+        if (a.texte) {
+          const q = B.sansAccents(String(a.texte)).toLowerCase().split(/\s+/).filter(Boolean);
+          const res = pages.map((p) => ({ p, lignes: p.md.split('\n').filter((l) => { const s = B.sansAccents(l).toLowerCase(); return q.some((m) => s.includes(m)); }) }))
+            .filter((r) => r.lignes.length && q.every((m) => B.sansAccents(r.p.md).toLowerCase().includes(m)));
+          if (!res.length) return 'Rien dans l\'aide.';
+          return res.map((r) => `## ${r.p.titre} (page ${r.p.id})\n${r.lignes.slice(0, 12).map((l) => `> ${texteCourt(l, 300)}`).join('\n')}`).join('\n\n');
+        }
+        return `Pages de l'aide :\n${pages.map((p) => `- ${p.id} · ${p.titre} : ${p.md.split('\n').filter((l) => /^## /.test(l)).map((l) => l.slice(3)).join(', ')}`).join('\n')}`;
+      },
     },
     regles: {
       lecture: true, icone: 'law', libelle: () => 'Regarde les règles',

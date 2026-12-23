@@ -126,14 +126,29 @@ const Aide = (() => {
     const nav = $('.aide-liste', racine);
     const corps = $('.aide-corps', racine);
     const visibles = pages().filter((p) => !recherche.trim() || trouve(p));
-    nav.replaceChildren(...visibles.map((p) => el('button', { className: `aide-entree${p.id === courante ? ' on' : ''}`, onclick: () => aller(p.id) }, nomListe(p))));
-    if (!visibles.length) nav.append(el('p', { className: 'aide' }, 'Rien trouvé.'));
     const p = page(courante);
     const article = rendre(p.md);
+    // Le sommaire : la page ouverte se déroule et montre ses parties (les titres ##).
+    const parties = $$('h2', article);
+    const sousListe = el('div', { className: 'aide-parties' }, ...parties.map((h) => el('button', { className: 'aide-partie', onclick: () => { corps.scrollTo({ top: h.offsetTop - 12, behavior: 'smooth' }); } }, h.textContent)));
+    nav.replaceChildren(...visibles.flatMap((x) => {
+      const ouverte = x.id === courante;
+      const entree = el('button', { className: `aide-entree${ouverte ? ' on' : ''}`, onclick: () => (ouverte ? corps.scrollTo({ top: 0, behavior: 'smooth' }) : aller(x.id)) },
+        el('span', {}, nomListe(x)), ico(ouverte ? 'chevron-down' : 'chevron-right'));
+      return ouverte && parties.length ? [entree, sousListe] : [entree];
+    }));
+    if (!visibles.length) nav.append(el('p', { className: 'aide' }, 'Rien trouvé.'));
     corps.replaceChildren(article);
+    // La partie lue est marquée dans le sommaire.
+    corps.onscroll = () => {
+      let i = 0;
+      parties.forEach((h, n) => { if (h.offsetTop - 40 <= corps.scrollTop) i = n; });
+      sousListe.childNodes.forEach((b, n) => b.classList.toggle('on', n === i && corps.scrollTop > 0));
+    };
     const premier = surligner(article);
     if (premier) premier.scrollIntoView({ block: 'center' });
     else corps.scrollTop = 0;
+    corps.onscroll();
   }
 
   function aller(id) {
