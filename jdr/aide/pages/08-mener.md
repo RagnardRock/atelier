@@ -109,4 +109,20 @@ Tout est noté avec l’heure : début et fin, scènes, jets, messages (les cach
 2. les scènes non jouées passent à la séance suivante ;
 3. la musique s’arrête, le document montré disparaît ;
 4. une sauvegarde de la campagne est faite ;
-5. si le relais est ouvert, chaque joueur reçoit sa copie pour l’entre-deux.
+5. si le relais est ouvert, chaque joueur reçoit sa copie pour l’entre-deux ;
+6. le récap s’affiche chez toi et chez chaque joueur connecté.
+
+## Récap de fin de séance
+
+Durée, dés lancés, critiques, échecs, dégâts reçus, puis les distinctions :
+
+| Distinction | Pour |
+|---|---|
+| Béni des dés | la meilleure moyenne au d20, 12 ou plus (3 jets au moins, 2 joueurs au moins) |
+| Dés maudits | la plus basse, 9 ou moins, 2 points sous la meilleure |
+| Roi du critique | le plus de critiques |
+| Souffre-douleur | le plus de dégâts reçus (PV de son personnage qui baissent) |
+
+Chaque joueur voit aussi ses propres chiffres. Le récap se rouvre depuis l’Accueil (**Récap**).
+
+![Le récap de fin de séance](260-mj-recap.webp)

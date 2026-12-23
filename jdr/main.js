@@ -112,8 +112,8 @@ async function ecrireAtomique(chemin, texte) {
 
 // --- Campagnes ---
 const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias', 'cartes', 'scenes', 'seances', 'tableaux'];
-// Les fichiers seuls d'une campagne (règles, modèle de fiche, macros, suivi : quêtes, factions, calendrier).
-const FICHIERS_SEULS = ['regles', 'modeles', 'macros', 'suivi'];
+// Les fichiers seuls d'une campagne (règles, modèle de fiche, macros, suivi : quêtes, factions, calendrier ; stats).
+const FICHIERS_SEULS = ['regles', 'modeles', 'macros', 'suivi', 'stats'];
 const ID = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
 let campagne = null; // le dossier de la campagne ouverte (le seul où l'on écrit)
 

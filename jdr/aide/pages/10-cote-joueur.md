@@ -94,6 +94,10 @@ Connecté, tu rejoins une campagne avec ton compte : plus de prénom à taper, e
 
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
+## Fin de séance
+
+Quand le MJ termine la séance, le récap s’affiche : durée, dés, critiques, distinctions de la table, et tes chiffres à toi.
+
 ## Entre deux séances
 
 Si ton MJ joue par Internet (relais), rouvre le même lien hors séance : ta fiche, tes macros, tes tableaux, Campagne et Docs sont là. Ce que tu changes part au MJ et s’applique à la prochaine séance. Sans réseau, tes changements attendent dans la page.
