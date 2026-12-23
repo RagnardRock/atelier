@@ -3,61 +3,116 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101014">
   <title>Mes parties · Völva</title>
   <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMmEyZDNlIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzBlMGYxNiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3MiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZmZmZmZmIiBzdG9wLW9wYWNpdHk9IjAuMTgiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjUiIHN0b3AtY29sb3I9IiNmZmZmZmYiIHN0b3Atb3BhY2l0eT0iMC4wMiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDwhLS0gRMOpZ3JhZMOpIGFtw6l0aHlzdGUg4oaSIG9yIGRlIGJvdWdpZSA6IGxhIGNvdWxldXIgZGUgVsO2bHZhIC0tPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJtZXRhbCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSIxOTAiIHkxPSIxMDAiIHgyPSIzMzAiIHkyPSI0MTAiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNhNzhiZmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZjJjNDZkIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGZpbHRlciBpZD0iZ2xvdyIgeD0iLTMwJSIgeT0iLTMwJSIgd2lkdGg9IjE2MCUiIGhlaWdodD0iMTYwJSI+CiAgICAgIDxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjE0IiByZXN1bHQ9ImIiLz4KICAgICAgPGZlTWVyZ2U+PGZlTWVyZ2VOb2RlIGluPSJiIi8+PGZlTWVyZ2VOb2RlIGluPSJTb3VyY2VHcmFwaGljIi8+PC9mZU1lcmdlPgogICAgPC9maWx0ZXI+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjE2IiB5PSIxNiIgd2lkdGg9IjQ4MCIgaGVpZ2h0PSI0ODAiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHJlY3QgeD0iMTYiIHk9IjE2IiB3aWR0aD0iNDgwIiBoZWlnaHQ9IjQ4MCIgcng9IjExMiIgZmlsbD0idXJsKCNnbGFzcykiLz4KICA8cmVjdCB4PSIxNy41IiB5PSIxNy41IiB3aWR0aD0iNDc3IiBoZWlnaHQ9IjQ3NyIgcng9IjExMC41IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1vcGFjaXR5PSIwLjE2IiBzdHJva2Utd2lkdGg9IjMiLz4KICA8IS0tIExhIHJ1bmUg4Zq5IChXdW5qbykgOiB1biBiw6J0b24gZXQgc29uIGZhbmlvbiwgY29tbWUgbGUgYsOidG9uIGRlIGxhIHbDtmx2YSAtLT4KICA8ZyBmaWx0ZXI9InVybCgjZ2xvdykiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNtZXRhbCkiIHN0cm9rZS13aWR0aD0iNDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjA2IDQyMCBMMjA2IDkyIEwzMTggMTg0IEwyMDYgMjY4Ii8+CiAgPC9nPgo8L3N2Zz4K">
   <style>
-    :root { --accent: #a78bfa; --or: #f2c46d; --text: #d6d7e0; --fort: #fff; --muted: #8b8d9c; --plate: rgba(30, 31, 42, .62); --bord: rgba(255, 255, 255, .09); --erreur: #f87171; color-scheme: dark; }
+    :root { --accent: #a78bfa; --accent-2: #f2c46d; --accent-text: #120d1f; --hover: rgba(255, 255, 255, .06); --border: rgba(255, 255, 255, .08);
+      --text: #cccccc; --text-strong: #fff; --muted: #8b8b8b; --error: #f14c4c; --success: #3fb950; --plate: rgba(255, 255, 255, .035); --plate-border: rgba(255, 255, 255, .08);
+      --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; color-scheme: dark; }
     * { box-sizing: border-box; }
     html, body { margin: 0; min-height: 100%; }
-    body { font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); background: #0d0e14;
-      background-image: radial-gradient(1100px 700px at 0% 0%, rgba(167, 139, 250, .13), transparent 65%), radial-gradient(900px 600px at 100% 100%, rgba(242, 196, 109, .08), transparent 60%); background-attachment: fixed; }
-    main { width: min(640px, 100%); margin: 0 auto; padding: 28px 16px 60px; }
-    .tete { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-    .tete img { width: 44px; height: 44px; }
-    .tete h1 { margin: 0; font-size: 22px; color: var(--fort); font-weight: 650; letter-spacing: .2px; }
-    .tete .sous { color: var(--muted); font-size: 12.5px; }
-    .tete .espace { flex: 1; }
-    .plaque { padding: 18px; border: 1px solid var(--bord); border-radius: 14px; background: var(--plate); backdrop-filter: blur(24px) saturate(140%); box-shadow: 0 12px 40px rgba(0, 0, 0, .35); }
-    .plaque + .plaque { margin-top: 14px; }
-    h2 { margin: 0 0 10px; font-size: 13px; font-weight: 650; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); }
-    label { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; color: var(--muted); font-size: 12px; }
-    input { height: 36px; padding: 0 11px; border: 1px solid var(--bord); border-radius: 9px; background: rgba(0, 0, 0, .28); color: var(--fort); font: inherit; font-size: 14px; }
-    input:focus { outline: none; border-color: var(--accent); }
-    button, .bouton { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--bord); border-radius: 9px; background: rgba(255, 255, 255, .05); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-decoration: none; }
-    button:hover, .bouton:hover { border-color: rgba(167, 139, 250, .55); color: var(--fort); }
-    button.principal { background: var(--accent); border-color: transparent; color: #17141f; font-weight: 650; }
-    button.lien { height: auto; padding: 0; border: 0; background: none; color: var(--accent); }
-    button.danger { color: var(--erreur); }
-    .onglets { display: flex; gap: 4px; margin-bottom: 14px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .25); }
-    .onglets button { flex: 1; border: 0; background: none; height: 30px; color: var(--muted); }
-    .onglets button.on { background: rgba(167, 139, 250, .2); color: var(--fort); }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
-    .aide { color: var(--muted); font-size: 12.5px; margin: 0 0 12px; }
-    .erreur { min-height: 18px; margin: 6px 0 0; color: var(--erreur); font-size: 12.5px; }
-    .ok { color: #4ade80; }
-    .partie { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--bord); border-radius: 12px; background: rgba(255, 255, 255, .03); }
-    .partie + .partie { margin-top: 8px; }
-    .partie:hover { border-color: rgba(167, 139, 250, .45); }
-    .rune { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 11px; background: linear-gradient(135deg, rgba(167, 139, 250, .35), rgba(242, 196, 109, .25)); color: var(--fort); font-weight: 700; font-size: 17px; }
-    .infos { flex: 1; min-width: 0; }
-    .infos b { display: block; color: var(--fort); font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .infos small { color: var(--muted); }
-    .vide { padding: 18px 4px; color: var(--muted); text-align: center; }
-    .local { font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(242, 196, 109, .15); color: var(--or); }
-    details summary { cursor: pointer; color: var(--muted); }
+    body { font: 13px/1.45 var(--ui-font); color: var(--text); background: radial-gradient(1100px 700px at 0% 0%, rgba(167, 139, 250, .16), transparent 65%), radial-gradient(1000px 700px at 100% 100%, rgba(88, 101, 242, .14), transparent 65%), #101014; background-attachment: fixed; }
+    svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
     [hidden] { display: none !important; }
+    /* La barre du haut, comme celle du hub */
+    #barre { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 12px; background: rgba(16, 16, 20, .55); backdrop-filter: blur(24px) saturate(140%); border-bottom: 1px solid var(--border); }
+    #marque { display: flex; align-items: center; gap: 8px; color: var(--text-strong); font-weight: 600; letter-spacing: .3px; text-decoration: none; }
+    #marque img { width: 20px; height: 20px; }
+    #sous-titre { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #sous-titre::before { content: "·"; margin: 0 8px 0 0; }
+    #recherche { display: flex; flex-direction: row; align-items: center; font-size: 13px; gap: 6px; flex: 0 1 380px; height: 28px; margin: 0 auto; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: rgba(0, 0, 0, .25); color: var(--muted); }
+    #recherche:focus-within { border-color: var(--accent); }
+    #recherche input { flex: 1; min-width: 0; height: 24px; border: 0; background: transparent; padding: 0; color: var(--text-strong); font: inherit; outline: none; }
+    .espace { flex: 1; }
+    #moi { display: flex; align-items: center; gap: 8px; }
+    .pastille { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-weight: 700; font-size: 12px; }
+    #moi-nom { color: var(--text-strong); font-weight: 600; }
+    /* Boutons et champs du socle */
+    .button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); font: inherit; cursor: pointer; text-decoration: none; white-space: nowrap; }
+    .button:hover { background: var(--hover); color: var(--text-strong); }
+    .button.primary { background: var(--accent); border-color: transparent; color: var(--accent-text); font-weight: 600; }
+    .button.primary:hover { filter: brightness(1.08); background: var(--accent); color: var(--accent-text); }
+    .button.danger { color: var(--error); }
+    .button.large { height: 36px; padding: 0 16px; font-size: 14px; }
+    .icon-button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+    .icon-button:hover { background: var(--hover); color: var(--text-strong); }
+    .icon-button.on { color: var(--accent); background: rgba(167, 139, 250, .15); }
+    .lien { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
+    .lien:hover { text-decoration: underline; }
+    label { display: flex; flex-direction: column; gap: 5px; margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+    input.champ { height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: rgba(0, 0, 0, .25); color: var(--text-strong); font: inherit; font-size: 14px; }
+    input.champ:focus { outline: none; border-color: var(--accent); }
+    .plaque { border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); }
+    .erreur { min-height: 18px; margin: 8px 0 0; color: var(--error); font-size: 12.5px; }
+    .erreur.ok { color: var(--success); }
+    .aide { margin: 0 0 14px; color: var(--muted); line-height: 1.5; }
+    /* Pas connecté : l'accueil, comme celui du hub */
+    .accueil { display: flex; flex-direction: column; align-items: center; padding: 48px 16px 40px; }
+    .logo { width: 96px; height: 96px; filter: drop-shadow(0 12px 30px rgba(167, 139, 250, .35)); }
+    .accueil h1 { margin: 10px 0 2px; font-size: 30px; font-weight: 600; color: var(--text-strong); letter-spacing: .5px; }
+    .accueil .sous { margin: 0 0 22px; max-width: 460px; color: var(--muted); text-align: center; font-size: 14px; line-height: 1.5; }
+    .formulaire { width: min(400px, 100%); padding: 18px 18px 14px; }
+    .onglets { display: flex; gap: 2px; margin: -4px 0 16px; padding: 3px; border-radius: 9px; background: rgba(0, 0, 0, .28); }
+    .onglets button { flex: 1; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+    .onglets button.on { background: rgba(167, 139, 250, .18); color: var(--text-strong); }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 4px; }
+    .formulaire h2 { margin: 0 0 12px; font-size: 15px; font-weight: 600; color: var(--text-strong); }
+    /* Connecté : les parties en cartes, comme la bibliothèque */
+    main { width: min(1180px, 100%); margin: 0 auto; padding: 22px 16px 48px; }
+    .entete { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 14px; }
+    .entete h1 { margin: 0; font-size: 26px; font-weight: 600; color: var(--text-strong); }
+    .entete .compte { color: var(--muted); }
+    h2.titre-section { display: flex; align-items: center; gap: 8px; margin: 26px 0 10px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+    h2.titre-section .nb { padding: 0 6px; border-radius: 9px; background: var(--hover); font-size: 11px; letter-spacing: 0; }
+    .cartes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    .carte { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px 8px 10px; border: 1px solid var(--plate-border); border-radius: 12px; background: var(--plate); backdrop-filter: blur(24px) saturate(140%); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04); cursor: pointer; text-align: left; color: inherit; font: inherit; transition: border-color .12s, transform .12s; }
+    .carte:hover { border-color: rgba(167, 139, 250, .45); transform: translateY(-1px); }
+    .carte:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+    .vignette { position: relative; display: grid; place-items: center; height: 104px; margin-bottom: 4px; border-radius: 8px; overflow: hidden; background: radial-gradient(120px 90px at 30% 20%, hsla(var(--t), 70%, 62%, .35), transparent 70%), linear-gradient(135deg, hsla(var(--t), 45%, 30%, .55), hsla(calc(var(--t) + 50), 50%, 22%, .45)), rgba(0, 0, 0, .3); }
+    .vignette b { font-size: 40px; font-weight: 650; color: hsl(var(--t), 80%, 86%); text-shadow: 0 6px 24px hsla(var(--t), 80%, 50%, .6); }
+    .vignette .jouer { position: absolute; right: 8px; bottom: 8px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-text); opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; box-shadow: 0 6px 18px rgba(0, 0, 0, .4); }
+    .vignette .jouer svg { fill: currentColor; stroke: none; }
+    .carte:hover .jouer, .carte:focus-visible .jouer { opacity: 1; transform: none; }
+    .carte-sorte { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .6px; text-transform: uppercase; color: var(--accent); }
+    .carte-sorte.local { color: var(--accent-2); }
+    .carte-nom { color: var(--text-strong); font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .carte-ligne { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .carte .retirer { position: absolute; top: 12px; right: 12px; width: 26px; height: 26px; background: rgba(16, 16, 20, .6); opacity: 0; }
+    .carte:hover .retirer { opacity: 1; }
+    .vide { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 40px 16px; color: var(--muted); text-align: center; }
+    .vide svg { width: 34px; height: 34px; color: var(--accent); opacity: .8; }
+    .vide b { color: var(--text-strong); font-size: 15px; font-weight: 600; }
+    /* Réglages du compte : un panneau qui glisse */
+    #reglages { position: fixed; top: 52px; right: 12px; z-index: 6; width: min(360px, calc(100% - 24px)); padding: 16px; background: rgba(22, 22, 28, .92); box-shadow: 0 18px 50px rgba(0, 0, 0, .5); }
+    #reglages h2 { display: flex; align-items: center; margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--text-strong); }
+    #reglages hr { border: 0; border-top: 1px solid var(--border); margin: 14px 0; }
+    .pied { margin-top: 30px; color: var(--muted); font-size: 12px; text-align: center; }
+    @media (max-width: 640px) {
+      #recherche, #sous-titre, #moi-nom { display: none; }
+      .cartes { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .vignette { height: 80px; }
+      .vignette b { font-size: 32px; }
+      .entete h1 { font-size: 22px; }
+      .vignette .jouer { opacity: 1; }
+      .carte .retirer { opacity: .7; width: 24px; height: 24px; top: 10px; right: 10px; }
+      .vignette .jouer { transform: none; width: 28px; height: 28px; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <div class="tete">
-      <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMmEyZDNlIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzBlMGYxNiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3MiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZmZmZmZmIiBzdG9wLW9wYWNpdHk9IjAuMTgiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjUiIHN0b3AtY29sb3I9IiNmZmZmZmYiIHN0b3Atb3BhY2l0eT0iMC4wMiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDwhLS0gRMOpZ3JhZMOpIGFtw6l0aHlzdGUg4oaSIG9yIGRlIGJvdWdpZSA6IGxhIGNvdWxldXIgZGUgVsO2bHZhIC0tPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJtZXRhbCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSIxOTAiIHkxPSIxMDAiIHgyPSIzMzAiIHkyPSI0MTAiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNhNzhiZmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZjJjNDZkIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGZpbHRlciBpZD0iZ2xvdyIgeD0iLTMwJSIgeT0iLTMwJSIgd2lkdGg9IjE2MCUiIGhlaWdodD0iMTYwJSI+CiAgICAgIDxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjE0IiByZXN1bHQ9ImIiLz4KICAgICAgPGZlTWVyZ2U+PGZlTWVyZ2VOb2RlIGluPSJiIi8+PGZlTWVyZ2VOb2RlIGluPSJTb3VyY2VHcmFwaGljIi8+PC9mZU1lcmdlPgogICAgPC9maWx0ZXI+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjE2IiB5PSIxNiIgd2lkdGg9IjQ4MCIgaGVpZ2h0PSI0ODAiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHJlY3QgeD0iMTYiIHk9IjE2IiB3aWR0aD0iNDgwIiBoZWlnaHQ9IjQ4MCIgcng9IjExMiIgZmlsbD0idXJsKCNnbGFzcykiLz4KICA8cmVjdCB4PSIxNy41IiB5PSIxNy41IiB3aWR0aD0iNDc3IiBoZWlnaHQ9IjQ3NyIgcng9IjExMC41IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1vcGFjaXR5PSIwLjE2IiBzdHJva2Utd2lkdGg9IjMiLz4KICA8IS0tIExhIHJ1bmUg4Zq5IChXdW5qbykgOiB1biBiw6J0b24gZXQgc29uIGZhbmlvbiwgY29tbWUgbGUgYsOidG9uIGRlIGxhIHbDtmx2YSAtLT4KICA8ZyBmaWx0ZXI9InVybCgjZ2xvdykiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNtZXRhbCkiIHN0cm9rZS13aWR0aD0iNDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjA2IDQyMCBMMjA2IDkyIEwzMTggMTg0IEwyMDYgMjY4Ii8+CiAgPC9nPgo8L3N2Zz4K" alt="">
-      <div><h1>Mes parties</h1><div class="sous" id="sous">Völva · toutes tes campagnes au même endroit</div></div>
-      <span class="espace"></span>
-      <button id="btn-deconnexion" hidden>Se déconnecter</button>
+  <header id="barre">
+    <a id="marque" href="./"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8ZGVmcz4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMmEyZDNlIi8+CiAgICAgIDxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzBlMGYxNiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0iZ2xhc3MiIHgxPSIwIiB5MT0iMCIgeDI9IjAiIHkyPSIxIj4KICAgICAgPHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZmZmZmZmIiBzdG9wLW9wYWNpdHk9IjAuMTgiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIwLjUiIHN0b3AtY29sb3I9IiNmZmZmZmYiIHN0b3Atb3BhY2l0eT0iMC4wMiIvPgogICAgPC9saW5lYXJHcmFkaWVudD4KICAgIDwhLS0gRMOpZ3JhZMOpIGFtw6l0aHlzdGUg4oaSIG9yIGRlIGJvdWdpZSA6IGxhIGNvdWxldXIgZGUgVsO2bHZhIC0tPgogICAgPGxpbmVhckdyYWRpZW50IGlkPSJtZXRhbCIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiIHgxPSIxOTAiIHkxPSIxMDAiIHgyPSIzMzAiIHkyPSI0MTAiPgogICAgICA8c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNhNzhiZmEiLz4KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjZjJjNDZkIi8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogICAgPGZpbHRlciBpZD0iZ2xvdyIgeD0iLTMwJSIgeT0iLTMwJSIgd2lkdGg9IjE2MCUiIGhlaWdodD0iMTYwJSI+CiAgICAgIDxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjE0IiByZXN1bHQ9ImIiLz4KICAgICAgPGZlTWVyZ2U+PGZlTWVyZ2VOb2RlIGluPSJiIi8+PGZlTWVyZ2VOb2RlIGluPSJTb3VyY2VHcmFwaGljIi8+PC9mZU1lcmdlPgogICAgPC9maWx0ZXI+CiAgPC9kZWZzPgogIDxyZWN0IHg9IjE2IiB5PSIxNiIgd2lkdGg9IjQ4MCIgaGVpZ2h0PSI0ODAiIHJ4PSIxMTIiIGZpbGw9InVybCgjYmcpIi8+CiAgPHJlY3QgeD0iMTYiIHk9IjE2IiB3aWR0aD0iNDgwIiBoZWlnaHQ9IjQ4MCIgcng9IjExMiIgZmlsbD0idXJsKCNnbGFzcykiLz4KICA8cmVjdCB4PSIxNy41IiB5PSIxNy41IiB3aWR0aD0iNDc3IiBoZWlnaHQ9IjQ3NyIgcng9IjExMC41IiBmaWxsPSJub25lIiBzdHJva2U9IiNmZmZmZmYiIHN0cm9rZS1vcGFjaXR5PSIwLjE2IiBzdHJva2Utd2lkdGg9IjMiLz4KICA8IS0tIExhIHJ1bmUg4Zq5IChXdW5qbykgOiB1biBiw6J0b24gZXQgc29uIGZhbmlvbiwgY29tbWUgbGUgYsOidG9uIGRlIGxhIHbDtmx2YSAtLT4KICA8ZyBmaWx0ZXI9InVybCgjZ2xvdykiIGZpbGw9Im5vbmUiIHN0cm9rZT0idXJsKCNtZXRhbCkiIHN0cm9rZS13aWR0aD0iNDAiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjA2IDQyMCBMMjA2IDkyIEwzMTggMTg0IEwyMDYgMjY4Ii8+CiAgPC9nPgo8L3N2Zz4K" alt="">Völva</a>
+    <span id="sous-titre">Mes parties</span>
+    <label id="recherche" hidden><svg class="i" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/></svg><input id="filtre" type="search" placeholder="Chercher une campagne, un personnage…" autocomplete="off"></label>
+    <span class="espace"></span>
+    <div id="moi" hidden>
+      <span class="pastille" id="moi-initiale"></span><span id="moi-nom"></span>
+      <button class="icon-button" id="btn-reglages" title="Réglages du compte"><svg class="i" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
+      <button class="icon-button" id="btn-deconnexion" title="Se déconnecter"><svg class="i" viewBox="0 0 16 16"><path d="M6 2.5H3.5v11H6M10 5l3 3-3 3M13 8H6"/></svg></button>
     </div>
-    <div id="zone"></div>
-  </main>
+  </header>
+  <div id="zone"></div>
   <script src="comptes/page.js"></script>
 </body>
 </html>
