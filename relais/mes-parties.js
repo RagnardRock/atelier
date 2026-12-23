@@ -484,6 +484,34 @@
     const rappels = el('label', { className: 'interrupteur' }, el('input', { type: 'checkbox', checked: c.rappels !== false, disabled: !c.email, onchange: async (ev) => {
       try { etat.compte = (await api('agenda', { rappels: ev.target.checked })).compte; } catch (err) { ev.target.checked = !ev.target.checked; alert(err.message); }
     } }), el('span', {}, 'Un mail la veille de chaque séance'));
+    // Völva 0.12.9 : « La table est ouverte » en notification, sur cet appareil.
+    const notifications = el('div');
+    async function majNotifications() {
+      const sait = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+      const ios = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
+      if (!sait) { notifications.replaceChildren(el('p', { className: 'aide', style: 'margin:0' }, ios ? 'Sur iPhone : Partager › Sur l\'écran d\'accueil, puis ouvre Völva depuis l\'écran d\'accueil.' : 'Ce navigateur ne reçoit pas de notifications.')); return; }
+      const reg = await navigator.serviceWorker.register('comptes/sw.js').catch(() => null);
+      const ab = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+      const ici = ab && (etat.compte.notifications || []).some((x) => x.endpoint === ab.endpoint);
+      const autres = (etat.compte.notifications || []).filter((x) => !ab || x.endpoint !== ab.endpoint);
+      const bouton = (texte, f, classe = '') => el('button', { className: `button ${classe}`, onclick: () => f().catch((err) => alert(err.message)) }, texte);
+      notifications.replaceChildren(
+        el('div', { className: 'ligne' }, el('span', { className: 'texte' }, el('b', {}, 'La table est ouverte'), el('small', {}, ici ? 'Activé sur cet appareil' : Notification.permission === 'denied' ? 'Bloqué par ce navigateur' : 'Pas sur cet appareil')),
+          ici ? bouton('Essayer', async () => { await api('push', { essai: true }); }) : '',
+          ici ? bouton('Couper', async () => { await ab.unsubscribe(); etat.compte = (await api('push', { desabonner: ab.endpoint })).compte; majNotifications(); })
+            : bouton('Activer', async () => {
+              if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications refusées par le navigateur.');
+              const { cle } = await api('push-cle', null, 'GET');
+              const brut = Uint8Array.from(atob(cle.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0));
+              const n = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: brut });
+              const j = n.toJSON();
+              etat.compte = (await api('push', { abonner: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth } })).compte;
+              majNotifications();
+            }, 'primary')),
+        ...autres.map((x) => el('div', { className: 'ligne' }, el('span', { className: 'texte' }, el('b', {}, x.appareil || 'Appareil'), el('small', {}, `Activé ${depuis(x.cree)}`)),
+          bouton('Couper', async () => { etat.compte = (await api('push', { desabonner: x.endpoint })).compte; majNotifications(); }))));
+    }
+    majNotifications().catch(() => {});
     // Völva 0.12.5 : l'administrateur du relais choisit les comptes MJ, et coupe un MJ.
     const mjs = el('div');
     async function majMjs(corps = {}) {
@@ -516,7 +544,8 @@
         bloc('profil', 'Profil', '', profil),
         bloc('cle', 'Mot de passe', '', motDePasse),
         bloc('appareils', 'Appareils connectés', '', appareils),
-        c.mail ? bloc('cloche', 'Rappels', c.email ? '' : 'Ajoute un e-mail pour les recevoir.', rappels) : '',
+        bloc('cloche', 'Notifications', '', notifications),
+        c.mail ? bloc('horloge', 'Rappels', c.email ? '' : 'Ajoute un e-mail pour les recevoir.', rappels) : '',
         bloc('archive', 'Parties retirées', '', listeRetirees),
         c.admin ? bloc('mj', 'MJ du relais', '', mjs) : '',
         bloc('corbeille', 'Supprimer le compte', '', suppression))));
@@ -524,6 +553,14 @@
   function route() {
     if (!etat.compte) return;
     const bilan = location.hash.match(/^#bilan(?:\/(\d{4}))?$/);
+    // Une notification touchée : on ouvre la partie (avec son jeton).
+    const o = location.hash.match(/^#ouvrir=(.+)$/);
+    if (o) {
+      const chemin = decodeURIComponent(o[1]);
+      const p = [...etat.compte.parties, ...partiesLocales()].find((x) => x.chemin === chemin);
+      history.replaceState(null, '', location.pathname);
+      if (p) { ouvrir(p); return; }
+    }
     const mj = location.hash.match(/^#mj\/([a-z0-9._-]{3,32})$/);
     if (location.hash === '#compte') ecranCompte();
     else if (mj) ecranMj(mj[1]);

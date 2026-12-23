@@ -167,6 +167,14 @@ sudo systemctl restart saga-relais
 curl -s http://127.0.0.1:8790/sante   # "version":6
 ```
 
+## « La table est ouverte » sur le téléphone (Völva 0.12.9, version 10)
+
+Mon compte › Notifications abonne l'appareil (Web Push). Quand un MJ ouvre la salle d'une campagne, le relais
+prévient chaque joueur qui la suit (au plus une fois en 4 heures). Les clés VAPID se créent toutes seules dans
+`DONNEES/.vapid.json` (ou `VAPID_PUBLIQUE` / `VAPID_PRIVEE`, en base64url). Le relais doit pouvoir joindre les
+services de notification (fcm.googleapis.com, push.services.mozilla.com, push.apple.com, notify.windows.com).
+Il faut le HTTPS (Caddy). Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":10`.
+
 ## La page du MJ et le profil du joueur (Völva 0.12.8, version 9)
 
 Chaque partie d'un compte dit qui en est le MJ (le compte qui ouvre sa salle). `GET /comptes/mj?id=` donne la

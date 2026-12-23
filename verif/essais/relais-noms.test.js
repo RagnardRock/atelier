@@ -31,7 +31,7 @@ test('Relais : nom court d\'une campagne, -2 si pris, la partie se joue sous ce 
   const controle = new AbortController();
   t.after(() => { controle.abort(); relais.kill(); fs.rmSync(donnees, { recursive: true, force: true }); });
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
-  assert.equal((await (await fetch(`${BASE}/sante`)).json()).version, 9);
+  assert.equal((await (await fetch(`${BASE}/sante`)).json()).version, 10);
 
   const a = await ouvrir('campagneAAAAAAAAAAAA', 's'.repeat(24), 'la-crypte', controle);
   assert.equal(a.nom, 'la-crypte');
