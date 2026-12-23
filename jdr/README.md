@@ -139,6 +139,8 @@ npm start
 - **Les macros du joueur** : « Mes macros » ouvre le même éditeur en blocs que celui du MJ (macros-editeur.js). Une macro écrite ou retouchée par le joueur ne lit que ce qu'il voit, ne tire que les tables visibles et ne change que ce qu'il peut changer ; dans Macros, « Lui faire confiance » lui rend tous les droits.
 - **Entre deux séances aussi** : fiche et macros se changent hors séance et arrivent au MJ à la séance suivante.
 - **Onglet Docs** : tout ce que le MJ rend « visible de tous » (notes, personnages, créatures, objets, tables, images, PDF, vidéos), rangé par sorte ; une pastille compte les nouveautés et un message annonce chaque partage. Les liens [[…]] d'une note ouvrent l'autre document s'il est partagé.
+- **Calques des cartes** (0.10.1) : « Décor » et « MJ seulement », plus les calques qu'on ajoute (nom, ordre, sous ou au-dessus des pions, MJ seulement, verrouillé). L'œil masque un calque pour tout le monde ; en séance, le bouton Calques de la barre le montre ou le cache en direct (le toit d'une maison, une trappe).
+- **Taille de la carte** (0.10.1) : largeur et hauteur en pixels ou en pourcentage, proportions liées ou non ; murs, pièces, décors, grille et pions des scènes suivent.
 - **Volume** : un curseur continu sur la page du joueur (et au pourcent près pour le MJ) au lieu de paliers fixes.
 
 ## Raccourcis

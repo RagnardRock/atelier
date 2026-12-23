@@ -51,8 +51,11 @@ const Plateau = (() => {
       return null;
     }
     function decorA(x, y) {
-      const liste = d.carte?.decors || [];
-      for (let i = liste.length - 1; i >= 0; i--) { const o = liste[i]; if (x >= o.x && x <= o.x + o.l && y >= o.y && y <= o.y + o.h) return o; }
+      // Le décor du dessus d'abord ; un calque verrouillé ou masqué ne se prend pas.
+      if (!d.carte) return null;
+      const r = Carte.decorsRanges(d.carte);
+      const liste = [...r.dessous, ...r.dessus].filter(({ k }) => !k.verrou && k.visible);
+      for (let i = liste.length - 1; i >= 0; i--) { const { o } = liste[i]; if (x >= o.x && x <= o.x + o.l && y >= o.y && y <= o.y + o.h) return o; }
       return null;
     }
     function centrer() {
@@ -96,16 +99,9 @@ const Plateau = (() => {
       g.fillRect(0, 0, c.largeur, c.hauteur);
       const fond = media(c.image);
       if (pret(fond)) g.drawImage(fond, 0, 0, c.largeur, c.hauteur);
-      // Décors (images et vidéos animées)
-      for (const o of c.decors || []) {
-        if (o.calque === 'mj' && !mj) continue;
-        const m = media(o.media);
-        if (m?.tagName === 'VIDEO') anime = true;
-        g.globalAlpha = o.opacite * (o.calque === 'mj' ? 0.6 : 1);
-        if (pret(m)) g.drawImage(m, o.x, o.y, o.l, o.h);
-        g.globalAlpha = 1;
-        if (mj && (optionsOutil.decors || d.selection.includes(o.id))) { g.strokeStyle = d.selection.includes(o.id) ? accent() : 'rgba(255,255,255,.35)'; g.lineWidth = 2 / vue.s; g.setLineDash([6 / vue.s, 4 / vue.s]); g.strokeRect(o.x, o.y, o.l, o.h); g.setLineDash([]); }
-      }
+      // Décors (images et vidéos animées) : les calques sous les pions
+      const decors = Carte.decorsRanges(c, !mj);
+      dessinerDecors(decors.dessous);
       // Grille
       if (c.type === 'battlemap' && c.grille.visible) {
         const gr = c.grille;
@@ -139,6 +135,8 @@ const Plateau = (() => {
       if (geste?.type === 'gabarit') gabarit(geste.g);
       // Pions
       for (const p of d.pions) pion(p);
+      // Les calques au-dessus des pions (toits, feuillage…)
+      dessinerDecors(decors.dessus);
       // Murs et portes (MJ)
       if (mj && d.murs !== false) {
         for (const m of c.murs || []) {
@@ -190,6 +188,17 @@ const Plateau = (() => {
       }
       g.restore();
       if (anime) dessiner();
+    }
+    function dessinerDecors(liste) {
+      for (const { o, k } of liste) {
+        const m = media(o.media);
+        if (m?.tagName === 'VIDEO') anime = true;
+        // Chez le MJ : un calque MJ en demi-teinte, un calque masqué à peine visible.
+        g.globalAlpha = o.opacite * (mj && !k.visible ? 0.22 : mj && k.mj ? 0.6 : 1);
+        if (pret(m)) g.drawImage(m, o.x, o.y, o.l, o.h);
+        g.globalAlpha = 1;
+        if (mj && (optionsOutil.decors || d.selection.includes(o.id)) && !k.verrou) { g.strokeStyle = d.selection.includes(o.id) ? accent() : 'rgba(255,255,255,.35)'; g.lineWidth = 2 / vue.s; g.setLineDash([6 / vue.s, 4 / vue.s]); g.strokeRect(o.x, o.y, o.l, o.h); g.setLineDash([]); }
+      }
     }
     function poly(points) { g.beginPath(); g.moveTo(...points[0]); for (const q of points.slice(1)) g.lineTo(...q); g.closePath(); }
     const centrePoly = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];

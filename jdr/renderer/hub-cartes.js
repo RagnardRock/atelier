@@ -6,6 +6,7 @@ const VueCartes = (() => {
   let sel = null;   // l'id de la carte ouverte
   let outil = 'main';
   let decorSel = null;
+  let calqueActif = 'decor'; // où vont les nouveaux décors
   let plateau = null, zone = null;
 
   const OUTILS = [
@@ -58,6 +59,8 @@ const VueCartes = (() => {
     }
 
     const sauver = () => ctx.sauverObjet('cartes', carte);
+    if (!Array.isArray(carte.calques) || !carte.calques.length) carte.calques = Carte.normCalques(carte.calques);
+    if (!carte.calques.some((k) => k.id === calqueActif)) calqueActif = 'decor';
     // --- Le plateau (gardé d'un rafraîchissement à l'autre) ---
     if (!zone || zone.dataset.carte !== carte.id) {
       zone = el('div', { className: 'zone-plateau' });
@@ -82,7 +85,8 @@ const VueCartes = (() => {
             const m = carte.murs.map((w) => [w, Carte.distanceSegment([x, y], w.a, w.b)]).filter(([, dd]) => dd < seuil).sort((a, b) => a[1] - b[1])[0];
             if (m) carte.murs.splice(carte.murs.indexOf(m[0]), 1);
             else {
-              const o = [...carte.decors].reverse().find((q) => x >= q.x && x <= q.x + q.l && y >= q.y && y <= q.y + q.h);
+              const r = Carte.decorsRanges(carte);
+              const o = [...r.dessous, ...r.dessus].filter(({ k }) => !k.verrou && k.visible).map(({ o: q }) => q).reverse().find((q) => x >= q.x && x <= q.x + q.l && y >= q.y && y <= q.y + q.h);
               if (o) carte.decors.splice(carte.decors.indexOf(o), 1);
               else { const p = carte.pieces.find((q) => Carte.dansPolygone(q.points, x, y)); if (p) carte.pieces.splice(carte.pieces.indexOf(p), 1); else return; }
             }
@@ -112,7 +116,7 @@ const VueCartes = (() => {
       const nombre = (objet, cle, props = {}, apres = () => {}) => { const i = el('input', { type: 'number', value: objet[cle], ...props }); i.addEventListener('input', () => { if (i.value === '') return; objet[cle] = Number(i.value); sauver(); afficher(); apres(); }); return i; };
       const o = decorSel ? carte.decors.find((q) => q.id === decorSel) : null;
       if (o) {
-        const calque = el('select', {}, el('option', { value: 'decor', textContent: 'Décor (tout le monde)', selected: o.calque === 'decor' }), el('option', { value: 'mj', textContent: 'MJ seulement', selected: o.calque === 'mj' }));
+        const calque = el('select', {}, ...carte.calques.map((k) => el('option', { value: k.id, textContent: `${k.nom}${k.mj ? ' (MJ)' : ''}${k.place === 'dessus' ? ' · au-dessus des pions' : ''}`, selected: o.calque === k.id })));
         calque.addEventListener('change', () => { o.calque = calque.value; sauver(); afficher(); });
         corps.append(el('div', { className: 'sous-titre' }, 'Décor'), el('p', { className: 'aide' }, o.media),
           el('div', { className: 'rangee quatre' }, ctx.champ('X', nombre(o, 'x')), ctx.champ('Y', nombre(o, 'y')), ctx.champ('Largeur', nombre(o, 'l', { min: 4 })), ctx.champ('Hauteur', nombre(o, 'h', { min: 4 }))),
@@ -139,7 +143,10 @@ const VueCartes = (() => {
           ctx.champ('Nom', nom),
           ctx.champ('Type', type),
           ctx.champ('Image de fond', fond),
-          carte.image ? '' : el('div', { className: 'rangee deux' }, ctx.champ('Largeur (px)', nombre(carte, 'largeur', { min: 100 })), ctx.champ('Hauteur (px)', nombre(carte, 'hauteur', { min: 100 }))),
+          el('div', { className: 'sous-titre' }, 'Calques'),
+          panneauCalques(),
+          el('div', { className: 'sous-titre' }, 'Taille'),
+          champsTaille(),
           el('div', { className: 'sous-titre' }, carte.type === 'battlemap' ? 'Grille' : 'Échelle'),
           carte.type === 'battlemap' ? el('div', { className: 'rangee deux' }, ctx.champ('Cases en largeur', casesL), ctx.champ('Taille d\'une case (px)', nombre(gr, 'taille', { min: 8, step: 0.5 }, () => { casesL.value = Math.round(carte.largeur / gr.taille); }))) : ctx.champ('Pixels pour une unité', nombre(gr, 'taille', { min: 8 }), 'sert à la règle et à la taille des pions'),
           el('div', { className: 'rangee deux' }, ctx.champ('Mètres par case', nombre(gr, 'metres', { min: 0.1, step: 0.5 })), carte.type === 'battlemap' ? ctx.champ('Décalage X / Y', el('span', { className: 'rangee' }, nombre(gr, 'x', { step: 1 }), nombre(gr, 'y', { step: 1 }))) : ''),
@@ -168,12 +175,67 @@ const VueCartes = (() => {
         } }, ico('trash'), 'Supprimer'));
       droit.replaceChildren(el('div', { className: 'detail-tete' }, ico('map'), el('span', { className: 'detail-titre' }, carte.nom), el('span', { className: 'detail-sorte' }, 'Carte')), corps, pied);
     }
+    // La taille de la carte : en pixels ou en pourcentage, proportions liées ou non ; tout ce qui est posé suit.
+    let lie = true;
+    function champsTaille() {
+      const L = el('input', { type: 'number', min: 50, max: 20000, value: carte.largeur });
+      const H = el('input', { type: 'number', min: 50, max: 20000, value: carte.hauteur });
+      const P = el('input', { type: 'number', min: 5, max: 1000, step: 5, value: 100 });
+      const base = [carte.largeur, carte.hauteur];
+      const appliquer = async (l, h) => {
+        if (!(l >= 50 && h >= 50 && l <= 20000 && h <= 20000)) { L.value = carte.largeur; H.value = carte.hauteur; return; }
+        const scenes = c.scenes.filter((s) => s.carte === carte.id);
+        if (!Carte.redimensionner(carte, l, h, scenes)) return;
+        for (const s of scenes) ctx.sauverObjet('scenes', s);
+        sauver(); ctx.rafraichir(); plateau.centrer();
+      };
+      L.addEventListener('input', () => { if (lie && L.value) H.value = Math.round((Number(L.value) * base[1]) / base[0]); P.value = Math.round((Number(L.value) / base[0]) * 100); });
+      H.addEventListener('input', () => { if (lie && H.value) L.value = Math.round((Number(H.value) * base[0]) / base[1]); P.value = Math.round((Number(H.value) / base[1]) * 100); });
+      P.addEventListener('input', () => { if (!P.value) return; L.value = Math.round((base[0] * Number(P.value)) / 100); H.value = Math.round((base[1] * Number(P.value)) / 100); });
+      for (const i of [L, H, P]) i.addEventListener('change', () => appliquer(Number(L.value), Number(H.value)));
+      const chaine = el('button', { className: `icon-button lien-taille${lie ? ' on' : ''}`, title: lie ? 'Proportions liées' : 'Proportions libres', onclick: () => { lie = !lie; panneauDroit(); } }, ico('link'));
+      const origine = carte.image ? el('button', { className: 'button small', title: 'La taille de l\'image', onclick: async () => { const [l, h] = await tailleImage(ctx.urlMedia(carte.image)); appliquer(l, h); } }, ico('discard'), 'Taille de l\'image') : '';
+      return el('div', { className: 'taille-carte' },
+        el('div', { className: 'rangee' }, ctx.champ('Largeur (px)', L), chaine, ctx.champ('Hauteur (px)', H), ctx.champ('%', P)),
+        el('p', { className: 'aide' }, 'Murs, pièces, décors et pions suivent ; le fichier de l\'image ne change pas.'),
+        origine);
+    }
+    // Les calques : du haut (dessiné en dernier) vers le bas, comme dans un logiciel de dessin.
+    function panneauCalques() {
+      const ks = carte.calques;
+      const changer = (rafraichir = true) => { sauver(); afficher(); if (rafraichir) panneauDroit(); };
+      const bascule = (k, cle, oui, non, titreOui, titreNon) => el('button', { className: `icon-button${k[cle] ? ' on' : ''}`, title: k[cle] ? titreOui : titreNon, onclick: (ev) => { ev.stopPropagation(); k[cle] = !k[cle]; changer(); } }, ico(k[cle] ? oui : non));
+      const lignes = [...ks].reverse().map((k) => {
+        const i = ks.indexOf(k);
+        const nom = el('input', { type: 'text', value: k.nom, maxLength: 40, title: 'Nom du calque' });
+        nom.addEventListener('input', () => { k.nom = nom.value; sauver(); });
+        nom.addEventListener('click', (ev) => ev.stopPropagation());
+        const n = carte.decors.filter((o) => o.calque === k.id).length;
+        return el('div', { className: `ligne-calque${k.id === calqueActif ? ' actif' : ''}${k.visible ? '' : ' masque'}`, title: 'Les nouveaux décors vont dans le calque choisi', onclick: () => { calqueActif = k.id; panneauDroit(); } },
+          bascule(k, 'visible', 'eye', 'eye-closed', 'Visible en séance', 'Masqué en séance (personne ne le voit)'),
+          ['decor', 'mj'].includes(k.id) ? el('span', { className: 'nom-calque' }, k.nom) : nom,
+          el('small', { title: 'Décors dans ce calque' }, String(n)),
+          el('button', { className: `icon-button${k.place === 'dessus' ? ' on' : ''}`, title: k.place === 'dessus' ? 'Au-dessus des pions (toits, feuillage)' : 'Sous les pions', onclick: (ev) => { ev.stopPropagation(); k.place = k.place === 'dessus' ? 'dessous' : 'dessus'; changer(); } }, ico(k.place === 'dessus' ? 'layers-active' : 'layers')),
+          k.id === 'mj' ? el('span', { className: 'icon-button inerte', title: 'Seulement le MJ' }, ico('shield')) : k.id === 'decor' ? el('span', { className: 'icon-button inerte' }) : bascule(k, 'mj', 'shield', 'organization', 'Seulement le MJ', 'Tout le monde'),
+          bascule(k, 'verrou', 'lock', 'unlock', 'Verrouillé : ses décors ne bougent plus', 'Déverrouillé'),
+          el('span', { className: 'calque-outils' },
+            el('button', { className: 'icon-button', title: 'Monter', disabled: i === ks.length - 1, onclick: (ev) => { ev.stopPropagation(); ks.splice(i + 1, 0, ...ks.splice(i, 1)); changer(); } }, ico('arrow-up')),
+            el('button', { className: 'icon-button', title: 'Descendre', disabled: i === 0, onclick: (ev) => { ev.stopPropagation(); ks.splice(i - 1, 0, ...ks.splice(i, 1)); changer(); } }, ico('arrow-down')),
+            ['decor', 'mj'].includes(k.id) ? el('span', { className: 'icon-button inerte' }) : el('button', { className: 'icon-button', title: 'Supprimer le calque (ses décors vont dans « Décor »)', onclick: (ev) => { ev.stopPropagation(); for (const o of carte.decors) if (o.calque === k.id) o.calque = 'decor'; ks.splice(i, 1); changer(); } }, ico('trash'))));
+      });
+      const ajouter = el('button', { className: 'button small', onclick: () => {
+        const k = { id: Carte.id(), nom: `Calque ${ks.length - 1}`, place: 'dessous', visible: true, mj: false, verrou: false };
+        ks.splice(ks.findIndex((x) => x.id === 'mj') >= 0 ? ks.findIndex((x) => x.id === 'mj') : ks.length, 0, k);
+        calqueActif = k.id; changer();
+      } }, ico('add'), 'Calque');
+      return el('div', { className: 'calques-carte' }, ...lignes, ajouter);
+    }
     async function ajouterDecor(fichier) {
       const video = Biblio.sorteMedia(fichier) === 'video';
       let [l, h] = video ? await tailleVideo(ctx.urlMedia(fichier)) : await tailleImage(ctx.urlMedia(fichier));
       const k = Math.min(1, (carte.grille.taille * 3) / Math.max(l, h));
       l = Math.round(l * k); h = Math.round(h * k);
-      const o = { id: Carte.id(), media: fichier, x: Math.round(carte.largeur / 2 - l / 2), y: Math.round(carte.hauteur / 2 - h / 2), l, h, calque: 'decor', opacite: 1 };
+      const o = { id: Carte.id(), media: fichier, x: Math.round(carte.largeur / 2 - l / 2), y: Math.round(carte.hauteur / 2 - h / 2), l, h, calque: calqueActif, opacite: 1 };
       carte.decors.push(o);
       decorSel = o.id; outil = 'decor';
       sauver(); ctx.rafraichir();

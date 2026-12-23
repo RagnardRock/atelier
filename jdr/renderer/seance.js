@@ -963,6 +963,10 @@ const Seance = (() => {
       el('button', { className: `icon-button${scene?.brouillard.actif ? ' on' : ''}`, title: 'Brouillard', onclick: () => { if (!scene) return; instantane(); scene.brouillard.actif = !scene.brouillard.actif; changeScene(); construire(); } }, ico('cloud')),
       el('button', { className: `icon-button${scene?.brouillard.vision ? ' on' : ''}`, title: 'Vision des pions (arrêtée par les murs)', onclick: () => { if (!scene) return; instantane(); scene.brouillard.vision = !scene.brouillard.vision; changeScene(); construire(); } }, ico('eye-watch')),
       el('button', { className: 'icon-button', title: 'Révéler une pièce…', onclick: (ev) => menuPieces(ev.currentTarget) }, ico('primitive-square')),
+      // Völva 0.10.1 : montrer ou cacher un calque de la carte, en direct (le toit d'une maison, la trappe secrète…).
+      carte && carte.decors.length ? el('button', { className: 'icon-button', title: 'Calques de la carte', onclick: (ev) => ouvrirMenu(ev.currentTarget, [{ titre: 'Calques (montrés aux joueurs)' },
+        ...[...(carte.calques || Carte.CALQUES_BASE)].reverse().map((k) => ({ icone: k.visible ? 'eye' : 'eye-closed', libelle: `${k.nom}${k.mj ? ' (MJ)' : ''}${k.place === 'dessus' ? ' · au-dessus' : ''}`,
+          faire: () => { if (!carte.calques) carte.calques = Carte.normCalques(); const x = carte.calques.find((y) => y.id === k.id); if (!x) return; x.visible = !x.visible; ctx.sauverObjet('cartes', carte); journal('info', '', `Calque « ${x.nom} » ${x.visible ? 'montré' : 'caché'}.`); changeScene(); } }))]) }, ico('layers')) : '',
       el('span', { className: 'sep' }),
       el('button', { className: 'icon-button', title: 'Annuler (Ctrl+Z)', onclick: annuler }, ico('discard')),
       el('button', { className: 'icon-button', title: 'Tout voir', onclick: () => plateau?.centrer() }, ico('screen-full')));
