@@ -14,7 +14,7 @@ const Aide = (() => {
   const nomListe = (p) => (p.id === 'accueil' ? 'Accueil' : p.titre);
   const sansAccents = (s) => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-  // --- Markdown → éléments (titres, listes, tableaux, images, code, gras, italique, [[Page]]) ---
+  // --- Markdown → éléments (titres, listes, tableaux, images, blocs de code, code, gras, italique, [[Page]]) ---
   function enLigne(texte) {
     const frag = document.createDocumentFragment();
     // Le code d'abord : rien n'est interprété dedans.
@@ -49,7 +49,11 @@ const Aide = (() => {
       let m;
       if (!/^\s*([-*]|\d+[.)])\s+/.test(l)) liste = null;
       if (!l.trim()) continue;
-      if ((m = l.match(/^(#{1,4})\s+(.*)$/))) {
+      if (/^```/.test(l)) {
+        const code = [];
+        for (n++; n < lignes.length && !/^```/.test(lignes[n]); n++) code.push(lignes[n]);
+        article.append(el('pre', {}, el('code', {}, code.join('\n'))));
+      } else if ((m = l.match(/^(#{1,4})\s+(.*)$/))) {
         article.append(el(`h${m[1].length}`, {}, enLigne(m[2])));
       } else if ((m = l.match(/^!\[([^\]]*)\]\(([^)]+)\)\s*$/))) {
         const src = IMAGES + m[2];

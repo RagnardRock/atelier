@@ -151,6 +151,9 @@ npm start
 - Les pages sont en Markdown dans `aide/pages/`, les captures dans `aide/images/`. Après un
   changement : `node aide/construire.js` (refait `renderer/aide-pages.js`).
 - **Ctrl+F** ouvre la recherche de la bibliothèque, comme Ctrl+K.
+- 0.11.1 : pas à pas dans l'aide pour les Règles (petit système maison), les Macros (trois macros) et la
+  fiche HTML des joueurs ; blocs de code dans l'aide. Une caractéristique ou une variable neuve prend la
+  variable de son nom (« Agilité » → `@agilite` au lieu de `@carac_2`).
 
 ## Raccourcis
 

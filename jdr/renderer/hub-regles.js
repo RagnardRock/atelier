@@ -41,6 +41,25 @@ const VueRegles = (() => {
       i.addEventListener('change', () => ctx.rafraichir());
       return i;
     };
+    // Une caractéristique ou une variable toute neuve prend la variable de son nom : « Vigueur » → @vigueur
+    // (au lieu de @carac_2). Une fois nommée, sa variable ne bouge plus : des formules peuvent s'en servir.
+    const AUTO = /^(carac|variable)(_\d+)?$/;
+    const nomAuto = (x, liste) => {
+      const i = texte(x, 'nom', sauver);
+      i.addEventListener('change', () => {
+        const base = Formules.cle(x.nom);
+        if (!AUTO.test(x.cle) || !base || AUTO.test(base)) return;
+        const pris = new Set(['nom', 'niveau', 'pv', 'pv_max', 'ca', 'vitesse', 'nombre', ...c.regles.caracs.map((y) => y.cle), ...c.regles.variables.map((y) => y.cle)]);
+        pris.delete(x.cle);
+        let k = base;
+        for (let n = 2; pris.has(k); n++) k = `${base}_${n}`;
+        x.cle = k;
+        if (liste === c.regles.caracs && x.court === 'NOU') x.court = String(x.nom).trim().slice(0, 3).toUpperCase();
+        sauver();
+        ctx.rafraichir();
+      });
+      return i;
+    };
     const supprimer = (liste, x, apres) => el('button', { className: 'icon-button', title: 'Retirer', onclick: () => { liste.splice(liste.indexOf(x), 1); apres(); ctx.rafraichir(); } }, ico('trash'));
     const bloc = (titre, aide, ...contenu) => el('section', { className: 'panneau bloc-regles' }, el('div', { className: 'panneau-tete' }, titre), el('div', { className: 'bloc-corps' }, aide ? el('p', { className: 'aide' }, aide) : '', ...contenu));
 
@@ -57,9 +76,9 @@ const VueRegles = (() => {
     if (onglet === 'regles') {
       const r = c.regles;
       const caracs = el('div', { className: 'lignes-regles' }, el('div', { className: 'ligne-regle tete trois' }, el('span', {}, 'Nom'), el('span', {}, 'Court'), el('span', {}, 'Variable'), el('span')));
-      for (const x of r.caracs) caracs.append(el('div', { className: 'ligne-regle trois' }, texte(x, 'nom', sauver), texte(x, 'court', sauver, { maxLength: 6 }), el('code', {}, `@${x.cle}`), supprimer(r.caracs, x, sauver)));
+      for (const x of r.caracs) caracs.append(el('div', { className: 'ligne-regle trois' }, nomAuto(x, r.caracs), texte(x, 'court', sauver, { maxLength: 6 }), el('code', {}, `@${x.cle}`), supprimer(r.caracs, x, sauver)));
       const variables = el('div', { className: 'lignes-regles' }, el('div', { className: 'ligne-regle tete' }, el('span', {}, 'Nom'), el('span', {}, 'Variable'), el('span', {}, 'Formule'), el('span')));
-      for (const x of r.variables) variables.append(el('div', { className: 'ligne-regle' }, texte(x, 'nom', sauver), el('code', {}, `@${x.cle}`), formule(x, 'formule', sauver), supprimer(r.variables, x, sauver)));
+      for (const x of r.variables) variables.append(el('div', { className: 'ligne-regle' }, nomAuto(x, r.variables), el('code', {}, `@${x.cle}`), formule(x, 'formule', sauver), supprimer(r.variables, x, sauver)));
       const jets = el('div', { className: 'lignes-regles' });
       for (const x of r.jets) {
         jets.append(el('div', { className: 'ligne-regle deux' }, texte(x, 'nom', sauver), formule(x, 'formule', sauver),

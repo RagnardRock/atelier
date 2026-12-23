@@ -4,6 +4,38 @@
 
 Völva n’impose aucun système. Les règles de la campagne se décrivent avec des formules, sans code.
 
+Au départ, une campagne a les règles de D&D 5e. Pour un autre système, on le décrit ici. Le pas à pas suffit pour démarrer. Les tableaux plus bas servent de référence.
+
+## Les mots à connaître
+
+| Mot | Sens |
+| --- | --- |
+| Formule | Un jet de dés écrit sur une ligne : `1d20 + 2`. |
+| Caractéristique | Une valeur notée sur la fiche : Force, Agilité… |
+| Variable | Le nom d’une valeur, avec `@` devant, pour l’utiliser dans une formule : `@agilite`. |
+| Variable calculée | Une valeur que Völva calcule à partir d’une formule, sans saisie : une défense, un modificateur. |
+| Modificateur | En D&D, le bonus tiré d’une caractéristique : 14 donne +2. |
+
+## Pas à pas : un petit système maison
+
+Exemple : trois attributs notés de 1 à 3, et un test = 1d20 + attribut. Environ 10 minutes. À faire sur une campagne d’essai : l’étape 1 remplace les règles.
+
+1. Règles › **Modèle de départ** › **Repartir de zéro (sur mesure)** › Remplacer.
+2. Caractéristiques › **Ajouter**. Nom : `Vigueur`, puis clique ailleurs. La variable devient `@vigueur`, le nom court `VIG`.
+3. Même chose pour `Agilité` (`@agilite`) et `Esprit` (`@esprit`).
+4. Variables calculées › **Ajouter**. Nom : `Défense`. Formule : `10 + @agilite`.
+5. Jets de la campagne › **Ajouter**. Nom : `Test d’Agilité`. Formule : `1d20 + @agilite`.
+6. Initiative : `1d20 + @agilite`.
+7. États › **Ajouter** : `Sonné`, avec une couleur.
+8. Bibliothèque › une fiche PJ : mets 1, 2 ou 3 à chaque attribut. Un attribut laissé vide vaut 10.
+9. Retour dans Règles. **Essai sur une fiche** : choisis ce PJ. Défense doit valoir 10 + son Agilité.
+10. **Vérification** doit afficher « Toutes les formules sont bien écrites. » Sinon, elle dit quelle ligne corriger.
+11. Le bouton lecture à côté de « Test d’Agilité » lance le jet sur la fiche d’essai.
+
+Ensuite : une macro pour ce test ([[Macros]]), une fiche à ton goût (plus bas, « La fiche des joueurs en HTML »).
+
+Une variable garde le nom qu’elle a reçu la première fois. Si tu renommes « Agilité » plus tard, elle reste `@agilite` : les formules qui s’en servent continuent de marcher.
+
 ## Écrire une formule
 
 Une formule sert partout : règles, jets, macros, chat (`/r`), dégâts, montée de niveau.
@@ -72,6 +104,22 @@ Les champs que les fiches ont en plus des caractéristiques, PV, CA et vitesse.
 Exemples proposés : Santé mentale (jauge 10/10), Inspiration (case), Points de destin (nombre, 3).
 
 ## La fiche des joueurs en HTML
+
+Optionnel. Sans rien toucher, les joueurs ont la fiche de Völva. Ce qui suit sert à changer sa mise en page ou ses couleurs. Il faut savoir lire un peu de HTML et de CSS.
+
+### Pas à pas
+
+Règles › **Fiche des joueurs**. Le HTML et le CSS de la fiche de Völva sont déjà dans les deux cadres. L’aperçu à droite change à chaque frappe.
+
+1. **Changer la couleur du nom.** Dans le CSS, trouve `.identite h2` et remplace `color: var(--text-strong);` par `color: #e0b354;`.
+2. **Retirer un bloc.** Dans le HTML, efface la ligne `<div data-bloc="calculees"></div>`. Les valeurs calculées disparaissent de la fiche.
+3. **Ajouter un bouton de jet.** Sous `<h4>Jets</h4>`, ajoute : `<button data-jet="1d20 + @agilite">Esquive</button>`. Le joueur clique, le jet part dans le chat.
+4. **Afficher une valeur.** Écris `{{agilite}}` n’importe où : la valeur de la fiche s’affiche à sa place.
+5. **Ajouter un champ modifiable.** Crée d’abord le champ dans Modèle de fiche (ex. `Crédits`, sorte Nombre, modifiable par le joueur). Puis dans le HTML : `<input data-champ="credits">`.
+
+Une erreur ne casse rien : au pire, le bloc ne s’affiche pas. **Revenir à celle de Völva** remet le HTML et le CSS de départ.
+
+### Référence
 
 Le MJ dessine la fiche que voit chaque joueur, en HTML et CSS, avec un aperçu sur un vrai PJ. Vide = la fiche de Völva. **Revenir à celle de Völva** efface le HTML et le CSS.
 
