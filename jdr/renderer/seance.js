@@ -286,7 +286,16 @@ const Seance = (() => {
     else if (S.seance) journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, `(caché) ${e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte}`, e.detail || '');
     if (S.onglet === 'chat' || detachesOnglets().includes('chat')) majPanneau('chat');
     else if (S.seance) $('#seance-onglets [data-onglet=chat]')?.classList.add('nouveau');
-    if (e.sorte === 'jet' && S.seance) piste().montrer(e);
+    if (e.sorte === 'jet' && S.seance) {
+      piste().montrer(e);
+      ctx.noterStats?.((st) => Stats.jet(st, { seance: S.seance.id, joueur: joueurDuClient(e.client), des: e.des, critique: e.critique }));
+    }
+  }
+  // Völva 0.12 : à qui compter un jet ou un pas (le joueur derrière un client, ou derrière un personnage).
+  const joueurDuClient = (id) => (id && clientsListe().find((k) => k.id === id)?.joueur) || 'mj';
+  function noterPas(p, a, b, carte, joueur = equipe().find((x) => x.fiche && x.fiche === p.fiche)?.joueur) {
+    if (!S.seance || !joueur || !carte) return;
+    ctx.noterStats?.((st) => Stats.pas(st, { seance: S.seance.id, joueur, metres: Carte.distance(a, b, carte).metres }));
   }
   function contexteFiche(f, extra = {}) {
     return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
@@ -470,6 +479,7 @@ const Seance = (() => {
         if (!p || !carte || !c.fiche || p.fiche !== c.fiche || p.cache) { envoyerA(c.id); break; }
         const x = Number(a.x), y = Number(a.y);
         if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > carte.largeur || y > carte.hauteur || Carte.traverseMur([p.x, p.y], [x, y], carte)) { envoyerA(c.id); break; }
+        noterPas(p, [p.x, p.y], [x, y], carte, c.joueur);
         p.x = x; p.y = y;
         ctx.sauverObjet('scenes', scene);
         if (scene === S.scene) dessiner();
@@ -778,6 +788,14 @@ const Seance = (() => {
   // =========================================================================
   // Lancer, changer de scène, terminer
   // =========================================================================
+  // Völva 0.12 : le temps de jeu, compté tant que la séance est ouverte.
+  let chrono = 0;
+  function compterTemps() {
+    const t = Date.now();
+    if (S.seance && chrono && t - chrono <= 5 * 60e3) { const d = t - chrono; ctx?.noterStats?.((st) => Stats.temps(st, 'joue', d, { seance: S.seance.id })); }
+    chrono = S.seance ? t : 0;
+  }
+  setInterval(compterTemps, 30e3);
   async function lancer_(seance, c) {
     ctx = c;
     if (!camp()) return;
@@ -785,6 +803,7 @@ const Seance = (() => {
     if (S.seance) { notify(`« ${S.seance.nom} » est en cours : termine-la d'abord.`, 'warning'); afficherVue(true); construire(); return; }
     await ouvrirServeur();
     S.seance = seance;
+    chrono = Date.now();
     if (seance.etat !== 'en_cours') { seance.etat = 'en_cours'; journal('info', '', 'La séance commence.'); }
     ctx.sauverObjet('seances', seance);
     const scenes = seance.scenes.map((id) => camp().scenes.find((s) => s.id === id)).filter(Boolean);
@@ -813,6 +832,7 @@ const Seance = (() => {
     const ok = await Dialogs.ask('Terminer la séance ?', 'Les joueurs voient la fin de la séance. Les scènes non jouées passent à la séance suivante (créée si besoin). Le journal reste dans la séance.', [{ label: 'Continuer à jouer', value: false }, { label: 'Terminer', value: true, primary: true }]);
     if (!ok) return;
     const seance = S.seance;
+    compterTemps();
     journal('info', '', 'Fin de la séance.');
     seance.etat = 'terminee';
     const restes = seance.scenes.filter((s) => !seance.jouees.includes(s));
@@ -826,16 +846,41 @@ const Seance = (() => {
     }
     ctx.sauverObjet('seances', seance, true);
     arreterMusique();
+    pisteDes?.vider();
     S.document = null;
     S.seance = null; S.scene = null;
     api.seanceEnvoyer('*', 'document', null);
     for (const c of clientsListe()) if (c.connecte) envoyerA(c.id);
     afficherVue(false);
     ctx.aller('seances');
+    envoyerRecap(seance);
     // Une sauvegarde de la campagne telle qu'elle est à la fin de la séance ; et la copie de chaque joueur
     // pour l'entre-deux (si le lien passe par le relais).
     setTimeout(() => api.sauvegarder().catch(() => {}), 800);
     if (S.coffre) deposerCopies({ silence: true }).catch((err) => notify(`Copies hors séance non déposées : ${err.message}`, 'warning', 8000));
+  }
+
+  // Völva 0.12 : le récap de fin de séance, chez le MJ et chez chaque joueur connecté.
+  function envoyerRecap(seance) {
+    ctx.ecrireStats?.();
+    const r = recapDe(seance);
+    if (!r) return;
+    for (const c of clientsListe()) if (c.connecte) api.seanceEnvoyer(c.id, 'recap', { ...r.x, moi: r.joueurs[c.joueur] || null });
+    montrerRecap(r.x);
+  }
+  function recapDe(seance) {
+    const r = camp()?.stats && Stats.recap(camp().stats, seance.id);
+    if (!r || (!r.jets && !r.metres)) return null;
+    return { ...r, x: Stats.resume(r, (j) => equipe().find((m) => m.joueur === j)?.nom || '?', seance.nom) };
+  }
+  function montrerRecap(x) {
+    const fermer = () => fond.remove();
+    const fond = el('div', { className: 'modal-overlay', onclick: (ev) => { if (ev.target === fond) fermer(); } },
+      el('div', { className: 'modal modal-recap' },
+        el('header', {}, el('span', { className: 'modal-title' }, 'Fin de séance')),
+        el('div', { className: 'modal-body' }, Stats.carte(x)),
+        el('footer', {}, el('button', { className: 'button primary', onclick: fermer }, 'Fermer'))));
+    document.body.append(fond);
   }
 
   // =========================================================================
@@ -1044,6 +1089,7 @@ const Seance = (() => {
         const p = S.scene.pions.find((q) => q.id === id);
         if (!p) return;
         p.x = x0; p.y = y0; instantane(); p.x = x; p.y = y;
+        noterPas(p, [x0, y0], [x, y], carteDe(S.scene));
         changeScene();
       },
       double: (id) => { S.selection = [id]; S.onglet = 'fiche'; construire(); },
@@ -1422,6 +1468,8 @@ const Seance = (() => {
     reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
     clavier, terminer, ficheVue, envoyerTableaux, envoyerMorceau, nomJoueur, equipe,
     ouvrirServeur, fermerServeur, ouvrirRelais, campagneOuverte, validerProposition, accepter, deposerCopies, releverHors, suiviChange, documentsChange, dateChange,
+    revoirRecap: (seance) => { const r = recapDe(seance); if (r) montrerRecap(r.x); return Boolean(r); },
+    aRecap: (seance) => Boolean(recapDe(seance)),
     get S() { return S; },
     get enCours() { return Boolean(S.seance); },
   };

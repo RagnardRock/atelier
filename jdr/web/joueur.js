@@ -86,11 +86,22 @@
     on('documents', (d) => recevoirDocuments(d));
     on('tableau_cree', (d) => { tb.sel = d.id; localStorage.setItem('volva-tableau', d.id); });
     on('erreur', (e) => message(e.texte, 'error'));
+    on('recap', (r) => montrerRecap(r));
     on('fin', (d) => {
       flux?.close(); flux = null;
       if (d.raison === 'oublie') { localStorage.removeItem(CLE); etat.jeton = ''; ecran('rejoindre'); $('#msg-rejoindre').textContent = 'Le MJ t\'a retiré de la campagne.'; }
       else { statut('Séance fermée'); $('#sans-scene').hidden = false; $('#sans-scene-titre').textContent = 'Le MJ a fermé la table'; $('#sans-scene-texte').textContent = 'Reviens par le même lien à la prochaine séance.'; $('#outils').hidden = true; setTimeout(() => rejoindre(etat.nom), 15000); }
     });
+  }
+  // Völva 0.12 : le récap de fin de séance.
+  function montrerRecap(r) {
+    $('.modal-overlay.recap')?.remove();
+    const fond = el('div', { className: 'modal-overlay recap', onclick: (ev) => { if (ev.target === fond) fond.remove(); } },
+      el('div', { className: 'modal modal-recap' },
+        el('header', {}, el('span', { className: 'modal-title' }, 'Fin de séance')),
+        el('div', { className: 'modal-body' }, Stats.carte(r, r.moi)),
+        el('footer', {}, el('button', { className: 'button primary', onclick: () => fond.remove() }, 'Fermer'))));
+    document.body.append(fond);
   }
   async function envoyer(a) {
     if (hors.actif) { proposer(a); return; }

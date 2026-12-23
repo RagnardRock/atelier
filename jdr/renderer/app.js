@@ -29,6 +29,30 @@ const App = (() => {
       api.ecrireFichier(nom, JSON.stringify(valeur, null, 2)).catch(erreur);
     });
   }
+  // Völva 0.12 : les chiffres de la campagne (stats.json), écrits au plus toutes les 30 s.
+  let statsChangees = false;
+  let derniereActivite = 0;
+  function noterStats(fn) {
+    const st = etat.camp?.stats;
+    if (!st || etat.camp.meta.bibliotheque) return;
+    fn(st);
+    statsChangees = true;
+  }
+  function ecrireStats() {
+    if (!statsChangees || !etat.camp) return;
+    statsChangees = false;
+    api.ecrireFichier('stats', JSON.stringify(etat.camp.stats)).catch(erreur);
+  }
+  setInterval(ecrireStats, 30e3);
+  window.addEventListener('beforeunload', ecrireStats);
+  // Le temps de préparation : le MJ travaille dans le hub, hors séance (une pause de plus de 5 min ne compte pas).
+  function activite() {
+    const t = Date.now();
+    const d = t - derniereActivite;
+    derniereActivite = t;
+    if (etat.camp && !Seance.S.seance && d <= 5 * 60e3) noterStats((st) => Stats.temps(st, 'prep', d));
+  }
+  for (const ev of ['pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, activite, { capture: true, passive: true });
   // Les cartes, scènes et séances : un fichier .json chacune.
   function sauverObjet(sorte, objet, tout = false) {
     objet.maj = Date.now();
@@ -94,7 +118,7 @@ const App = (() => {
     etat, api, erreur, urlMedia,
     get rafraichir() { return rafraichir; },
     get champ() { return champ; },
-    sauverFichier, sauverObjet, nouvelObjet, supprimerObjet, executerMacro, lancerFormule, trouverTable,
+    sauverFichier, sauverObjet, nouvelObjet, noterStats, ecrireStats, supprimerObjet, executerMacro, lancerFormule, trouverTable,
     ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
     importerFaits: (r) => importer(Promise.resolve(r)),
     sauverRangement: () => sauverRangement(),
@@ -156,6 +180,7 @@ const App = (() => {
 
   async function ouvrir(dossier) {
     ecrire.maintenant();
+    ecrireStats();
     const avant = etat.camp && !etat.camp.meta.bibliotheque ? { dossier: etat.camp.dossier, nom: etat.camp.meta.nom } : null;
     const c = await api.ouvrirCampagne(dossier);
     await Seance.campagneOuverte(c.meta).catch(() => {});
@@ -186,6 +211,7 @@ const App = (() => {
     camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
     camp.tableaux = (c.tableaux || []).map((x) => ({ ...Tableau.norm(x), id: x.id }));
     camp.suivi = Suivi.norm(c.suivi || {});
+    camp.stats = Stats.norm(c.stats || {});
     const bibliotheque = Boolean(camp.meta.bibliotheque);
     Object.assign(etat, { vue: bibliotheque ? 'biblio' : 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
     document.body.classList.toggle('biblio-mj', bibliotheque);
@@ -204,6 +230,7 @@ const App = (() => {
 
   async function fermer() {
     ecrire.maintenant();
+    ecrireStats();
     etat.camp = null;
     document.body.classList.remove('biblio-mj');
     $('#hub').hidden = true;
@@ -546,7 +573,8 @@ const App = (() => {
           el('p', { className: 'aide' }, derniere.date ? `${dateLongue(derniere.date)} · ${jours(derniere.date)}` : ''),
           resume ? el('p', { className: 'resume-seance' }, resume.slice(0, 280)) : '',
           el('div', { className: 'mini-valeurs' }, el('span', {}, `${derniere.jouees.length} scène${derniere.jouees.length > 1 ? 's' : ''} jouée${derniere.jouees.length > 1 ? 's' : ''}`), el('span', {}, `${jets} jet${jets > 1 ? 's' : ''}`), el('span', {}, `${derniere.journal.length} lignes au journal`)),
-          el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: () => ouvrirSeance(derniere) }, ico('history'), 'Revoir')))
+          el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: () => ouvrirSeance(derniere) }, ico('history'), 'Revoir'),
+            Seance.aRecap(derniere) ? el('button', { className: 'button small', onclick: () => Seance.revoirRecap(derniere) }, ico('graph'), 'Récap') : ''))
         : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Pas encore de séance jouée.')));
 
     // L'équipe : qui joue qui, et qui est là.
@@ -566,6 +594,31 @@ const App = (() => {
         }))
         : el('div', { className: 'bloc-corps' }, el('p', { className: 'aide' }, 'Personne encore. Invite tes joueurs depuis la section Joueurs.'),
           el('button', { className: 'button small', onclick: () => aller('joueurs') }, ico('person-add'), 'Inviter')));
+
+    // Völva 0.12 : les chiffres de la campagne.
+    const st = c.stats;
+    const jouees = seances.filter((s) => s.etat === 'terminee').length;
+    const chiffre = (v, l) => el('div', { className: 'recap-chiffre' }, el('b', {}, String(v)), el('span', {}, l));
+    const pl = (v, mot) => `${mot}${v > 1 ? 's' : ''}`;
+    const lignesJoueurs = eq.filter((x) => st.joueurs[x.joueur]).map((x) => {
+      const j = st.joueurs[x.joueur];
+      const m = Stats.moyenne(j);
+      return el('tr', {}, el('td', {}, x.nom), el('td', {}, String(j.des)), el('td', {}, String(j.critiques)), el('td', {}, String(j.echecs)), el('td', {}, m === null ? '·' : (Math.round(m * 10) / 10).toLocaleString('fr-FR')), el('td', {}, Stats.metres(j.metres)));
+    });
+    const carteChiffres = st && (st.prep || st.joue || st.jets) ? el('section', { className: 'panneau carte-accueil carte-chiffres' },
+      el('div', { className: 'panneau-tete' }, 'Chiffres'),
+      el('div', { className: 'bloc-corps' },
+        el('div', { className: 'recap-chiffres' },
+          chiffre(Stats.duree(st.prep), 'de préparation'),
+          chiffre(Stats.duree(st.joue), 'de jeu'),
+          chiffre(jouees, pl(jouees, 'séance')),
+          chiffre(st.des, pl(st.des, 'dé')),
+          chiffre(st.critiques, pl(st.critiques, 'critique')),
+          chiffre(st.echecs, pl(st.echecs, 'échec')),
+          st.metres ? chiffre(Stats.metres(st.metres), 'parcourus') : ''),
+        lignesJoueurs.length ? el('table', { className: 'table-chiffres' },
+          el('thead', {}, el('tr', {}, ...['', 'Dés', 'Critiques', 'Échecs', 'Moy. d20', 'Parcourus'].map((t) => el('th', {}, t)))),
+          el('tbody', {}, ...lignesJoueurs)) : '')) : '';
 
     // Les tableaux blancs : les derniers touchés (les tiens et ceux que les joueurs partagent).
     const tableaux = [...c.tableaux].sort((a, b) => (b.maj || 0) - (a.maj || 0)).slice(0, 5);
@@ -599,6 +652,7 @@ const App = (() => {
     v.replaceChildren(el('div', { className: 'accueil-campagne' },
       tete,
       el('div', { className: 'colonnes trois' }, carteProchaine, carteDerniere, carteEquipe),
+      carteChiffres,
       tuiles,
       el('div', { className: 'colonnes trois' },
         carteSuivi,

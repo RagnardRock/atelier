@@ -3,7 +3,7 @@
 // PisteDes : chaque jet roule sur un tapis de verre au-dessus de la page (les dés de Saga, des-3d.js) puis
 // s'arrête sur sa vraie valeur (tirée par le MJ : la piste ne décide rien) ; le total s'affiche, un 20
 // naturel brille, un 1 rougit. Les jets qui arrivent ensemble passent l'un après l'autre. Un clic ferme.
-//   const p = PisteDes.creer({ accent }); p.montrer(entree) · p.actif = false (sans animation)
+//   const p = PisteDes.creer({ accent }); p.montrer(entree) · p.vider() · p.actif = false (sans animation)
 //
 // ComposeurDes : choisir ses dés (plusieurs, de plusieurs sortes), un bonus, l'avantage ou le
 // désavantage, puis Lancer ; les derniers jets se relancent d'un clic.
@@ -57,7 +57,8 @@ const PisteDes = (() => {
       if (en.critique === 'echec') racine.classList.add('min');
       minuterie = setTimeout(suivant, file.length ? 900 : 2400);
     }
-    return Object.assign(api, { montrer, fermer });
+    const vider = () => { file.length = 0; if (!racine.hidden) fermer(); };
+    return Object.assign(api, { montrer, fermer, vider });
   }
   return { creer };
 })();

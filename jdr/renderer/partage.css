@@ -361,3 +361,19 @@ body.tire-bord, body.tire-bord * { cursor: col-resize !important; user-select: n
 .alerte ul { margin: 4px 0 0; padding-left: 16px; }
 .alerte.ok { align-items: center; background: color-mix(in srgb, var(--success) 12%, transparent); }
 .alerte.ok > .codicon { color: var(--success); }
+
+/* Völva 0.12 : le récap de fin de séance (hub du MJ et page des joueurs). */
+.modal-recap { width: 520px; }
+.carte-recap { display: flex; flex-direction: column; gap: 14px; }
+.recap-titre { font-size: 18px; font-weight: 600; color: var(--text-strong); }
+.recap-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
+.recap-chiffre { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.06); }
+.recap-chiffre b { font-size: 20px; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.recap-chiffre span { font-size: 11px; color: var(--muted); }
+.recap-distinctions { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.recap-distinction { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; background: linear-gradient(135deg, rgba(167, 139, 250, 0.14), rgba(242, 196, 109, 0.08)); }
+.recap-distinction > .codicon { font-size: 20px; color: var(--accent-2); }
+.recap-distinction div { display: flex; flex-direction: column; min-width: 0; }
+.recap-distinction small, .recap-moi small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.recap-distinction span { font-size: 12px; color: var(--muted); }
+.recap-moi { display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.08); }

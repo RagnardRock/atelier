@@ -10,10 +10,15 @@ Le tableau de bord de la campagne :
 
 - nom et description, modifiables sur place ;
 - image de couverture (bouton image, choisie parmi les images de la bibliothèque) ;
-- prochaine séance (date, compte à rebours, Lancer ou Reprendre, Préparer) et dernière séance jouée ;
+- prochaine séance (date, compte à rebours, Lancer ou Reprendre, Préparer) et dernière séance jouée (**Récap** la rouvre) ;
+- les **Chiffres** de la campagne : temps de préparation, temps de jeu, séances, dés, critiques, échecs, mètres parcourus, puis une ligne par joueur ;
 - l’équipe, avec un point vert pour qui est en ligne ;
 - les derniers tableaux blancs et le suivi (quêtes en cours, date du monde) ;
 - les éléments modifiés récemment et des boutons d’ajout.
+
+Le temps de préparation compte quand tu travailles dans la campagne hors séance ; une pause de plus de 5 minutes ne compte pas. Le temps de jeu compte tant que la séance est ouverte. Les jets du MJ comptent dans les totaux, pas dans les lignes des joueurs. Les chiffres sont dans `stats.json`, dans le dossier de la campagne.
+
+![Les chiffres de la campagne](263-accueil-chiffres.webp)
 
 ## L’écran Bibliothèque
 

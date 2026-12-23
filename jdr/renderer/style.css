@@ -490,3 +490,11 @@ a.lien-interne { text-decoration: none; }
 @media (max-width: 900px) { .aide-liste { width: 160px; } .aide-corps { padding: 8px 18px 30px; } }
 .aide-page pre { margin: 0 0 14px; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--plate-border); border-radius: 10px; background: rgba(0, 0, 0, 0.3); }
 .aide-page pre code { padding: 0; border: 0; background: none; font-size: 12px; line-height: 1.55; white-space: pre; }
+
+/* Völva 0.12 : les chiffres de la campagne (Accueil). */
+.carte-chiffres .bloc-corps { display: flex; flex-direction: column; gap: 12px; }
+.carte-chiffres .recap-chiffres { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.table-chiffres { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.table-chiffres th { text-align: right; font-weight: 500; color: var(--muted); padding: 4px 8px; }
+.table-chiffres td { text-align: right; padding: 5px 8px; border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.table-chiffres th:first-child, .table-chiffres td:first-child { text-align: left; color: var(--text-strong); }
