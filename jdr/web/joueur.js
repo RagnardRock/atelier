@@ -221,9 +221,9 @@
   $('#envoyer').addEventListener('click', envoyerMessage);
   $('#message').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyerMessage(); });
   // Völva 0.8 : le lanceur de dés (plusieurs dés, bonus, avantage), et les dés qui roulent à l'écran.
-  $('#des').replaceWith(ComposeurDes.creer({ cle: `volva-des:${location.pathname}`, lancer: (f) => envoyer({ type: 'jet', nom: f, formule: f, mj: $('#au-mj').checked }) }));
   const piste = PisteDes.creer({ accent: '#a78bfa' });
   piste.actif = localStorage.getItem('volva-des-animes') !== '0';
+  $('#des').replaceWith(ComposeurDes.creer({ cle: `volva-des:${location.pathname}`, piste, lancer: (f) => envoyer({ type: 'jet', nom: f, formule: f, mj: $('#au-mj').checked }) }));
 
   // --- Initiative ---
   function majInitiative() {
@@ -308,7 +308,6 @@
   $('#btn-son').addEventListener('click', (ev) => ouvrirMenu(ev.currentTarget, [
     { icone: etat.muet ? 'unmute' : 'mute', libelle: etat.muet ? 'Remettre le son' : 'Couper le son', faire: () => { etat.muet = !etat.muet; localStorage.setItem('volva-muet', etat.muet ? '1' : '0'); majMusique(); } },
     ...[1, 0.6, 0.3].map((v) => ({ icone: 'unmute', coche: etat.volume === v, libelle: `Volume ${Math.round(v * 100)} %`, faire: () => { etat.volume = v; localStorage.setItem('volva-volume', String(v)); majMusique(); } })),
-    '-', { icone: 'symbol-event', coche: piste.actif, libelle: 'Dés animés', faire: () => { piste.actif = !piste.actif; localStorage.setItem('volva-des-animes', piste.actif ? '1' : '0'); } },
   ]));
 
   // --- Document montré par le MJ ---

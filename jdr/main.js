@@ -11,7 +11,7 @@
 // L'interface (renderer/) lit et écrit ces fichiers par les fonctions de preload.js. Tout chemin reçu de
 // l'interface est vérifié : on n'écrit jamais en dehors du dossier de la campagne ouverte.
 
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, screen, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
@@ -835,8 +835,11 @@ handle('window:blurSupported', async () => blurSupported());
 const WINDOW_ICON = path.join(__dirname, 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
 function createWindow(config) {
   const blur = wantsBlur(config);
+  // Jamais plus grande que l'écran (sinon ses bords sortent et on ne peut plus la tirer).
+  const ecran = screen.getPrimaryDisplay().workAreaSize;
   const win = new BrowserWindow({
-    width: 1600, height: 940, minWidth: 900, minHeight: 560,
+    width: Math.min(1600, ecran.width - 40), height: Math.min(940, ecran.height - 40), center: true,
+    minWidth: Math.min(900, ecran.width), minHeight: Math.min(560, ecran.height), resizable: true, movable: true,
     backgroundColor: blur ? '#00000000' : '#101014',
     ...(blur ? { backgroundMaterial: 'acrylic' } : {}),
     title: 'Völva',

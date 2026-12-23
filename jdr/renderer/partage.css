@@ -277,10 +277,13 @@ button.carac b { color: var(--text-strong); font-size: 14px; }
 
 /* Le lanceur de dés */
 .composeur-des { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 0; }
-.composeur-des .des { padding: 0; }
+.composeur-des .des { padding: 0; flex-wrap: nowrap; }
+.composeur-des .des .de { flex: 1 1 0; min-width: 0; padding: 0 2px; }
 .composeur-des .de { position: relative; }
 .composeur-des .de.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-strong); }
 .composeur-des .de .nb { margin-right: 2px; color: var(--accent); }
+.composeur-des .des .de.anime { flex: 0 0 28px; color: var(--muted); }
+.composeur-des .de.anime.on { border-color: var(--border); background: transparent; color: var(--accent); }
 .reglages-des { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .reglages-des .bonus { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
 .reglages-des .bonus span { min-width: 30px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
