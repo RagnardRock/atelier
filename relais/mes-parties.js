@@ -324,11 +324,11 @@
         el('span', {}, 'Créé ', el('b', {}, depuis(c.cree))),
         el('span', {}, el('b', {}, String(c.parties.length)), ` partie${c.parties.length > 1 ? 's' : ''}`)),
       el('div', { className: 'compte-grille' },
-        bloc('profil', 'Profil', 'L\'identifiant ou l\'e-mail servent à te connecter. Sans e-mail, un mot de passe oublié ne se retrouve pas.', profil),
-        bloc('cle', 'Mot de passe', 'Les autres appareils sont déconnectés quand il change.', motDePasse),
-        bloc('appareils', 'Appareils connectés', 'Un appareil reste connecté 4 mois. Déconnecte ceux que tu ne reconnais pas.', appareils),
-        bloc('archive', 'Parties retirées', 'Elles ne reviennent pas toutes seules. Rouvrir le lien du MJ, ou Remettre, les rajoute.', listeRetirees),
-        bloc('corbeille', 'Supprimer le compte', 'Ta liste disparaît du relais. Les parties restent ouvertes dans tes navigateurs, et tes MJ ne t\'oublient pas.', suppression))));
+        bloc('profil', 'Profil', '', profil),
+        bloc('cle', 'Mot de passe', '', motDePasse),
+        bloc('appareils', 'Appareils connectés', '', appareils),
+        bloc('archive', 'Parties retirées', '', listeRetirees),
+        bloc('corbeille', 'Supprimer le compte', '', suppression))));
   }
   function route() {
     if (!etat.compte) return;
