@@ -6,7 +6,8 @@
 //            grille: { taille, metres, x, y, visible, couleur, opacite },
 //            murs: [{ id, a: [x, y], b: [x, y], porte, ouverte, secrete }],
 //            pieces: [{ id, nom, points: [[x, y]…] }],
-//            decors: [{ id, media, x, y, l, h, calque ('decor'|'mj'), opacite }] }
+//            calques: [{ id, nom, place ('dessous'|'dessus' les pions), visible, mj, verrou }] (du bas vers le haut),
+//            decors: [{ id, media, x, y, l, h, calque (id d'un calque), opacite }] }
 // Scène  : { nom, carte, pions: [{ id, nom, fiche, image, couleur, x, y, taille, cache, calque, pv, pv_max, etats, aura }],
 //            brouillard: { actif, vision, revele: [idPiece], zones: [{ id, points }] },
 //            musique, notes: [id], documents: [fichier], initiative: { liste: [{ pion, valeur }], tour, actif } }
@@ -19,9 +20,35 @@ const Carte = (() => {
   const id = () => Math.random().toString(36).slice(2, 10);
   const couleur = (c, d) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? c : d);
 
+  // Völva 0.10.1 : les calques de la carte. « Décor » et « MJ seulement » existent toujours ; le MJ en ajoute.
+  // place : sous les pions (sol, objets) ou au-dessus (toits, feuillage) ; mj : jamais envoyé aux joueurs ;
+  // visible : décoché, personne ne le voit en séance (le MJ le voit en transparence) ; verrou : on ne le déplace plus.
+  const CALQUES_BASE = [{ id: 'decor', nom: 'Décor', place: 'dessous', visible: true, mj: false, verrou: false }, { id: 'mj', nom: 'MJ seulement', place: 'dessous', visible: true, mj: true, verrou: false }];
+  function normCalques(liste) {
+    const vus = new Set();
+    const out = (Array.isArray(liste) ? liste : []).slice(0, 30).map((k) => ({
+      id: /^[a-z0-9-]{1,20}$/.test(String(k?.id)) ? String(k.id) : id(), nom: txt(k?.nom || 'Calque', 40),
+      place: k?.place === 'dessus' ? 'dessus' : 'dessous', visible: k?.visible !== false, mj: Boolean(k?.mj), verrou: Boolean(k?.verrou),
+    })).filter((k) => !vus.has(k.id) && vus.add(k.id));
+    for (const b of CALQUES_BASE) if (!vus.has(b.id)) out[b.id === 'decor' ? 'unshift' : 'push']({ ...b });
+    const m = out.find((k) => k.id === 'mj'); if (m) m.mj = true;
+    return out;
+  }
+  // Les décors dans l'ordre où on les dessine : sous les pions, puis au-dessus ; dans un calque, l'ordre de la liste.
+  // pourJoueur : seulement ce qu'un joueur voit (calque visible et pas MJ).
+  function decorsRanges(carte, pourJoueur = false) {
+    const calques = carte.calques?.length ? carte.calques : CALQUES_BASE;
+    const out = { dessous: [], dessus: [] };
+    for (const k of calques) {
+      if (pourJoueur && (k.mj || !k.visible)) continue;
+      for (const o of carte.decors || []) if ((o.calque || 'decor') === k.id || (!calques.some((x) => x.id === o.calque) && k.id === 'decor')) out[k.place === 'dessus' ? 'dessus' : 'dessous'].push({ o, k });
+    }
+    return out;
+  }
   function normCarte(c) {
     const d = c && typeof c === 'object' ? c : {};
     const g = d.grille || {};
+    const calques = normCalques(d.calques);
     return {
       nom: txt(d.nom || 'Carte', 80),
       image: txt(d.image, 200),
@@ -30,9 +57,30 @@ const Carte = (() => {
       grille: { taille: Math.min(400, Math.max(8, nb(g.taille, 70))), metres: Math.max(0.1, nb(g.metres, 1.5)), x: nb(g.x), y: nb(g.y), visible: g.visible !== false, couleur: couleur(g.couleur, '#ffffff'), opacite: Math.min(1, Math.max(0, nb(g.opacite, 0.18))) },
       murs: (Array.isArray(d.murs) ? d.murs : []).slice(0, 5000).map((m) => ({ id: txt(m.id || id(), 20), a: point(m.a), b: point(m.b), porte: Boolean(m.porte), ouverte: Boolean(m.ouverte), secrete: Boolean(m.secrete) })),
       pieces: (Array.isArray(d.pieces) ? d.pieces : []).slice(0, 500).map((p) => ({ id: txt(p.id || id(), 20), nom: txt(p.nom || 'Pièce', 60), points: (Array.isArray(p.points) ? p.points : []).slice(0, 200).map(point) })).filter((p) => p.points.length >= 3),
-      decors: (Array.isArray(d.decors) ? d.decors : []).slice(0, 300).map((x) => ({ id: txt(x.id || id(), 20), media: txt(x.media, 200), x: nb(x.x), y: nb(x.y), l: Math.max(4, nb(x.l, 200)), h: Math.max(4, nb(x.h, 200)), calque: x.calque === 'mj' ? 'mj' : 'decor', opacite: Math.min(1, Math.max(0.05, nb(x.opacite, 1))) })),
+      calques,
+      decors: (Array.isArray(d.decors) ? d.decors : []).slice(0, 300).map((x) => ({ id: txt(x.id || id(), 20), media: txt(x.media, 200), x: nb(x.x), y: nb(x.y), l: Math.max(4, nb(x.l, 200)), h: Math.max(4, nb(x.h, 200)), calque: calques.some((k) => k.id === x.calque) ? x.calque : 'decor', opacite: Math.min(1, Math.max(0.05, nb(x.opacite, 1))) })),
       maj: nb(d.maj),
     };
+  }
+  // Völva 0.10.1 : changer la taille d'une carte. Tout suit : grille, murs, portes, pièces, décors, et dans
+  // les scènes de cette carte les pions et le brouillard. Les pions gardent leur taille en cases.
+  function redimensionner(carte, largeur, hauteur, scenes = []) {
+    const l = Math.max(1, Math.round(nb(largeur, carte.largeur))), h = Math.max(1, Math.round(nb(hauteur, carte.hauteur)));
+    const kx = l / carte.largeur, ky = h / carte.hauteur;
+    if (kx === 1 && ky === 1) return false;
+    const pt = (q) => [Math.round(q[0] * kx * 10) / 10, Math.round(q[1] * ky * 10) / 10];
+    carte.largeur = l; carte.hauteur = h;
+    const g = carte.grille;
+    g.taille = Math.min(400, Math.max(8, Math.round(g.taille * Math.sqrt(kx * ky) * 100) / 100));
+    g.x = Math.round(g.x * kx * 10) / 10; g.y = Math.round(g.y * ky * 10) / 10;
+    for (const m of carte.murs) { m.a = pt(m.a); m.b = pt(m.b); }
+    for (const p of carte.pieces) p.points = p.points.map(pt);
+    for (const o of carte.decors) { o.x = Math.round(o.x * kx); o.y = Math.round(o.y * ky); o.l = Math.max(4, Math.round(o.l * kx)); o.h = Math.max(4, Math.round(o.h * ky)); }
+    for (const s of scenes) {
+      for (const p of s.pions) { p.x = Math.round(p.x * kx * 10) / 10; p.y = Math.round(p.y * ky * 10) / 10; }
+      for (const z of s.brouillard?.zones || []) z.points = z.points.map(pt);
+    }
+    return true;
   }
   function normPion(p) {
     return {
@@ -154,7 +202,8 @@ const Carte = (() => {
     const ini = scene.initiative;
     return {
       nom: scene.nom,
-      carte: { image: carte.image, largeur: carte.largeur, hauteur: carte.hauteur, type: carte.type, grille: carte.grille, decors: carte.decors.filter((d) => d.calque !== 'mj') },
+      carte: { image: carte.image, largeur: carte.largeur, hauteur: carte.hauteur, type: carte.type, grille: carte.grille, decors: (() => { const r = decorsRanges(carte, true); const ok = new Set([...r.dessous, ...r.dessus].map(({ o }) => o)); return carte.decors.filter((o) => ok.has(o)); })(),
+        calques: (carte.calques || []).filter((k) => !k.mj && k.visible).map((k) => ({ id: k.id, place: k.place, visible: true, mj: false })) },
       pions,
       brouillard: zones === null ? null : { zones },
       initiative: ini.actif ? { actif: true, tour: ini.tour, round: ini.round, liste: ini.liste.map((x) => { const p = scene.pions.find((q) => q.id === x.pion); return p && visibles.has(p.id) ? { pion: p.id, nom: p.nom, valeur: x.valeur } : { pion: '', nom: '?', valeur: null }; }) } : null,
@@ -194,7 +243,7 @@ const Carte = (() => {
     return { seance: { ...seance, scenes: seance.scenes.filter((s) => seance.jouees.includes(s)) }, suivante: { ...suivante, scenes: [...restes, ...suivante.scenes.filter((s) => !restes.includes(s))] } };
   }
 
-  return { normCarte, normScene, normPion, normSeance, dansPolygone, polygoneVision, traverseMur, zonesVisibles, visibleDans, sante, vueJoueur, mediasDeVue, aligner, distance, distanceSegment, reporter, id };
+  return { normCarte, normCalques, redimensionner, decorsRanges, CALQUES_BASE, normScene, normPion, normSeance, dansPolygone, polygoneVision, traverseMur, zonesVisibles, visibleDans, sante, vueJoueur, mediasDeVue, aligner, distance, distanceSegment, reporter, id };
 })();
 
 if (typeof module !== 'undefined') module.exports = Carte;

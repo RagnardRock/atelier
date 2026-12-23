@@ -410,3 +410,26 @@ a.lien-interne { text-decoration: none; }
 .date-mini { color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
 #sep-detail:has(+ #detail[hidden]) { display: none; }
 @media (max-width: 1050px) { #sep-dossiers { display: none; } }
+
+/* --- Völva 0.10.1 : les calques d'une carte --- */
+.calques-carte { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.ligne-calque { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border: 1px solid transparent; border-radius: 8px; background: rgba(255, 255, 255, .025); cursor: pointer; }
+.ligne-calque:hover { border-color: var(--plate-border); }
+.ligne-calque.actif { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ligne-calque.masque .nom-calque, .ligne-calque.masque input { opacity: .5; }
+.ligne-calque input[type=text] { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border-color: transparent; background: transparent; }
+.ligne-calque input[type=text]:focus { border-color: var(--accent); background: rgba(0, 0, 0, .25); }
+.ligne-calque .nom-calque { flex: 1; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne-calque small { min-width: 16px; color: var(--muted); font-size: 11px; text-align: right; }
+.ligne-calque .icon-button { width: 24px; height: 24px; flex: none; }
+.ligne-calque .icon-button:not(.on):not(.inerte) { opacity: .45; }
+.ligne-calque .icon-button.on { color: var(--accent); }
+.ligne-calque .icon-button.inerte { color: var(--muted); cursor: default; }
+.calque-outils { display: none; }
+.ligne-calque:hover .calque-outils, .ligne-calque.actif .calque-outils { display: flex; }
+.calques-carte > .button { align-self: flex-start; margin-top: 3px; }
+.taille-carte .rangee { align-items: flex-end; }
+.taille-carte .rangee > .champ:last-child { flex: 0 0 64px; }
+.taille-carte .lien-taille { margin-bottom: 7px; flex: none; }
+.taille-carte .lien-taille.on { color: var(--accent); }
+.taille-carte .lien-taille:not(.on) { opacity: .4; }

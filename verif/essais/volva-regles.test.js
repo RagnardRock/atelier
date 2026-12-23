@@ -187,3 +187,23 @@ test('Völva : le suivi de campagne (quêtes, factions, calendrier) et ce qu\'en
   assert.equal(j.factions[0].etiquette, 'Alliée');
   assert.deepEqual([...j.evenements.map((e) => [e.texte, e.passe, e.dans])].map((x) => [...x]), [['Avant', true, -57], ['Foire', false, 1]]);
 });
+
+test('Völva : calques de la carte et changement de taille', () => {
+  const carte = C.normCarte({ largeur: 320, hauteur: 320, grille: { taille: 32 }, murs: [{ a: [160, 0], b: [160, 320] }],
+    calques: [{ id: 'toits', nom: 'Toits', place: 'dessus' }, { id: 'trappe', nom: 'Trappe', visible: false }, { id: 'notes', nom: 'Repères', mj: true }],
+    decors: [{ media: 'sol.png' }, { media: 'toit.png', calque: 'toits' }, { media: 'trappe.png', calque: 'trappe' }, { media: 'repere.png', calque: 'notes' }, { media: 'piege.png', calque: 'mj' }, { media: 'perdu.png', calque: 'inconnu' }] });
+  assert.deepEqual([...carte.calques.map((k) => k.id)], ['decor', 'toits', 'trappe', 'notes', 'mj']);
+  assert.equal(carte.decors[5].calque, 'decor', 'un calque inconnu ramène au Décor');
+  const v = C.vueJoueur(C.normScene({ brouillard: { actif: false } }), carte, []);
+  assert.deepEqual(v.carte.decors.map((d) => d.media), ['sol.png', 'toit.png', 'perdu.png'], 'ni calque masqué, ni calque MJ');
+  const r = C.decorsRanges(v.carte, true);
+  assert.deepEqual([...r.dessus.map(({ o }) => o.media)], ['toit.png'], 'les toits passent au-dessus des pions chez le joueur');
+  // Taille : ×1,5 ; tout suit.
+  const scene = C.normScene({ pions: [{ id: 'a', x: 48, y: 80 }], brouillard: { zones: [{ points: [[0, 0], [100, 0], [100, 100]] }] } });
+  assert.equal(C.redimensionner(carte, 480, 480, [scene]), true);
+  assert.equal(carte.grille.taille, 48);
+  assert.deepEqual([...carte.murs[0].a], [240, 0]);
+  assert.deepEqual([scene.pions[0].x, scene.pions[0].y], [72, 120]);
+  assert.deepEqual([...scene.brouillard.zones[0].points[1]], [150, 0]);
+  assert.equal(C.redimensionner(carte, 480, 480, [scene]), false, 'même taille : rien ne change');
+});
