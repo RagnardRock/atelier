@@ -213,14 +213,19 @@ handle('export:montrer', async (_e, chemin) => {
   else await shell.openPath(full);
 });
 
-// Ouvrir le dossier exporté dans Rune. Rune installé par Atelier est dans %LOCALAPPDATA%\Programs\Rune ;
-// lancé depuis le clone, on passe par npm start dans ide/.
-function trouverRune() {
-  const candidats = [];
-  if (process.env.LOCALAPPDATA) candidats.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'Rune', 'Rune.exe'));
-  candidats.push(path.join(os.homedir(), 'AppData', 'Local', 'Programs', 'Rune', 'Rune.exe'));
-  return candidats.find((c) => fsSync.existsSync(c)) || null;
+// Où un outil d'Atelier est installé : %LOCALAPPDATA%\Programs\<nom> (pour moi seulement), ou
+// C:\Program Files\<nom> (installé pour tous les utilisateurs).
+function exeInstalle(nom) {
+  const dossiers = [];
+  if (process.env.LOCALAPPDATA) dossiers.push(path.join(process.env.LOCALAPPDATA, 'Programs'));
+  dossiers.push(path.join(os.homedir(), 'AppData', 'Local', 'Programs'));
+  dossiers.push(...[process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean));
+  return dossiers.map((d) => path.join(d, nom, `${nom}.exe`)).find((c) => fsSync.existsSync(c)) || null;
 }
+
+// Ouvrir le dossier exporté dans Rune (installé par Atelier) ; lancé depuis le clone, on passe par
+// npm start dans ide/.
+const trouverRune = () => exeInstalle('Rune');
 handle('rune:ouvrir', async (_e, dossier) => {
   const full = path.resolve(String(dossier));
   const exe = trouverRune();
@@ -247,10 +252,7 @@ require('./bifrost').register({ handle, app, safeStorage, log });
 // L'image est écrite dans %APPDATA%\atelier-maquette\images\<id>.<ext>, Skald l'ouvre, et chaque fois
 // que tu l'enregistres dans Skald, Drög la reprend (surveillance du dossier, comme Brokk).
 function trouverOutil(nom, dossierClone) {
-  const candidats = [];
-  if (process.env.LOCALAPPDATA) candidats.push(path.join(process.env.LOCALAPPDATA, 'Programs', nom, `${nom}.exe`));
-  candidats.push(path.join(os.homedir(), 'AppData', 'Local', 'Programs', nom, `${nom}.exe`));
-  const exe = candidats.find((c) => fsSync.existsSync(c));
+  const exe = exeInstalle(nom);
   if (exe) return { exe, args: [] };
   const clone = path.join(__dirname, '..', dossierClone);
   if (!app.isPackaged && fsSync.existsSync(path.join(clone, 'node_modules', 'electron'))) {

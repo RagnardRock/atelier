@@ -332,9 +332,11 @@ handle('presse:reglages', async () => demarrerSurveillance());
 // Windows, à l'endroit que lit « Paramètres › Applications » :
 //   HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\<identifiant>
 // avec DisplayName (« Rune »), DisplayVersion (« 0.11.0 ») et InstallLocation (le dossier choisi).
-// On lit tout ce dossier du registre d'un coup avec la commande « reg query », puis on cherche
-// chaque outil par son nom. Si le registre ne dit rien, on regarde l'emplacement par défaut
-// (%LOCALAPPDATA%\Programs\<nom>).
+// Installé « pour tous les utilisateurs », l'outil s'inscrit plutôt dans HKLM (la machine), avec
+// WOW6432Node pour les programmes 32 bits, et va dans C:\Program Files.
+// On lit ces dossiers du registre d'un coup avec la commande « reg query », puis on cherche
+// chaque outil par son nom. Si le registre ne dit rien, on regarde les emplacements par défaut
+// (%LOCALAPPDATA%\Programs\<nom>, puis Program Files).
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -345,19 +347,29 @@ function run(command, args, options = {}) {
   });
 }
 
-async function readUninstallRegistry() {
-  if (process.platform !== 'win32') return [];
-  const out = await run('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s']).catch(() => '');
-  // Chaque programme est un bloc : une ligne « HKEY_CURRENT_USER\… » puis ses valeurs
-  // (« nom    REG_SZ    valeur »).
+const CLES_DESINSTALLATION = [
+  'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', // pour moi seulement
+  'HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', // pour tous les utilisateurs
+  'HKLM\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall', // idem, programmes 32 bits
+];
+
+// Découpe la sortie de « reg query … /s » : chaque programme est un bloc, une ligne « HKEY_… »
+// puis ses valeurs (« nom    REG_SZ    valeur »). pourTous : inscrit dans HKLM.
+function lireSortieRegistre(out) {
   const entries = [];
   let current = null;
   for (const line of out.split(/\r?\n/)) {
-    if (/^HKEY_/.test(line)) entries.push((current = {}));
+    if (/^HKEY_/.test(line)) entries.push((current = { pourTous: /^HKEY_LOCAL_MACHINE/.test(line) }));
     const m = current && line.match(/^\s+(\S+)\s+REG_\w+\s+(.*)$/);
     if (m) current[m[1]] = m[2].trim();
   }
   return entries;
+}
+
+async function readUninstallRegistry() {
+  if (process.platform !== 'win32') return [];
+  const sorties = await Promise.all(CLES_DESINSTALLATION.map((cle) => run('reg', ['query', cle, '/s']).catch(() => '')));
+  return sorties.flatMap(lireSortieRegistre);
 }
 
 // Version d'une app Electron installée, lue dans son package.json (si le registre ne la donne pas).
@@ -374,17 +386,32 @@ async function versionInFolder(folder) {
 // ATELIER_DOSSIER_OUTILS sert seulement aux tests, hors Windows.
 const defaultToolsFolder = () => process.env.ATELIER_DOSSIER_OUTILS || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs');
 
+// Installations « pour tous les utilisateurs » (C:\Program Files, et sa version 32 bits).
+// ATELIER_DOSSIER_OUTILS_TOUS sert seulement aux tests, hors Windows.
+const dossiersPourTous = () => process.env.ATELIER_DOSSIER_OUTILS_TOUS ? [process.env.ATELIER_DOSSIER_OUTILS_TOUS]
+  : process.platform === 'win32' ? [...new Set([process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean))] : [];
+
+// Les dossiers où chercher l'outil : ceux que donnent ses inscriptions dans le registre (pour moi
+// d'abord, puis pour tous), puis les emplacements par défaut. Chaque dossier garde l'inscription
+// qui va avec : elle donne la version et le désinstalleur.
+function dossiersCandidats(tool, registry) {
+  const candidats = [];
+  const entries = registry.filter((e) => e.DisplayName === tool.nom).sort((a, b) => a.pourTous - b.pourTous);
+  for (const entry of entries) {
+    if (entry.InstallLocation) candidats.push({ folder: entry.InstallLocation.replace(/^"|"$/g, ''), entry, exact: true });
+    if (entry.DisplayIcon) candidats.push({ folder: path.dirname(entry.DisplayIcon.replace(/^"|"$/g, '').replace(/,\d+$/, '')), entry });
+  }
+  candidats.push({ folder: path.join(defaultToolsFolder(), tool.nom), entry: entries.find((e) => !e.pourTous) || null, pourTous: false });
+  for (const dossier of dossiersPourTous()) candidats.push({ folder: path.join(dossier, tool.nom), entry: entries.find((e) => e.pourTous) || null, pourTous: true });
+  return candidats;
+}
+
 async function findInstalled(tool, registry) {
-  const entry = registry.find((e) => e.DisplayName === tool.nom);
-  const candidates = [];
-  if (entry?.InstallLocation) candidates.push(entry.InstallLocation.replace(/^"|"$/g, ''));
-  if (entry?.DisplayIcon) candidates.push(path.dirname(entry.DisplayIcon.replace(/^"|"$/g, '').replace(/,\d+$/, '')));
-  candidates.push(path.join(defaultToolsFolder(), tool.nom));
-  for (const folder of candidates) {
+  for (const { folder, entry, exact, pourTous } of dossiersCandidats(tool, registry)) {
     const exe = path.join(folder, tool.exe);
     if (!fsSync.existsSync(exe)) continue;
-    const version = (entry && folder === candidates[0] && entry.DisplayVersion) || (await versionInFolder(folder)) || entry?.DisplayVersion || null;
-    return { exe, folder, version };
+    const version = (exact && entry.DisplayVersion) || (await versionInFolder(folder)) || entry?.DisplayVersion || null;
+    return { exe, folder, version, entry, pourTous: entry ? entry.pourTous : pourTous };
   }
   return null;
 }
@@ -609,7 +636,9 @@ handle('outils:ouvert', async (_event, id) => {
 //    l'interface, puis on vérifie son empreinte : un fichier abîmé pendant le téléchargement est refusé.
 // 3. On le lance :
 //    - première installation : l'installeur s'ouvre normalement, tu choisis le dossier ;
-//    - mise à jour : en silence (/S), il remplace l'ancienne version au même endroit.
+//    - mise à jour : en silence (/S), il remplace l'ancienne version au même endroit. Installé pour
+//      tous les utilisateurs, l'installeur le voit tout seul et demande les droits d'administrateur
+//      (fenêtre de Windows) avant de remplacer Program Files.
 // 4. Quand l'installeur a fini, l'interface relit l'état des outils.
 const installing = new Set();
 const desinstallations = new Set(); // voir « Outils : désinstaller » plus bas
@@ -698,8 +727,10 @@ function decouperCommande(commande) {
   return { exe: m[1], args: m[2] ? m[2].split(/\s+/).filter(Boolean) : [] };
 }
 
-function commandeDesinstallation(tool, installed, registry) {
-  const entry = registry.find((e) => e.DisplayName === tool.nom);
+// Installé pour tous les utilisateurs : le désinstalleur demande lui-même les droits d'administrateur
+// (fenêtre de Windows « Voulez-vous autoriser… »).
+function commandeDesinstallation(tool, installed) {
+  const entry = installed.entry;
   if (entry?.QuietUninstallString) return decouperCommande(entry.QuietUninstallString);
   if (entry?.UninstallString) {
     const c = decouperCommande(entry.UninstallString);
@@ -707,7 +738,7 @@ function commandeDesinstallation(tool, installed, registry) {
     return c;
   }
   const exe = path.join(installed.folder, `Uninstall ${tool.nom}.exe`);
-  if (fsSync.existsSync(exe)) return { exe, args: ['/S'] };
+  if (fsSync.existsSync(exe)) return { exe, args: [installed.pourTous ? '/allusers' : '/currentuser', '/S'] };
   return null;
 }
 
@@ -717,7 +748,7 @@ handle('outils:desinstaller', async (_event, id) => {
   const registry = await readUninstallRegistry();
   const installed = await findInstalled(tool, registry);
   if (!installed) throw new Error(`${tool.nom} n'est pas installé`);
-  const commande = commandeDesinstallation(tool, installed, registry);
+  const commande = commandeDesinstallation(tool, installed);
   if (!commande) throw new Error(`Atelier ne trouve pas le désinstalleur de ${tool.nom}. Passe par « Paramètres › Applications » de Windows.`);
   desinstallations.add(id);
   const progress = (step) => sendToWindow('outils:progression', { id, step, percent: null });
