@@ -21,10 +21,22 @@
   --titlebar-height: 40px;
   --ui-font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
 }
+/* Le verre de l'Atelier (comme le hub, Rune et Skald) : deux halos, plaques translucides. */
+body.glass {
+  --plate: rgba(255, 255, 255, 0.035);
+  --plate-border: rgba(255, 255, 255, 0.08);
+  --border: rgba(255, 255, 255, 0.08);
+  --radius: 10px;
+}
 body.glass:not(.window-blur) {
   background:
-    radial-gradient(1100px 700px at 100% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 65%),
+    radial-gradient(1100px 700px at 0% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%),
+    radial-gradient(1000px 700px at 100% 100%, rgba(88, 101, 242, 0.14), transparent 65%),
     #101014;
+}
+body.glass .panneau, body.glass .tuile, body.glass .carte, body.glass .campagne, body.glass .seance-tete, body.glass #panneau, body.glass #sections {
+  backdrop-filter: blur(24px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 /* Champs */
