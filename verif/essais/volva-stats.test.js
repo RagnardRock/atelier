@@ -3,7 +3,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { charger } = require('../charger');
 
-test('Völva : stats (temps, jets, pas) et récap de fin de séance', () => {
+test('Völva : stats (temps, jets, dégâts) et récap de fin de séance', () => {
   const { Stats: S } = charger('jdr/renderer', ['stats.js']);
   const st = S.norm({ prep: -5, jours: { x: 'bidule' }, seances: { s1: { des: 'a' } }, joueurs: [] });
   assert.equal(st.prep, 0);
@@ -22,8 +22,9 @@ test('Völva : stats (temps, jets, pas) et récap de fin de séance', () => {
   S.jet(st, { seance: 's1', joueur: 'mj', des: d20(20), critique: 'critique' });
   // Avantage : seul le dé gardé compte.
   S.jet(st, { seance: 's1', joueur: 'bran', des: [{ faces: 20, valeurs: [3, 19], gardes: [false, true] }] });
-  S.pas(st, { seance: 's1', joueur: 'bran', metres: 4.5 });
-  S.pas(st, { seance: 's1', joueur: 'bran', metres: 1.5 });
+  S.degats(st, { seance: 's1', joueur: 'bran', n: 7 });
+  S.degats(st, { seance: 's1', joueur: 'bran', n: -3 });
+  S.degats(st, { seance: 's1', joueur: 'ael', n: 2 });
   assert.equal(st.des, 7 * 3 + 2);
   assert.equal(st.critiques, 2);
   assert.equal(st.joueurs.bran.d20, 4);
@@ -32,11 +33,11 @@ test('Völva : stats (temps, jets, pas) et récap de fin de séance', () => {
   assert.equal(r.chanceux.joueur, 'ael');
   assert.equal(r.malchanceux.joueur, 'bran');
   assert.equal(r.critique.joueur, 'ael');
-  assert.equal(r.joueurs.bran.metres, 6);
+  assert.equal(r.amoche.joueur, 'bran');
+  assert.equal(r.degats, 9);
   assert.ok(!('mj' in r.joueurs));
   const x = S.resume(r, (j) => ({ ael: 'Aël', bran: 'Bran' }[j]), 'Séance 3');
-  assert.equal(x.distinctions.map((d) => d.nom).join(), 'Aël,Bran,Aël');
-  assert.equal(S.metres(1530), '1,5 km');
+  assert.equal(x.distinctions.map((d) => d.nom).join(), 'Aël,Bran,Aël,Bran');
   assert.equal(S.recap(st, 'rien'), null);
   // Relu tel qu'écrit.
   assert.equal(JSON.stringify(S.norm(JSON.parse(JSON.stringify(st)))), JSON.stringify(st));

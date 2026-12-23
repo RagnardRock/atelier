@@ -603,7 +603,7 @@ const App = (() => {
     const lignesJoueurs = eq.filter((x) => st.joueurs[x.joueur]).map((x) => {
       const j = st.joueurs[x.joueur];
       const m = Stats.moyenne(j);
-      return el('tr', {}, el('td', {}, x.nom), el('td', {}, String(j.des)), el('td', {}, String(j.critiques)), el('td', {}, String(j.echecs)), el('td', {}, m === null ? '·' : (Math.round(m * 10) / 10).toLocaleString('fr-FR')), el('td', {}, Stats.metres(j.metres)));
+      return el('tr', {}, el('td', {}, x.nom), el('td', {}, String(j.des)), el('td', {}, String(j.critiques)), el('td', {}, String(j.echecs)), el('td', {}, m === null ? '·' : (Math.round(m * 10) / 10).toLocaleString('fr-FR')), el('td', {}, String(j.degats)));
     });
     const carteChiffres = st && (st.prep || st.joue || st.jets) ? el('section', { className: 'panneau carte-accueil carte-chiffres' },
       el('div', { className: 'panneau-tete' }, 'Statistiques'),
@@ -615,9 +615,9 @@ const App = (() => {
           chiffre(st.des, pl(st.des, 'dé')),
           chiffre(st.critiques, pl(st.critiques, 'critique')),
           chiffre(st.echecs, pl(st.echecs, 'échec')),
-          st.metres ? chiffre(Stats.metres(st.metres), 'parcourus') : ''),
+          st.degats ? chiffre(st.degats, `${pl(st.degats, 'dégât')} ${pl(st.degats, 'reçu')}`) : ''),
         lignesJoueurs.length ? el('table', { className: 'table-chiffres' },
-          el('thead', {}, el('tr', {}, ...['', 'Dés', 'Critiques', 'Échecs', 'Moy. d20', 'Parcourus'].map((t) => el('th', {}, t)))),
+          el('thead', {}, el('tr', {}, ...['', 'Dés', 'Critiques', 'Échecs', 'Moy. d20', 'Dégâts reçus'].map((t) => el('th', {}, t)))),
           el('tbody', {}, ...lignesJoueurs)) : '')) : '';
 
     // Les tableaux blancs : les derniers touchés (les tiens et ceux que les joueurs partagent).

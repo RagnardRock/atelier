@@ -114,13 +114,14 @@ Tout est noté avec l’heure : début et fin, scènes, jets, messages (les cach
 
 ## Récap de fin de séance
 
-Durée, dés lancés, critiques, échecs, mètres parcourus, puis les distinctions :
+Durée, dés lancés, critiques, échecs, dégâts reçus, puis les distinctions :
 
 | Distinction | Pour |
 |---|---|
 | Béni des dés | la meilleure moyenne au d20, 12 ou plus (3 jets au moins, 2 joueurs au moins) |
 | Dés maudits | la plus basse, 9 ou moins, 2 points sous la meilleure |
 | Roi du critique | le plus de critiques |
+| Souffre-douleur | le plus de dégâts reçus (PV de son personnage qui baissent) |
 
 Chaque joueur voit aussi ses propres chiffres. Le récap se rouvre depuis l’Accueil (**Récap**).
 

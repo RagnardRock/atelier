@@ -11,7 +11,7 @@ Le tableau de bord de la campagne :
 - nom et description, modifiables sur place ;
 - image de couverture (bouton image, choisie parmi les images de la bibliothèque) ;
 - prochaine séance (date, compte à rebours, Lancer ou Reprendre, Préparer) et dernière séance jouée (**Récap** la rouvre) ;
-- les **Statistiques** de la campagne : temps de préparation, temps de jeu, séances, dés, critiques, échecs, mètres parcourus, puis une ligne par joueur ;
+- les **Statistiques** de la campagne : temps de préparation, temps de jeu, séances, dés, critiques, échecs, dégâts reçus par les personnages, puis une ligne par joueur ;
 - l’équipe, avec un point vert pour qui est en ligne ;
 - les derniers tableaux blancs et le suivi (quêtes en cours, date du monde) ;
 - les éléments modifiés récemment et des boutons d’ajout.

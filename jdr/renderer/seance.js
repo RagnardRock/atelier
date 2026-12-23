@@ -291,11 +291,13 @@ const Seance = (() => {
       ctx.noterStats?.((st) => Stats.jet(st, { seance: S.seance.id, joueur: joueurDuClient(e.client), des: e.des, critique: e.critique }));
     }
   }
-  // Völva 0.12 : à qui compter un jet ou un pas (le joueur derrière un client, ou derrière un personnage).
+  // Völva 0.12 : à qui compter un jet (le joueur derrière un client).
   const joueurDuClient = (id) => (id && clientsListe().find((k) => k.id === id)?.joueur) || 'mj';
-  function noterPas(p, a, b, carte, joueur = equipe().find((x) => x.fiche && x.fiche === p.fiche)?.joueur) {
-    if (!S.seance || !joueur || !carte) return;
-    ctx.noterStats?.((st) => Stats.pas(st, { seance: S.seance.id, joueur, metres: Carte.distance(a, b, carte).metres }));
+  // Völva 0.12 : les PV d'un personnage joueur qui baissent, en séance.
+  function noterDegats(fiche, n) {
+    const joueur = fiche?.sorte === 'pj' && equipe().find((x) => x.fiche === fiche.id)?.joueur;
+    if (!S.seance || !joueur || !(n > 0)) return;
+    ctx.noterStats?.((st) => Stats.degats(st, { seance: S.seance.id, joueur, n }));
   }
   function contexteFiche(f, extra = {}) {
     return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
@@ -382,7 +384,7 @@ const Seance = (() => {
     const libre = ficheLibre();
     const faits = [];
     const noter = (nom, avant, apres) => { if (String(avant ?? '') !== String(apres ?? '')) faits.push(`${nom} ${avant ?? '—'} → ${apres ?? '—'}`); };
-    if ('pv' in d) { const v = nombreEntre(d.pv, -999, 9999, fiche.pv); noter('PV', fiche.pv, v); fiche.pv = v; }
+    if ('pv' in d) { const v = nombreEntre(d.pv, -999, 9999, fiche.pv); noter('PV', fiche.pv, v); noterDegats(fiche, (Number(fiche.pv) || 0) - v); fiche.pv = v; }
     for (const x of champs) {
       if (!d.valeurs || !(x.cle in d.valeurs) || x.modif !== 'joueur' || x.type === 'calcul' || x.visible === 'mj') continue;
       const avant = fiche.valeurs?.[x.cle];
@@ -447,6 +449,7 @@ const Seance = (() => {
   }
   // Changer une valeur d'une fiche (PV…) : la fiche est enregistrée, ses pions suivent, son joueur la reçoit.
   function changerFiche(fiche, champ, valeur) {
+    if (champ === 'pv') noterDegats(fiche, (Number(fiche.pv) || 0) - (Number(valeur) || 0));
     const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
     if (base) fiche[champ] = Number(valeur) || 0;
     else fiche.valeurs = { ...fiche.valeurs, [champ]: valeur };
@@ -479,7 +482,6 @@ const Seance = (() => {
         if (!p || !carte || !c.fiche || p.fiche !== c.fiche || p.cache) { envoyerA(c.id); break; }
         const x = Number(a.x), y = Number(a.y);
         if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > carte.largeur || y > carte.hauteur || Carte.traverseMur([p.x, p.y], [x, y], carte)) { envoyerA(c.id); break; }
-        noterPas(p, [p.x, p.y], [x, y], carte, c.joueur);
         p.x = x; p.y = y;
         ctx.sauverObjet('scenes', scene);
         if (scene === S.scene) dessiner();
@@ -870,7 +872,7 @@ const Seance = (() => {
   }
   function recapDe(seance) {
     const r = camp()?.stats && Stats.recap(camp().stats, seance.id);
-    if (!r || (!r.jets && !r.metres)) return null;
+    if (!r || (!r.jets && !r.degats)) return null;
     return { ...r, x: Stats.resume(r, (j) => equipe().find((m) => m.joueur === j)?.nom || '?', seance.nom) };
   }
   function montrerRecap(x) {
@@ -1089,7 +1091,6 @@ const Seance = (() => {
         const p = S.scene.pions.find((q) => q.id === id);
         if (!p) return;
         p.x = x0; p.y = y0; instantane(); p.x = x; p.y = y;
-        noterPas(p, [x0, y0], [x, y], carteDe(S.scene));
         changeScene();
       },
       double: (id) => { S.selection = [id]; S.onglet = 'fiche'; construire(); },
