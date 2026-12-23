@@ -11,13 +11,14 @@
 // L'interface (renderer/) lit et écrit ces fichiers par les fonctions de preload.js. Tout chemin reçu de
 // l'interface est vérifié : on n'écrit jamais en dehors du dossier de la campagne ouverte.
 
-const { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, net, protocol, shell } = require('electron');
 const { execFile, spawn } = require('node:child_process');
 const path = require('node:path');
 const os = require('node:os');
 const fs = require('node:fs/promises');
 const fsSync = require('node:fs');
 const { pathToFileURL } = require('node:url');
+const crypto = require('node:crypto');
 
 // Réglages et journal dans %APPDATA%\atelier-jdr (ou le dossier donné par VOLVA_DONNEES, pour les essais).
 app.setPath('userData', process.env.VOLVA_DONNEES || path.join(app.getPath('appData'), 'atelier-jdr'));
@@ -63,7 +64,8 @@ function dossierParDefaut() {
   if (process.platform === 'win32' && fsSync.existsSync('D:\\')) return 'D:\\Projets\\JdR';
   return path.join(app.getPath('documents'), 'JdR');
 }
-const DEFAULT_CONFIG = { accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '' };
+// relaisAdresse / relaisCle : le relais des séances en ligne (jamais écrit dans le code : saisi dans les Réglages).
+const DEFAULT_CONFIG = { accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '', relaisAdresse: '', relaisCle: '', portSeance: 7790 };
 async function readConfig() {
   let c;
   try { c = { ...DEFAULT_CONFIG, ...JSON.parse(await fs.readFile(configPath(), 'utf8')) }; } catch { c = { ...DEFAULT_CONFIG }; }
@@ -83,7 +85,7 @@ function modifierConfig(fn) {
 }
 handle('config:read', async () => readConfig());
 handle('config:write', async (_e, changes) => modifierConfig((c) => {
-  for (const k of ['accentColor', 'glass', 'windowBlur', 'dossierCampagnes']) if (k in changes) c[k] = changes[k];
+  for (const k of ['accentColor', 'glass', 'windowBlur', 'dossierCampagnes', 'relaisAdresse', 'relaisCle', 'portSeance']) if (k in changes) c[k] = changes[k];
 }));
 handle('app:version', async () => app.getVersion());
 
@@ -94,7 +96,9 @@ async function ecrireAtomique(chemin, texte) {
 }
 
 // --- Campagnes ---
-const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias'];
+const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias', 'cartes', 'scenes', 'seances'];
+// Les fichiers seuls d'une campagne (règles, modèle de fiche, macros).
+const FICHIERS_SEULS = ['regles', 'modeles', 'macros'];
 const ID = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
 let campagne = null; // le dossier de la campagne ouverte (le seul où l'on écrit)
 
@@ -190,6 +194,17 @@ handle('campagne:ouvrir', async (_e, dossier) => {
   const fiches = await lireDossier('fiches', '.json', async (p) => JSON.parse(await fs.readFile(p, 'utf8')));
   const tables = await lireDossier('tables', '.json', async (p) => JSON.parse(await fs.readFile(p, 'utf8')));
   const notes = await lireDossier('notes', '.md', async (p) => ({ texteBrut: await fs.readFile(p, 'utf8') }));
+  const json = async (p) => JSON.parse(await fs.readFile(p, 'utf8'));
+  const cartes = await lireDossier('cartes', '.json', json);
+  const scenes = await lireDossier('scenes', '.json', json);
+  const seances = await lireDossier('seances', '.json', json);
+  const seuls = {};
+  for (const f of FICHIERS_SEULS) seuls[f] = await lireJson(path.join(full, `${f}.json`), null);
+  // Un identifiant stable pour la campagne (sa salle fixe sur le relais, ses joueurs connus).
+  if (!/^[A-Za-z0-9_-]{16,32}$/.test(String(meta.id || ''))) {
+    meta.id = crypto.randomBytes(12).toString('base64url');
+    await ecrireAtomique(fichierCampagne(full), JSON.stringify(meta, null, 2));
+  }
   const rangement = await lireJson(path.join(full, 'medias', 'medias.json'), {});
   const medias = [];
   for (const f of await fs.readdir(path.join(full, 'medias')).catch(() => [])) {
@@ -198,7 +213,7 @@ handle('campagne:ouvrir', async (_e, dossier) => {
     if (!stat || !stat.isFile()) continue;
     medias.push({ fichier: f, taille: stat.size, maj: stat.mtimeMs, ...(rangement[f] || {}) });
   }
-  return { dossier: full, meta, fiches, tables, notes, medias };
+  return { dossier: full, meta, fiches, tables, notes, medias, cartes, scenes, seances, ...seuls };
 });
 
 handle('campagne:ecrireMeta', async (_e, meta) => {
@@ -210,7 +225,7 @@ function exigerCampagne() {
   if (!campagne) throw new Error('Aucune campagne ouverte');
 }
 // Le chemin d'un élément de la bibliothèque, toujours dans la campagne ouverte.
-const EXT = { fiches: '.json', tables: '.json', notes: '.md' };
+const EXT = { fiches: '.json', tables: '.json', notes: '.md', cartes: '.json', scenes: '.json', seances: '.json' };
 function cheminElement(sorte, id) {
   exigerCampagne();
   if (!EXT[sorte]) throw new Error(`Sorte inconnue : ${sorte}`);
@@ -224,6 +239,53 @@ handle('element:supprimer', async (_e, sorte, id) => {
   const p = cheminElement(sorte, id);
   if (fsSync.existsSync(p)) await shell.trashItem(p).catch(() => fs.rm(p));
 });
+
+handle('fichier:ecrire', async (_e, nom, texte) => {
+  exigerCampagne();
+  if (!FICHIERS_SEULS.includes(nom)) throw new Error(`Fichier refusé : ${nom}`);
+  await ecrireAtomique(path.join(campagne, `${nom}.json`), String(texte));
+});
+
+// --- La séance en ligne (serveur.js) ---
+const seance = require('./serveur').creer({
+  log,
+  versMj: (type, data) => { for (const win of BrowserWindow.getAllWindows()) win.webContents.send('seance:evenement', type, data); },
+  dossiers: {
+    web: path.join(__dirname, 'web'),
+    renderer: path.join(__dirname, 'renderer'),
+    commun: path.join(__dirname, 'commun'),
+    codicons: path.join(__dirname, 'node_modules', '@vscode', 'codicons', 'dist'),
+  },
+  cheminMedia: (f) => cheminMedia(f),
+  donnees: () => app.getPath('userData'),
+});
+// Le secret de la salle fixe d'une campagne sur le relais (gardé hors du dossier de la campagne).
+async function secretSalle(id) {
+  const p = path.join(app.getPath('userData'), 'salles.json');
+  const s = await lireJson(p, {}) || {};
+  if (!s[id]) { s[id] = crypto.randomBytes(24).toString('base64url'); await ecrireAtomique(p, JSON.stringify(s, null, 2)); }
+  return s[id];
+}
+handle('seance:ouvrir', async () => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  const config = await readConfig();
+  return seance.ouvrir({ campagne: { id: meta.id, nom: meta.nom }, port: config.portSeance });
+});
+handle('seance:relais', async () => {
+  const config = await readConfig();
+  if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne l\'adresse de ton relais dans les Réglages de Völva.');
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  return seance.relais.ouvrir({ adresse: config.relaisAdresse, cle: config.relaisCle, secretCampagne: await secretSalle(meta.id) });
+});
+handle('seance:fermer', async () => seance.fermer());
+handle('presse-papiers:ecrire', async (_e, texte) => clipboard.writeText(String(texte).slice(0, 2000)));
+handle('seance:etat', async () => seance.etat());
+handle('seance:accepter', async (_e, id, oui, fiche) => seance.accepter(id, oui, fiche));
+handle('seance:attribuer', async (_e, id, fiche) => seance.attribuer(id, fiche));
+handle('seance:oublier', async (_e, jeton) => seance.oublier(String(jeton)));
+ipcMain.on('seance:envoyer', (_e, id, sorte, objet) => { try { seance.envoyer(String(id), String(sorte), objet); } catch (err) { log('ERREUR', `Séance : ${err.message}`); } });
+ipcMain.on('seance:permettre', (_e, id, fichiers) => seance.permettre(String(id), Array.isArray(fichiers) ? fichiers : []));
 
 // --- Médias ---
 const SORTES_MEDIA = {
@@ -468,4 +530,5 @@ if (!app.requestSingleInstanceLock()) {
     createWindow(config);
   });
   app.on('window-all-closed', () => app.quit());
+  app.on('before-quit', () => seance.fermer());
 }

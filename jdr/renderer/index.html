@@ -4,10 +4,11 @@
   <meta charset="utf-8">
   <!-- Sécurité : seuls les scripts locaux s'exécutent. Les médias de la campagne passent par volva-media:. -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: volva-media:; media-src volva-media:">
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: volva-media:; media-src volva-media: blob:">
   <title>Völva</title>
   <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
   <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="partage.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="glass">
@@ -20,7 +21,7 @@
       <kbd>Ctrl+K</kbd>
     </label>
     <div class="title-actions">
-      <button id="btn-seance" class="button small primary" hidden disabled title="La séance en ligne arrive avec Völva 0.4"><i class="codicon codicon-play"></i> Lancer la séance</button>
+      <button id="btn-seance" class="button small primary" hidden title="Lancer la prochaine séance (ou reprendre celle en cours)"><i class="codicon codicon-play"></i> Lancer la séance</button>
       <button id="btn-reglages" class="icon-button" title="Réglages de Völva (Ctrl+,)"><i class="codicon codicon-gear"></i></button>
       <button id="btn-update" class="icon-button" title="Chercher et installer la dernière version de Völva"><i class="codicon codicon-cloud-download"></i></button>
     </div>
@@ -47,6 +48,11 @@
     <nav id="sections" class="panneau" aria-label="Sections">
       <button data-vue="accueil" class="section"><i class="codicon codicon-home"></i>Accueil</button>
       <button data-vue="biblio" class="section"><i class="codicon codicon-library"></i>Bibliothèque</button>
+      <button data-vue="seances" class="section"><i class="codicon codicon-calendar"></i>Séances</button>
+      <button data-vue="cartes" class="section"><i class="codicon codicon-map"></i>Cartes</button>
+      <button data-vue="regles" class="section"><i class="codicon codicon-law"></i>Règles</button>
+      <button data-vue="macros" class="section"><i class="codicon codicon-symbol-event"></i>Macros</button>
+      <button data-vue="joueurs" class="section"><i class="codicon codicon-organization"></i>Joueurs</button>
       <span class="spacer"></span>
       <button id="btn-dossier" class="section discret" title="Ouvrir le dossier de la campagne dans l'explorateur"><i class="codicon codicon-folder-opened"></i>Dossier</button>
       <button id="btn-fermer" class="section discret" title="Revenir à la liste des campagnes"><i class="codicon codicon-arrow-left"></i>Campagnes</button>
@@ -70,7 +76,15 @@
       </div>
       <aside id="detail" class="panneau" hidden></aside>
     </section>
+    <section id="vue-seances" class="vue" hidden></section>
+    <section id="vue-cartes" class="vue" hidden></section>
+    <section id="vue-regles" class="vue" hidden></section>
+    <section id="vue-macros" class="vue" hidden></section>
+    <section id="vue-joueurs" class="vue" hidden></section>
   </main>
+
+  <!-- La séance en cours (vue du MJ) -->
+  <main id="seance-vue" hidden></main>
 
   <div id="modal-root"></div>
 
@@ -79,6 +93,17 @@
   <script src="../commun/dialogues.js"></script>
   <script src="biblio.js"></script>
   <script src="exemple.js"></script>
+  <script src="formules.js"></script>
+  <script src="regles.js"></script>
+  <script src="macros.js"></script>
+  <script src="carte.js"></script>
+  <script src="plateau.js"></script>
+  <script src="hub-regles.js"></script>
+  <script src="hub-macros.js"></script>
+  <script src="hub-cartes.js"></script>
+  <script src="hub-seances.js"></script>
+  <script src="hub-joueurs.js"></script>
+  <script src="seance.js"></script>
   <script src="app.js"></script>
   <script src="../commun/mise-a-jour.js" data-api="volva" data-nom="Völva"></script>
 </body>

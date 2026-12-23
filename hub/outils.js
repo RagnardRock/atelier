@@ -150,7 +150,7 @@ const OUTILS = [
     nom: 'Volva', // sans accent : c'est aussi le nom de l'installeur et celui inscrit dans Windows
     affiche: 'Völva',
     glyphe: 'ᚹ',
-    description: 'JdR sur table : hub de campagne du MJ (fiches, notes, médias, tables aléatoires)',
+    description: 'JdR sur table : hub de campagne du MJ et séance en ligne (cartes, brouillard, macros)',
     prefixe: 'volva-v',
     exe: 'Volva.exe',
     icone: 'volva.svg',

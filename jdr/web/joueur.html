@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self'; connect-src 'self'">
+  <title>{{CAMPAGNE}} · Völva</title>
+  <link rel="icon" href="r/volva.svg">
+  <link rel="stylesheet" href="codicons/codicon.css">
+  <link rel="stylesheet" href="r/socle.css">
+  <link rel="stylesheet" href="r/partage.css">
+  <link rel="stylesheet" href="web/joueur.css">
+</head>
+<body class="glass joueur">
+  <header id="tete">
+    <span class="marque"><img src="r/volva.svg" alt="">{{CAMPAGNE}}</span>
+    <span id="scene-nom"></span>
+    <span class="spacer"></span>
+    <span id="statut" class="statut"><span class="point"></span><span id="statut-texte">Hors ligne</span></span>
+    <button id="btn-son" class="icon-button" title="Son"><i class="codicon codicon-unmute"></i></button>
+  </header>
+
+  <!-- Rejoindre -->
+  <section id="ecran-rejoindre" class="ecran-centre">
+    <img class="logo-grand" src="r/volva.svg" alt="">
+    <h1>{{CAMPAGNE}}</h1>
+    <p class="aide">Écris ton prénom pour rejoindre la table. La première fois, ton MJ t'accepte ; ensuite tu reviens tout seul.</p>
+    <form id="form-rejoindre" class="rangee">
+      <input id="nom" type="text" maxlength="24" placeholder="Ton prénom" autocomplete="nickname" required>
+      <button class="button primary" type="submit"><i class="codicon codicon-arrow-right"></i> Rejoindre</button>
+    </form>
+    <p id="msg-rejoindre" class="msg-erreur"></p>
+  </section>
+
+  <section id="ecran-attente" class="ecran-centre" hidden>
+    <div class="sablier"><i class="codicon codicon-loading codicon-modifier-spin"></i></div>
+    <h2>Ton MJ doit t'accepter…</h2>
+    <p class="aide">Garde cette page ouverte.</p>
+  </section>
+
+  <!-- La table -->
+  <main id="table" hidden>
+    <div id="zone-carte">
+      <div id="sans-scene" class="ecran-centre" hidden>
+        <i class="codicon codicon-calendar"></i>
+        <h2 id="sans-scene-titre">La séance n'a pas commencé</h2>
+        <p class="aide" id="sans-scene-texte">Tu peux déjà regarder ta fiche, ou créer ton personnage.</p>
+      </div>
+      <div id="outils" class="barre-outils flottante" hidden>
+        <button class="icon-button on" data-outil="main" title="Déplacer mon pion et la vue"><i class="codicon codicon-move"></i></button>
+        <button class="icon-button" data-outil="regle" title="Mesurer"><i class="codicon codicon-arrow-both"></i></button>
+        <button class="icon-button" data-outil="ping" title="Signaler un endroit"><i class="codicon codicon-location"></i></button>
+        <span class="sep"></span>
+        <button class="icon-button" id="btn-moi" title="Aller à mon pion"><i class="codicon codicon-target"></i></button>
+        <button class="icon-button" id="btn-centrer" title="Tout voir"><i class="codicon codicon-screen-full"></i></button>
+      </div>
+      <div id="tour" class="tour" hidden>C'est ton tour !</div>
+    </div>
+    <aside id="panneau">
+      <nav class="onglets">
+        <button data-onglet="fiche" class="on" title="Ma fiche"><i class="codicon codicon-person"></i><span>Fiche</span></button>
+        <button data-onglet="chat" title="Chat et dés"><i class="codicon codicon-comment-discussion"></i><span>Chat</span></button>
+        <button data-onglet="initiative" title="Initiative"><i class="codicon codicon-list-ordered"></i><span>Tour</span></button>
+      </nav>
+      <div id="onglet-fiche" class="onglet defile"></div>
+      <div id="onglet-chat" class="onglet" hidden>
+        <div id="chat" class="defile chat"></div>
+        <div class="des" id="des"></div>
+        <div class="saisie"><input id="message" type="text" placeholder="Message, ou /r 1d20+3" maxlength="1000"><button id="envoyer" class="icon-button" title="Envoyer"><i class="codicon codicon-send"></i></button></div>
+        <label class="champ case petit"><input id="au-mj" type="checkbox"><span>Seulement au MJ</span></label>
+      </div>
+      <div id="onglet-initiative" class="onglet defile" hidden></div>
+    </aside>
+  </main>
+
+  <!-- Un document montré par le MJ -->
+  <div id="document" class="voile" hidden>
+    <div class="cadre-document">
+      <div class="tete-document"><b id="document-nom"></b><button class="icon-button" id="document-fermer" title="Fermer"><i class="codicon codicon-close"></i></button></div>
+      <div id="document-corps"></div>
+    </div>
+  </div>
+  <!-- Une question d'une macro -->
+  <div id="question" class="voile" hidden>
+    <div class="cadre-question">
+      <b id="question-titre"></b>
+      <p id="question-texte"></p>
+      <div id="question-reponses" class="ajouts"></div>
+    </div>
+  </div>
+  <div id="notifs"></div>
+  <audio id="musique" preload="auto"></audio>
+
+  <script src="r/base.js"></script>
+  <script src="r/formules.js"></script>
+  <script src="r/carte.js"></script>
+  <script src="r/plateau.js"></script>
+  <script src="web/joueur.js"></script>
+</body>
+</html>

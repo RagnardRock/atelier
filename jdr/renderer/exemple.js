@@ -26,7 +26,27 @@ const Exemple = (() => {
       table('Butin', 'La crypte', [['{2d10} pièces d\'argent', 3], 'Une potion de soins', 'Une dague ornée (25 po)', 'Un parchemin illisible', 'La clé de bronze']),
       table('Noms de villageois', 'Brumeval', ['Ingrid', 'Bjorn', 'Sigrid', 'Ulf', 'Astrid', 'Leif', 'Gunnhild', 'Eirik']),
     ];
-    return { fiches, notes, tables };
+    // Deux macros pour tous, une séance prête (ajoute-lui une scène avec ta carte).
+    const macros = [
+      { nom: 'Attaque (avec choix)', icone: 'flame', joueurs: true, blocs: [
+        { type: 'choix', question: 'Comment attaques-tu ?', options: [
+          { libelle: 'Normalement', blocs: [{ type: 'jet', libelle: 'Attaque', formule: '1d20 + @mod_for + @maitrise', variable: 'attaque' }] },
+          { libelle: 'Avec avantage', blocs: [{ type: 'jet', libelle: 'Attaque (avantage)', formule: '2d20kh1 + @mod_for + @maitrise', variable: 'attaque' }] },
+        ] },
+        { type: 'nombre', question: 'CA de la cible ?', variable: 'ca_cible', defaut: '13' },
+        { type: 'si', condition: '@attaque >= @ca_cible', alors: [
+          { type: 'jet', libelle: 'Dégâts', formule: '1d8 + @mod_for', variable: 'degats' },
+          { type: 'annonce', texte: '@nom touche et inflige @degats dégâts.' },
+        ], sinon: [{ type: 'annonce', texte: '@nom rate son attaque.' }] },
+      ] },
+      { nom: 'Potion de soins', icone: 'heart', joueurs: true, blocs: [
+        { type: 'jet', libelle: 'Soins', formule: '2d4 + 2', variable: 'soin' },
+        { type: 'fiche', champ: 'pv', operation: 'ajouter', formule: '@soin' },
+        { type: 'annonce', texte: '@nom boit une potion et récupère @soin PV.' },
+      ] },
+    ];
+    const seances = [{ nom: 'Séance 1 : Brumeval', notes: 'Arrivée au village, rencontre avec Mère Ysolde, première descente dans la crypte.' }];
+    return { fiches, notes, tables, macros, seances };
   }
   return { contenu };
 })();

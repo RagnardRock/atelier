@@ -18,6 +18,90 @@ const App = (() => {
   const erreur = (err) => notify(cleanError(err), 'error');
   const urlMedia = (fichier) => `volva-media://campagne/${encodeURIComponent(fichier)}`;
 
+  // --- Ce que les sections (hub-*.js) utilisent ---
+  // Les fichiers seuls (regles.json, modeles.json, macros.json), écrits un instant après le dernier changement.
+  function sauverFichier(nom) {
+    ecrire(`fichier:${nom}`, () => {
+      const camp = etat.camp;
+      if (!camp) return;
+      const valeur = nom === 'macros' ? { macros: camp.macros } : camp[nom];
+      api.ecrireFichier(nom, JSON.stringify(valeur, null, 2)).catch(erreur);
+    });
+  }
+  // Les cartes, scènes et séances : un fichier .json chacune.
+  function sauverObjet(sorte, objet, tout = false) {
+    objet.maj = Date.now();
+    const action = () => { const { id, ...d } = objet; api.ecrireElement(sorte, id, JSON.stringify(d, null, 2)).catch(erreur); };
+    if (tout) action(); else ecrire(`${sorte}:${objet.id}`, action);
+  }
+  async function nouvelObjet(sorte, objet) {
+    const id = B.uid(objet.nom || sorte, new Set(etat.camp[sorte].map((x) => x.id)));
+    const o = { ...objet, id, maj: Date.now() };
+    etat.camp[sorte].push(o);
+    const { id: _, ...d } = o;
+    await api.ecrireElement(sorte, id, JSON.stringify(d, null, 2));
+    return o;
+  }
+  async function supprimerObjet(sorte, objet) {
+    const liste = etat.camp[sorte];
+    const i = liste.indexOf(objet);
+    if (i >= 0) liste.splice(i, 1);
+    await api.supprimerElement(sorte, objet.id);
+  }
+  const trouverTable = (nom) => etat.camp.tables.find((t) => B.sansAccents(t.nom).toLowerCase() === B.sansAccents(String(nom)).toLowerCase()) || null;
+  // Lancer une macro dans le hub (essai) : les questions passent par des fenêtres ; la fiche n'est
+  // changée que si appliquer est vrai (en séance).
+  async function executerMacro(macro, fiche, { appliquer = false, demanderChoix, demanderNombre, modifierFiche } = {}) {
+    const camp = etat.camp;
+    const copie = fiche ? structuredClone(fiche) : { nom: 'Sans fiche', sorte: 'pj' };
+    const vars = () => Regles.contexte(copie, camp.regles, camp.modeles, { nom: copie.nom });
+    return Macros.executer(macro, {
+      variable: (n) => vars().variable(n),
+      demanderChoix: demanderChoix || (async (question, libelles) => {
+        const r = await Dialogs.ask(macro.nom, question, [...libelles.map((l, i) => ({ label: l, value: i, primary: i === 0 })), { label: 'Arrêter', value: -1 }]);
+        return r === undefined || r === null ? -1 : Number(r);
+      }),
+      demanderNombre: demanderNombre || (async (question, defaut) => {
+        const v = await Dialogs.form({ title: macro.nom, okLabel: 'Continuer', fields: [{ key: 'n', label: question, type: 'number', value: defaut }] });
+        return v ? Number(v.n) : null;
+      }),
+      tirerTable: (nom) => { const t = trouverTable(nom); return t ? B.tirer(t, camp.tables).texte : null; },
+      modifierFiche: async (champ, operation, valeur) => {
+        const ecrireDans = (f) => {
+          const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
+          const avant = base ? Number(f[champ]) || 0 : Number(f.valeurs?.[champ]) || 0;
+          const apres = operation === 'fixer' ? valeur : avant + valeur;
+          if (base) f[champ] = apres; else f.valeurs = { ...f.valeurs, [champ]: apres };
+        };
+        ecrireDans(copie);
+        if (modifierFiche) await modifierFiche(champ, operation, valeur);
+        else if (appliquer && fiche) { ecrireDans(fiche); const e = trouver(`fiches:${fiche.id}`); if (e) sauver(e); }
+      },
+    });
+  }
+  // Lancer une formule pour une fiche (bouton d'un jet).
+  function lancerFormule(nom, formule, fiche) {
+    try {
+      const camp = etat.camp;
+      const r = Formules.evaluer(formule, { variable: (n) => Regles.contexte(fiche || {}, camp.regles, camp.modeles, { nom: fiche?.nom || '' }).variable(n) });
+      notify(`${fiche ? `${fiche.nom} · ` : ''}${nom} : ${Formules.joli(r.total)}  (${r.detail})`, 'info', 6000);
+      return r;
+    } catch (err) { notify(`${nom} : ${err.message}`, 'error'); return null; }
+  }
+  const ctx = {
+    etat, api, erreur, urlMedia,
+    get rafraichir() { return rafraichir; },
+    get champ() { return champ; },
+    sauverFichier, sauverObjet, nouvelObjet, supprimerObjet, executerMacro, lancerFormule, trouverTable,
+    ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
+    importerFaits: (r) => importer(Promise.resolve(r)),
+    sauverFiche: (f) => { const e = trouver(`fiches:${f.id}`); if (e) sauver(e); },
+    ajouterFiche: (objet) => ajouter('fiches', objet, false),
+    nouvelleScene: (carte, seance) => VueSeances.nouvelleScene(ctx, carte, seance),
+    lancerSeance: (seance) => Seance.lancer(seance, ctx),
+    aller: (vue) => { etat.vue = vue; rafraichir(); },
+  };
+
   // =========================================================================
   // Campagnes
   // =========================================================================
@@ -52,10 +136,14 @@ const App = (() => {
   }
 
   async function remplirExemple() {
-    const { fiches, notes, tables } = Exemple.contenu();
+    const { fiches, notes, tables, macros, seances } = Exemple.contenu();
     for (const f of fiches) await ajouter('fiches', f, false);
     for (const n of notes) await ajouter('notes', n, false);
     for (const t of tables) await ajouter('tables', t, false);
+    const ids = new Set();
+    etat.camp.macros = macros.map((m) => { const id = B.uid(m.nom, ids); ids.add(id); return { ...Macros.norm(m), id }; });
+    sauverFichier('macros');
+    for (const s of seances) await nouvelObjet('seances', Carte.normSeance(s));
     etat.camp.meta.dossiers = ['Brumeval', 'La crypte', 'Personnages joueurs', 'Ambiances'];
     await api.ecrireMeta(etat.camp.meta);
     rafraichir();
@@ -72,6 +160,13 @@ const App = (() => {
       tables: c.tables.map((t) => ({ ...B.normTable(t), id: t.id })),
       medias: c.medias.map((m) => ({ ...m, dossier: B.dossier(m.dossier), tags: B.tags(m.tags), visible: m.visible === 'tous' ? 'tous' : 'mj' })),
     };
+    const camp = etat.camp;
+    camp.regles = Regles.norm(c.regles || Regles.modele5e());
+    camp.modeles = Regles.normModeles(c.modeles || Regles.modeleFichesVide(), camp.regles);
+    camp.macros = (Array.isArray(c.macros?.macros) ? c.macros.macros : []).map((m) => ({ ...Macros.norm(m), id: Macros.norm(m).id || B.uid(m.nom || 'macro') }));
+    camp.cartes = (c.cartes || []).map((x) => ({ ...Carte.normCarte(x), id: x.id }));
+    camp.scenes = (c.scenes || []).map((x) => ({ ...Carte.normScene(x), id: x.id }));
+    camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
     Object.assign(etat, { vue: 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
     $('#recherche').value = '';
     $('#accueil').hidden = true;
@@ -255,11 +350,14 @@ const App = (() => {
     if (!etat.camp) return;
     $('#camp-titre').textContent = etat.camp.meta.nom;
     for (const b of $$('#sections [data-vue]')) b.classList.toggle('on', b.dataset.vue === etat.vue);
-    $('#vue-accueil').hidden = etat.vue !== 'accueil';
-    $('#vue-biblio').hidden = etat.vue !== 'biblio';
+    for (const v of $$('#hub > .vue')) v.hidden = v.id !== `vue-${etat.vue}`;
     if (etat.vue === 'accueil') vueAccueil();
-    else vueBiblio();
+    else if (etat.vue === 'biblio') vueBiblio();
+    else if (SECTIONS[etat.vue]) SECTIONS[etat.vue].rendre($(`#vue-${etat.vue}`), ctx);
   }
+
+  // Les sections dans leurs propres fichiers (hub-*.js).
+  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, joueurs: VueJoueurs };
 
   // --- Accueil de la campagne ---
   function vueAccueil() {
@@ -477,17 +575,72 @@ const App = (() => {
     corps.append(el('div', { className: 'rangee portrait-rangee' }, portrait,
       champ('Image', choix(e, 'image', [['', '(aucune)'], ...images.map((m) => [m.fichier, B.nomMedia(m)])], () => { dessinerPortrait(); rafraichir(); }))));
     if (f.carac) {
+      // Les caractéristiques viennent des règles de la campagne (FOR, DEX… ou les tiennes).
+      const regles = etat.camp.regles;
       const caracs = el('div', { className: 'caracs' });
-      for (const [k, libelle] of B.CARACS) {
-        const m = el('small', {}, B.signe(B.mod(f.carac[k])));
-        const i = el('input', { type: 'number', value: f.carac[k], min: 1, max: 30, 'aria-label': libelle });
-        i.addEventListener('input', () => { f.carac[k] = Number(i.value) || 0; m.textContent = B.signe(B.mod(f.carac[k])); sauver(e); });
-        caracs.append(el('label', { className: 'carac' }, el('span', {}, libelle), i, m));
+      const mods = [];
+      const majMods = () => { const v = Regles.contexte(f, regles, etat.camp.modeles); for (const [k, m] of mods) { try { const x = v.variable(`mod_${k}`); m.textContent = x === undefined ? '' : B.signe(x); } catch { m.textContent = ''; } } };
+      for (const c of regles.caracs) {
+        if (!(c.cle in f.carac)) f.carac[c.cle] = 10;
+        const m = el('small', {});
+        mods.push([c.cle, m]);
+        const i = el('input', { type: 'number', value: f.carac[c.cle], min: 0, max: 99, 'aria-label': c.nom, title: `${c.nom} (@${c.cle})` });
+        i.addEventListener('input', () => { f.carac[c.cle] = Number(i.value) || 0; majMods(); sauver(e); majCalculees(); });
+        caracs.append(el('label', { className: 'carac' }, el('span', {}, c.court), i, m));
       }
-      corps.append(el('div', { className: 'sous-titre' }, 'Caractéristiques'), caracs);
+      caracs.style.gridTemplateColumns = `repeat(${Math.min(6, Math.max(1, regles.caracs.length))}, minmax(0, 1fr))`;
+      majMods();
+      if (regles.caracs.length) corps.append(el('div', { className: 'sous-titre' }, 'Caractéristiques'), caracs);
       corps.append(el('div', { className: 'rangee quatre' },
         champ('PV', entree(e, 'pv', { type: 'number' })), champ('PV max', entree(e, 'pv_max', { type: 'number' })),
         champ('CA', entree(e, 'ca', { type: 'number' })), champ('Vitesse (m)', entree(e, 'vitesse', { type: 'number' }))));
+      // Les champs du modèle de fiche (Santé mentale, Destin…), rangés par bloc.
+      const champsModele = Regles.champsPour(etat.camp.modeles, f.sorte);
+      const blocs = new Map();
+      for (const c of champsModele) { const k = c.bloc || 'Champs de la campagne'; if (!blocs.has(k)) blocs.set(k, []); blocs.get(k).push(c); }
+      for (const [titre, liste] of blocs) {
+        const grille = el('div', { className: 'champs-fiche' });
+        for (const c of liste) {
+          const val = f.valeurs[c.cle] ?? c.defaut;
+          let ctrl;
+          if (c.type === 'calcul') { ctrl = el('output', { className: 'valeur-calculee' }); ctrl.dataset.calcul = c.cle; }
+          else if (c.type === 'case') { ctrl = el('input', { type: 'checkbox', checked: Number(val) === 1 }); ctrl.addEventListener('change', () => { f.valeurs[c.cle] = ctrl.checked ? 1 : 0; sauver(e); majCalculees(); }); }
+          else if (c.type === 'texte') { ctrl = el('input', { type: 'text', value: val }); ctrl.addEventListener('input', () => { f.valeurs[c.cle] = ctrl.value; sauver(e); }); }
+          else {
+            ctrl = el('input', { type: 'number', value: Number(val) || 0 });
+            ctrl.addEventListener('input', () => { f.valeurs[c.cle] = Number(ctrl.value) || 0; sauver(e); majCalculees(); });
+            if (c.type === 'jauge') {
+              const max = el('output', { className: 'valeur-calculee' }); max.dataset.calcul = `${c.cle}_max`;
+              ctrl = el('span', { className: 'jauge' }, ctrl, el('span', {}, '/'), max);
+            }
+          }
+          grille.append(champ(c.nom, ctrl, c.visible === 'mj' ? 'MJ seulement' : ''));
+        }
+        corps.append(el('div', { className: 'sous-titre' }, titre), grille);
+      }
+      // Les variables calculées des règles (repliées).
+      const calc = el('div', { className: 'calculees' });
+      corps.append(el('details', { className: 'replie' }, el('summary', {}, 'Valeurs calculées'), calc));
+      function majCalculees() {
+        const v = Regles.contexte(f, regles, etat.camp.modeles);
+        for (const o of $$('[data-calcul]', corps)) { try { o.textContent = Formules.joli(v.variable(o.dataset.calcul)); } catch (err) { o.textContent = '⚠'; o.title = err.message; } }
+        calc.replaceChildren(...Regles.calculees(f, regles, etat.camp.modeles).map((l) => el('div', { className: 'valeur' }, el('span', {}, l.nom), el('code', {}, `@${l.cle}`), el('b', { title: l.erreur || '' }, l.erreur ? '⚠' : Formules.joli(l.valeur)))));
+      }
+      // Les macros de la fiche et de la campagne, et les jets des règles.
+      const macros = etat.camp.macros.filter((m) => m.fiche === f.id || !m.fiche);
+      corps.append(el('div', { className: 'sous-titre' }, 'Macros et jets'), el('div', { className: 'boutons-macros' },
+        ...macros.map((m) => el('button', { className: `button small${m.fiche ? ' primary' : ''}`, title: m.fiche ? 'Macro de cette fiche' : 'Macro de la campagne', onclick: async () => {
+          try {
+            const r = await executerMacro(m, f);
+            for (const x of r.sorties) notify(x.sorte === 'jet' ? `${m.nom} · ${x.texte} : ${Formules.joli(x.total)}  (${x.detail})` : `${m.nom} · ${x.texte}`, 'info', 6000);
+          } catch (err) { notify(`${m.nom} : ${err.message}`, 'error'); }
+        } }, ico(m.icone), m.nom)),
+        ...regles.jets.slice(0, 3).map((j) => el('button', { className: 'button small', onclick: () => lancerFormule(j.nom, j.formule, f) }, ico('symbol-event'), j.nom)),
+        el('button', { className: 'button small', title: 'Créer une macro pour cette fiche', onclick: () => {
+          const m = { ...Macros.norm(Macros.simple(`Attaque de ${f.nom}`, '1d20 + @mod_for + @maitrise')), id: B.uid('macro', new Set(etat.camp.macros.map((x) => x.id))), fiche: f.id };
+          etat.camp.macros.push(m); sauverFichier('macros'); VueMacros.sel = m.id; etat.vue = 'macros'; rafraichir();
+        } }, ico('add'), 'Macro')));
+      majCalculees();
     }
     const notes = el('textarea', { value: f.notes || '', rows: 7, placeholder: f.sorte === 'monstre' ? 'Attaques, capacités, tactique…' : 'Ce qu\'il faut savoir…' });
     notes.addEventListener('input', () => { f.notes = notes.value; sauver(e); });
@@ -628,6 +781,7 @@ const App = (() => {
 
   function clavier(ev) {
     if (Dialogs.isOpen()) return;
+    if (Seance.enCours && !$('#seance-vue').hidden) { Seance.clavier(ev); return; }
     const ctrl = ev.ctrlKey || ev.metaKey;
     const saisie = ev.target.closest('input, textarea, select, [contenteditable]');
     if (ctrl && ev.key === ',') { ev.preventDefault(); reglages(); return; }
@@ -666,7 +820,10 @@ const App = (() => {
         { key: 'glass', label: 'Verre dépoli (glassmorphism)', type: 'checkbox', value: config.glass !== false },
         { key: 'windowBlur', label: blurOk ? 'Flou de Windows 11 derrière la fenêtre' : 'Flou de Windows 11 (non disponible ici)', type: 'checkbox', value: Boolean(config.windowBlur) },
         { key: 'dossierCampagnes', label: 'Dossier des campagnes', type: 'text', value: config.dossierCampagnes },
-        { type: 'info', text: `Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.\n\nVölva ${version}.` },
+        { type: 'info', text: 'Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.' },
+        { key: 'relaisAdresse', label: 'Relais des séances en ligne (adresse)', type: 'text', value: config.relaisAdresse || '' },
+        { key: 'relaisCle', label: 'Clé du relais (si ton relais en demande une)', type: 'text', value: config.relaisCle || '' },
+        { type: 'info', text: `Le relais (relais/ dans l'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».\n\nVölva ${version}.` },
       ],
       onInput(values, f) {
         if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
@@ -674,9 +831,25 @@ const App = (() => {
         document.body.classList.toggle('glass', values.glass);
       },
     });
-    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes }) : config;
+    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim(), relaisCle: v.relaisCle.trim() }) : config;
     if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
     if (!etat.camp) listeCampagnes().catch(erreur);
+  }
+
+  // « Lancer la séance » : reprendre celle en cours, sinon la prochaine séance prévue (ou en choisir une).
+  async function boutonSeance() {
+    if (!etat.camp) return;
+    if (Seance.enCours) { Seance.reprendre(); return; }
+    const prevues = etat.camp.seances.filter((s) => s.etat !== 'terminee').sort((a, b) => String(a.date || '9').localeCompare(String(b.date || '9')));
+    if (!prevues.length) {
+      const s = await nouvelObjet('seances', Carte.normSeance({ nom: `Séance ${etat.camp.seances.length + 1}` }));
+      VueSeances.selSeance = s.id; VueSeances.selScene = null;
+      etat.vue = 'seances'; rafraichir();
+      notify('Une séance est créée : ajoute-lui des scènes, puis « Lancer ».', 'info', 6000);
+      return;
+    }
+    const enCours = prevues.find((s) => s.etat === 'en_cours');
+    await Seance.lancer(enCours || prevues[0], ctx);
   }
 
   async function init() {
@@ -704,6 +877,8 @@ const App = (() => {
       if (etat.vue !== 'biblio') etat.vue = 'biblio';
       rafraichir();
     });
+    $('#btn-seance').addEventListener('click', () => boutonSeance().catch(erreur));
+    Seance.init(ctx);
     document.addEventListener('keydown', clavier);
     window.addEventListener('beforeunload', () => ecrire.maintenant());
     brancherDepot();

@@ -68,7 +68,14 @@ const Biblio = (() => {
     const sorte = SORTES[f.sorte] && SORTES[f.sorte].groupe === 'fiches' ? f.sorte : 'pnj';
     const base = ficheVide(sorte);
     const n = { ...base, ...f, sorte, nom: String(f.nom || base.nom), dossier: dossier(f.dossier), tags: tags(f.tags), visible: f.visible === 'tous' ? 'tous' : 'mj' };
-    if (base.carac) n.carac = Object.fromEntries(CARACS.map(([k]) => [k, nombre(f.carac && f.carac[k], 10)]));
+    // Les caractéristiques : les six de base, plus celles que les règles de la campagne ajoutent.
+    if (base.carac) {
+      const autres = Object.keys((f.carac && typeof f.carac === 'object') ? f.carac : {}).filter((k) => /^[a-z0-9_]{1,40}$/.test(k));
+      n.carac = Object.fromEntries([...new Set([...CARACS.map(([k]) => k), ...autres])].map((k) => [k, nombre(f.carac && f.carac[k], 10)]));
+    }
+    // Les champs du modèle de fiche de la campagne (Santé mentale, Destin…) : { cle: valeur }.
+    n.valeurs = f.valeurs && typeof f.valeurs === 'object' && !Array.isArray(f.valeurs) ? { ...f.valeurs } : {};
+    n.etats = Array.isArray(f.etats) ? f.etats.map(String).slice(0, 30) : [];
     for (const k of ['pv', 'pv_max', 'ca', 'vitesse', 'niveau', 'nombre']) if (k in base) n[k] = nombre(n[k], base[k]);
     n.maj = nombre(f.maj, 0);
     return n;

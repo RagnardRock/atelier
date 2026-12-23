@@ -1,0 +1,952 @@
+// Völva : la séance, côté MJ. C'est elle qui fait autorité : elle garde l'état de la scène, valide
+// chaque geste des joueurs, et envoie à chacun (par serveur.js) seulement ce qu'il a le droit de voir.
+//
+// Elle tourne aussi sans séance lancée : « l'accueil des joueurs » (section Joueurs) laisse les joueurs
+// se connecter avant, voir leur fiche, ou créer leur personnage pour que le MJ le valide.
+
+const Seance = (() => {
+  let ctx = null;
+  const S = {
+    ouvert: false, reseau: null, // l'état du serveur (liens, joueurs, demandes)
+    seance: null, scene: null, // la séance et la scène jouées (null hors séance)
+    sceneDe: {}, // clientId → sceneId : un joueur envoyé ailleurs que le groupe
+    chat: [], musique: { fichier: '', joue: false, position: 0, depuis: 0, volume: 0.8, boucle: true },
+    document: null, gabarits: [], regles: {}, // regles : de → { a, b, couleur }
+    annuler: [], refaire: [],
+    selection: [], outil: 'main', optionsOutil: {}, onglet: 'chat', cacheJets: false,
+    questions: new Map(), // qid → { resoudre, client }
+    recherche: '',
+  };
+  const api = window.volva;
+  let plateau = null, zonePlateau = null, audio = null;
+  const camp = () => ctx.etat.camp;
+  const carteDe = (scene) => (scene ? camp().cartes.find((c) => c.id === scene.carte) || null : null);
+  const clientsListe = () => (S.reseau?.clients || []);
+  const client = (id) => clientsListe().find((c) => c.id === id) || null;
+  const ficheDe = (id) => camp().fiches.find((f) => f.id === id) || null;
+  const nomCourt = (t, n = 60) => String(t || '').slice(0, n);
+
+  // =========================================================================
+  // Le serveur
+  // =========================================================================
+  async function ouvrirServeur() {
+    if (!S.ouvert) { S.reseau = await api.seanceOuvrir(); S.ouvert = true; }
+    return S.reseau;
+  }
+  async function fermerServeur() {
+    await api.seanceFermer().catch(() => {});
+    S.ouvert = false;
+    S.reseau = null;
+  }
+  async function ouvrirRelais() {
+    await ouvrirServeur();
+    const r = await api.seanceRelais();
+    notify(r.fixe ? 'Lien de la campagne ouvert sur le relais (le même à chaque séance).' : 'Lien ouvert sur le relais.', 'success');
+    S.reseau = await api.seanceEtat();
+    majVues();
+    return r;
+  }
+  function brancher() {
+    api.onSeance((type, data) => {
+      try {
+        if (type === 'etat') {
+          const avant = new Set((S.reseau?.attente || []).map((a) => a.id));
+          S.reseau = data;
+          S.ouvert = data.ouvert;
+          for (const a of data.attente) if (!avant.has(a.id)) notify(`${a.nom} demande à rejoindre la partie.`, 'info', 8000, [{ label: 'Voir', run: () => { if (S.seance) S.onglet = 'joueurs'; else ctx.aller('joueurs'); majVues(); } }]);
+          // Un joueur connu sans fiche : la fiche PJ qui porte son nom de joueur lui revient.
+          for (const c of data.clients) if (!c.fiche) {
+            const f = camp()?.fiches.find((x) => x.sorte === 'pj' && x.joueur && x.joueur.toLowerCase() === c.nom.toLowerCase() && !data.clients.some((o) => o.fiche === x.id));
+            if (f) api.seanceAttribuer(c.id, f.id).catch(() => {});
+          }
+          majVues();
+          envoyerTout();
+        } else if (type === 'arrivee') {
+          journal('info', '', `${data.nom} rejoint la partie.`);
+          setTimeout(() => envoyerA(data.id, true), 50);
+        } else if (type === 'depart') {
+          const c = client(data.id);
+          if (c && S.seance) journal('info', '', `${c.nom} a perdu la connexion.`);
+        } else if (type === 'action') action(data).catch((err) => console.error(err));
+        else if (type === 'relais' && data.perdu) notify('Le relais ne répond plus : Völva essaie de revenir.', 'warning', 8000);
+      } catch (err) { console.error(err); }
+    });
+  }
+
+  // =========================================================================
+  // Ce que chaque joueur reçoit
+  // =========================================================================
+  function sceneDuClient(id) {
+    const autre = S.sceneDe[id] && camp().scenes.find((s) => s.id === S.sceneDe[id]);
+    return autre || S.scene;
+  }
+  // La vue partagée : la vision vient des pions des PJ (le groupe voit ce que voit chacun de ses membres).
+  function pionsQuiVoient(scene) {
+    return scene.pions.filter((p) => !p.cache && p.calque !== 'mj' && ficheDe(p.fiche)?.sorte === 'pj');
+  }
+  function vuePour(c) {
+    const scene = sceneDuClient(c.id);
+    const carte = carteDe(scene);
+    if (!scene || !carte) return null;
+    const v = Carte.vueJoueur(scene, carte, c.fiche ? [c.fiche] : [], { pionsQuiVoient: pionsQuiVoient(scene), etats: camp().regles.etats });
+    v.gabarits = scene === S.scene ? S.gabarits : [];
+    v.regles = scene === S.scene ? Object.values(S.regles) : [];
+    return v;
+  }
+  function fichePour(c) {
+    const f = ficheDe(c.fiche);
+    if (!f) return null;
+    const regles = camp().regles, modeles = camp().modeles;
+    const ctxv = Regles.contexte(f, regles, modeles, { nom: f.nom });
+    const val = (k) => { try { return ctxv.variable(k); } catch { return null; } };
+    const champs = Regles.champsPour(modeles, f.sorte).filter((x) => x.visible !== 'mj').map((x) => ({ cle: x.cle, nom: x.nom, type: x.type, modif: x.modif, bloc: x.bloc, valeur: val(x.cle), max: x.type === 'jauge' ? val(`${x.cle}_max`) : null }));
+    return {
+      id: f.id, nom: f.nom, sorte: f.sorte, classe: f.classe || '', niveau: f.niveau || 1, image: f.image || '', resume: f.resume || '', notes: f.notes || '',
+      pv: f.pv, pv_max: f.pv_max, ca: f.ca, vitesse: f.vitesse,
+      caracs: regles.caracs.map((x) => ({ cle: x.cle, court: x.court, nom: x.nom, valeur: f.carac?.[x.cle] ?? 10, mod: val(`mod_${x.cle}`) })),
+      champs,
+      calculees: Regles.calculees(f, regles, modeles).filter((x) => !x.erreur).map((x) => ({ cle: x.cle, nom: x.nom, valeur: x.valeur })),
+      macros: camp().macros.filter((m) => m.joueurs && (!m.fiche || m.fiche === f.id)).map((m) => ({ id: m.id, nom: m.nom, icone: m.icone, perso: Boolean(m.fiche) })),
+      jets: regles.jets.map((j) => ({ nom: j.nom, formule: j.formule })),
+      etats: (S.scene?.pions.find((p) => p.fiche === f.id)?.etats) || [],
+    };
+  }
+  const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id));
+  function etatJeu(c) {
+    const props = (camp().meta.propositions || []).filter((p) => p.client === c.id || p.nom.toLowerCase() === c.nom.toLowerCase());
+    return {
+      campagne: camp().meta.nom, enSeance: Boolean(S.seance), seance: S.seance?.nom || '', scene: sceneDuClient(c.id)?.nom || '',
+      creation: !c.fiche ? { caracs: camp().regles.caracs, proposition: props.length > 0 } : null,
+      tour: S.scene?.initiative.actif ? actifInitiative()?.fiche === c.fiche && Boolean(c.fiche) : false,
+    };
+  }
+  function permissions(c, vue) {
+    const f = [...(vue ? Carte.mediasDeVue(vue) : [])];
+    if (S.musique.fichier) f.push(S.musique.fichier);
+    if (S.document) f.push(S.document.fichier);
+    const fiche = ficheDe(c.fiche);
+    if (fiche?.image) f.push(fiche.image);
+    api.seancePermettre(c.id, f);
+  }
+  // Envoyer à un joueur tout ce qu'il doit avoir (à l'arrivée), ou seulement la vue.
+  function envoyerA(id, tout = false) {
+    const c = client(id);
+    if (!c || !camp()) return;
+    const vue = vuePour(c);
+    permissions(c, vue);
+    api.seanceEnvoyer(id, 'etat_jeu', etatJeu(c));
+    api.seanceEnvoyer(id, 'vue', vue);
+    api.seanceEnvoyer(id, 'fiche', fichePour(c));
+    if (tout) {
+      api.seanceEnvoyer(id, 'chat', { entrees: chatPour(c).slice(-150) });
+      api.seanceEnvoyer(id, 'musique', S.musique);
+      api.seanceEnvoyer(id, 'document', S.document);
+    }
+  }
+  let minuterieEnvoi = null;
+  // Toute la table change : chacun reçoit sa vue (groupé : au plus toutes les 60 ms).
+  function envoyerTout() {
+    if (minuterieEnvoi) return;
+    minuterieEnvoi = setTimeout(() => { minuterieEnvoi = null; for (const c of clientsListe()) if (c.connecte) envoyerA(c.id); }, 60);
+  }
+
+  // =========================================================================
+  // Chat, jets, journal
+  // =========================================================================
+  function journal(sorte, de, texte, detail = '') {
+    if (!S.seance) return;
+    S.seance.journal.push({ t: Date.now(), sorte, de, texte: nomCourt(texte, 2000), detail: nomCourt(detail, 600), pour: '' });
+    if (S.seance.journal.length > 3000) S.seance.journal.splice(0, S.seance.journal.length - 3000);
+    ctx.sauverObjet('seances', S.seance);
+    if (S.onglet === 'journal') majPanneau();
+  }
+  function dire(entree) {
+    const e = { id: Carte.id(), t: Date.now(), pour: 'tous', ...entree };
+    S.chat.push(e);
+    if (S.chat.length > 500) S.chat.shift();
+    for (const c of clientsListe()) if (c.connecte && (e.pour === 'tous' || e.pour === c.id || e.client === c.id)) api.seanceEnvoyer(c.id, 'chat+', e);
+    if (S.seance && e.pour !== 'mj') journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte, e.detail || '');
+    else if (S.seance) journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, `(caché) ${e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte}`, e.detail || '');
+    if (S.onglet === 'chat') majPanneau();
+    else if (S.seance) $('#seance-onglets [data-onglet=chat]')?.classList.add('nouveau');
+  }
+  function contexteFiche(f, extra = {}) {
+    return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
+  }
+  // Un jet : « /r 1d20+3 », une formule de la fiche, ou un jet des règles.
+  function lancer(formule, { nom = '', fiche = null, de = 'MJ', client: cl = '', pour = 'tous' } = {}) {
+    try {
+      const v = contexteFiche(fiche);
+      const r = Formules.evaluer(formule, { variable: (n) => v.variable(n) });
+      dire({ sorte: 'jet', de, client: cl, texte: nom || formule, total: r.total, detail: r.detail, critique: Formules.naturel(r), pour });
+      return r;
+    } catch (err) {
+      if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${nom || formule} : ${err.message}` });
+      else notify(`${nom || formule} : ${err.message}`, 'error');
+      return null;
+    }
+  }
+  function texteChat(texte, { de, fiche, client: cl = '', pourMj = false }) {
+    const t = String(texte || '').trim().slice(0, 1000);
+    if (!t) return;
+    const m = /^\/(r|roll|j|jet)\s+(.+)$/i.exec(t);
+    if (m) { lancer(m[2], { fiche, de, client: cl, pour: pourMj ? 'mj' : 'tous' }); return; }
+    const mj = /^\/(mj|gm)\s+(.+)$/i.exec(t);
+    if (mj) { dire({ sorte: 'chat', de, client: cl, texte: mj[2], pour: 'mj' }); return; }
+    dire({ sorte: 'chat', de, client: cl, texte: t, pour: pourMj ? 'mj' : 'tous' });
+  }
+  // Une macro, lancée par le MJ (sur le pion choisi) ou par un joueur (sur sa fiche).
+  async function macro(m, { fiche, pion = null, de, client: cl = '' }) {
+    const demander = (q) => new Promise((resoudre) => {
+      const qid = Carte.id();
+      const temps = setTimeout(() => { S.questions.delete(qid); resoudre(null); }, 120e3);
+      S.questions.set(qid, { client: cl, resoudre: (v) => { clearTimeout(temps); S.questions.delete(qid); resoudre(v); } });
+      api.seanceEnvoyer(cl, 'question', { qid, titre: m.nom, ...q });
+    });
+    try {
+      const r = await ctx.executerMacro(m, fiche, {
+        appliquer: true,
+        ...(cl ? { demanderChoix: (question, options) => demander({ question, options }), demanderNombre: (question, defaut) => demander({ question, nombre: defaut }) } : {}),
+        modifierFiche: async (champ, operation, valeur) => {
+          instantane();
+          const cible = pion && (!fiche || ficheDe(fiche.id)?.sorte !== 'pj') ? pion : null;
+          if (cible && (champ === 'pv' || champ === 'pv_max')) {
+            const avant = Number(cible[champ]) || 0;
+            cible[champ] = operation === 'fixer' ? valeur : avant + valeur;
+          } else if (fiche) {
+            changerFiche(fiche, champ, operation === 'fixer' ? valeur : (Number(champ in fiche ? fiche[champ] : fiche.valeurs?.[champ]) || 0) + valeur);
+          }
+          changeScene();
+        },
+      });
+      for (const x of r.sorties) {
+        if (x.sorte === 'jet') dire({ sorte: 'jet', de, client: cl, texte: `${m.nom} · ${x.texte}`, total: x.total, detail: x.detail, critique: x.critique, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
+        else dire({ sorte: x.sorte === 'fiche' ? 'info' : 'chat', de, client: cl, texte: x.texte, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
+      }
+    } catch (err) {
+      if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${m.nom} : ${err.message}` }); else notify(`${m.nom} : ${err.message}`, 'error');
+    }
+  }
+  // Changer une valeur d'une fiche (PV…) : la fiche est enregistrée, ses pions suivent, son joueur la reçoit.
+  function changerFiche(fiche, champ, valeur) {
+    const base = ['pv', 'pv_max', 'ca', 'vitesse', 'niveau'].includes(champ);
+    if (base) fiche[champ] = Number(valeur) || 0;
+    else fiche.valeurs = { ...fiche.valeurs, [champ]: valeur };
+    ctx.sauverFiche(fiche);
+    if (fiche.sorte === 'pj' && (champ === 'pv' || champ === 'pv_max')) for (const s of camp().scenes) for (const p of s.pions) if (p.fiche === fiche.id) { p[champ] = fiche[champ]; }
+    for (const c of clientsListe()) if (c.fiche === fiche.id && c.connecte) api.seanceEnvoyer(c.id, 'fiche', fichePour(c));
+  }
+
+  // =========================================================================
+  // Les actions des joueurs (tout est vérifié ici)
+  // =========================================================================
+  async function action(a) {
+    const c = client(a.client);
+    if (!c || !camp()) return;
+    const fiche = ficheDe(c.fiche);
+    const de = fiche ? `${fiche.nom}` : c.nom;
+    const scene = sceneDuClient(c.id);
+    switch (a.type) {
+      case 'chat': texteChat(a.texte, { de, fiche, client: c.id, pourMj: Boolean(a.mj) }); break;
+      case 'jet': if (typeof a.formule === 'string') lancer(a.formule.slice(0, 200), { nom: nomCourt(a.nom, 80), fiche, de, client: c.id, pour: a.mj ? 'mj' : 'tous' }); break;
+      case 'macro': {
+        const m = camp().macros.find((x) => x.id === a.id && x.joueurs && (!x.fiche || x.fiche === c.fiche));
+        if (m) await macro(m, { fiche, de, client: c.id });
+        break;
+      }
+      case 'reponse': { const q = S.questions.get(String(a.qid)); if (q && q.client === c.id) q.resoudre(a.valeur === null ? null : Number(a.valeur)); break; }
+      case 'deplacer': {
+        const p = scene?.pions.find((x) => x.id === a.pion);
+        const carte = carteDe(scene);
+        if (!p || !carte || !c.fiche || p.fiche !== c.fiche || p.cache) { envoyerA(c.id); break; }
+        const x = Number(a.x), y = Number(a.y);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x > carte.largeur || y > carte.hauteur || Carte.traverseMur([p.x, p.y], [x, y], carte)) { envoyerA(c.id); break; }
+        p.x = x; p.y = y;
+        ctx.sauverObjet('scenes', scene);
+        if (scene === S.scene) dessiner();
+        envoyerTout();
+        break;
+      }
+      case 'ping': if (Number.isFinite(Number(a.x)) && Number.isFinite(Number(a.y))) ping(Number(a.x), Number(a.y), '#38bdf8', c.id); break;
+      case 'regle': {
+        if (a.fin) delete S.regles[c.id];
+        else if (Array.isArray(a.a) && Array.isArray(a.b)) S.regles[c.id] = { a: a.a.slice(0, 2).map(Number), b: a.b.slice(0, 2).map(Number), couleur: '#38bdf8' };
+        dessiner(); envoyerReglesBientot();
+        break;
+      }
+      case 'fiche': {
+        if (!fiche) break;
+        const ch = Regles.champsPour(camp().modeles, fiche.sorte).find((x) => x.cle === a.champ);
+        if (a.champ === 'pv' || (ch && ch.modif === 'joueur' && ch.type !== 'calcul')) {
+          const v = ch?.type === 'texte' ? String(a.valeur ?? '').slice(0, 200) : Number(a.valeur);
+          if (ch?.type !== 'texte' && !Number.isFinite(v)) break;
+          changerFiche(fiche, a.champ, v);
+          if (S.scene) { dessiner(); envoyerTout(); }
+          majPanneau();
+        }
+        break;
+      }
+      case 'creer_fiche': {
+        if (c.fiche) break;
+        const d = a.fiche && typeof a.fiche === 'object' ? a.fiche : {};
+        const props = camp().meta.propositions || (camp().meta.propositions = []);
+        if (props.filter((p) => p.client === c.id).length >= 3) break;
+        const carac = {};
+        for (const x of camp().regles.caracs) carac[x.cle] = Math.max(0, Math.min(99, Number(d.carac?.[x.cle]) || 10));
+        props.push({ id: Carte.id(), client: c.id, nom: c.nom, t: Date.now(), fiche: { sorte: 'pj', nom: nomCourt(d.nom, 60) || `Personnage de ${c.nom}`, classe: nomCourt(d.classe, 60), niveau: Math.max(1, Math.min(30, Number(d.niveau) || 1)), carac, pv: Number(d.pv_max) || 10, pv_max: Number(d.pv_max) || 10, ca: Number(d.ca) || 10, notes: nomCourt(d.notes, 4000), joueur: c.nom } });
+        await api.ecrireMeta(camp().meta);
+        notify(`${c.nom} propose son personnage : à valider dans Joueurs.`, 'info', 8000);
+        envoyerA(c.id);
+        majVues();
+        break;
+      }
+      default: break;
+    }
+  }
+  let minuterieRegles = null;
+  function envoyerReglesBientot() { if (!minuterieRegles) minuterieRegles = setTimeout(() => { minuterieRegles = null; envoyerTout(); }, 80); }
+  function ping(x, y, couleur = '#facc15', sauf = '') {
+    plateau?.ping(x, y, couleur);
+    for (const c of clientsListe()) if (c.connecte && c.id !== sauf && sceneDuClient(c.id) === S.scene) api.seanceEnvoyer(c.id, 'ping', { x, y, couleur });
+    if (sauf) api.seanceEnvoyer(sauf, 'ping', { x, y, couleur });
+  }
+
+  // Valider une proposition de personnage : une vraie fiche, donnée au joueur.
+  async function validerProposition(p, oui) {
+    const props = camp().meta.propositions || [];
+    props.splice(props.indexOf(p), 1);
+    if (oui) {
+      const cle = await ctx.ajouterFiche({ ...p.fiche, dossier: 'Personnages joueurs', visible: 'tous' });
+      const id = cle.split(':')[1];
+      const c = clientsListe().find((x) => x.id === p.client || x.nom.toLowerCase() === p.nom.toLowerCase());
+      if (c) await api.seanceAttribuer(c.id, id);
+      notify(`${p.fiche.nom} rejoint la bibliothèque (Personnages joueurs).`, 'success');
+    }
+    await api.ecrireMeta(camp().meta);
+    majVues();
+  }
+
+  // =========================================================================
+  // Annuler (Ctrl+Z) : l'état de la scène avant chaque geste du MJ
+  // =========================================================================
+  function instantane() {
+    if (!S.scene) return;
+    const carte = carteDe(S.scene);
+    S.annuler.push(JSON.stringify({ scene: S.scene.id, pions: S.scene.pions, brouillard: S.scene.brouillard, initiative: S.scene.initiative, portes: carte ? carte.murs.filter((m) => m.porte).map((m) => [m.id, m.ouverte]) : [] }));
+    if (S.annuler.length > 100) S.annuler.shift();
+    S.refaire = [];
+  }
+  function restaurer(json) {
+    const e = JSON.parse(json);
+    const scene = camp().scenes.find((s) => s.id === e.scene);
+    if (!scene) return;
+    Object.assign(scene, { pions: e.pions, brouillard: e.brouillard, initiative: e.initiative });
+    const carte = carteDe(scene);
+    if (carte) { for (const [id, o] of e.portes) { const m = carte.murs.find((x) => x.id === id); if (m) m.ouverte = o; } ctx.sauverObjet('cartes', carte); }
+    ctx.sauverObjet('scenes', scene);
+    if (scene !== S.scene) changerScene(scene, false);
+  }
+  function annuler() {
+    const e = S.annuler.pop();
+    if (!e) { notify('Rien à annuler.', 'info', 1500); return; }
+    const carte = carteDe(S.scene);
+    S.refaire.push(JSON.stringify({ scene: S.scene.id, pions: S.scene.pions, brouillard: S.scene.brouillard, initiative: S.scene.initiative, portes: carte ? carte.murs.filter((m) => m.porte).map((m) => [m.id, m.ouverte]) : [] }));
+    restaurer(e);
+    S.selection = S.selection.filter((id) => S.scene.pions.some((p) => p.id === id));
+    changeScene();
+  }
+  function refaire() {
+    const e = S.refaire.pop();
+    if (!e) return;
+    const carte = carteDe(S.scene);
+    S.annuler.push(JSON.stringify({ scene: S.scene.id, pions: S.scene.pions, brouillard: S.scene.brouillard, initiative: S.scene.initiative, portes: carte ? carte.murs.filter((m) => m.porte).map((m) => [m.id, m.ouverte]) : [] }));
+    restaurer(e);
+    changeScene();
+  }
+  // Après un geste du MJ : enregistrer, redessiner, envoyer.
+  function changeScene() {
+    if (!S.scene) return;
+    ctx.sauverObjet('scenes', S.scene);
+    dessiner();
+    majPanneau();
+    envoyerTout();
+  }
+
+  // =========================================================================
+  // Lancer, changer de scène, terminer
+  // =========================================================================
+  async function lancer_(seance, c) {
+    ctx = c;
+    if (!camp()) return;
+    if (S.seance === seance) { afficherVue(true); construire(); return; }
+    if (S.seance) { notify(`« ${S.seance.nom} » est en cours : termine-la d'abord.`, 'warning'); afficherVue(true); construire(); return; }
+    await ouvrirServeur();
+    S.seance = seance;
+    if (seance.etat !== 'en_cours') { seance.etat = 'en_cours'; journal('info', '', 'La séance commence.'); }
+    ctx.sauverObjet('seances', seance);
+    const scenes = seance.scenes.map((id) => camp().scenes.find((s) => s.id === id)).filter(Boolean);
+    const scene = scenes.find((s) => s.id === seance.courante) || scenes.find((s) => !seance.jouees.includes(s.id)) || scenes[0] || null;
+    S.annuler = []; S.refaire = []; S.sceneDe = {}; S.gabarits = []; S.regles = {};
+    afficherVue(true);
+    if (scene) changerScene(scene, true); else { construire(); envoyerTout(); }
+  }
+  function changerScene(scene, avecMusique = true) {
+    S.scene = scene;
+    S.selection = []; S.gabarits = []; S.regles = {};
+    if (S.seance) {
+      S.seance.courante = scene.id;
+      if (!S.seance.jouees.includes(scene.id)) S.seance.jouees.push(scene.id);
+      ctx.sauverObjet('seances', S.seance);
+      journal('scene', '', `Scène : ${scene.nom}`);
+    }
+    for (const id of Object.keys(S.sceneDe)) if (S.sceneDe[id] === scene.id) delete S.sceneDe[id];
+    if (avecMusique && scene.musique) jouerMusique(scene.musique);
+    zonePlateau = null;
+    construire();
+    envoyerTout();
+  }
+  async function terminer() {
+    if (!S.seance) return;
+    const ok = await Dialogs.ask('Terminer la séance ?', 'Les joueurs voient la fin de la séance. Les scènes non jouées passent à la séance suivante (créée si besoin). Le journal reste dans la séance.', [{ label: 'Continuer à jouer', value: false }, { label: 'Terminer', value: true, primary: true }]);
+    if (!ok) return;
+    const seance = S.seance;
+    journal('info', '', 'Fin de la séance.');
+    seance.etat = 'terminee';
+    const restes = seance.scenes.filter((s) => !seance.jouees.includes(s));
+    if (restes.length) {
+      let suivante = camp().seances.find((s) => s !== seance && s.etat === 'prevue');
+      if (!suivante) suivante = await ctx.nouvelObjet('seances', Carte.normSeance({ nom: `Séance ${camp().seances.length + 1}` }));
+      const r = Carte.reporter(seance, suivante);
+      Object.assign(seance, r.seance); Object.assign(suivante, r.suivante);
+      ctx.sauverObjet('seances', suivante, true);
+      notify(`${restes.length} scène(s) non jouée(s) passent à « ${suivante.nom} ».`, 'info', 6000);
+    }
+    ctx.sauverObjet('seances', seance, true);
+    arreterMusique();
+    S.document = null;
+    S.seance = null; S.scene = null;
+    api.seanceEnvoyer('*', 'document', null);
+    for (const c of clientsListe()) if (c.connecte) envoyerA(c.id);
+    afficherVue(false);
+    ctx.aller('seances');
+  }
+
+  // =========================================================================
+  // Musique (synchronisée chez tout le monde), documents montrés
+  // =========================================================================
+  function jouerMusique(fichier) {
+    S.musique = { ...S.musique, fichier, joue: true, position: 0, depuis: Date.now() };
+    syncMusique();
+    journal('musique', '', `Musique : ${Biblio.nomMedia({ fichier })}`);
+  }
+  function arreterMusique() { S.musique = { ...S.musique, joue: false, position: positionMusique(), depuis: Date.now() }; syncMusique(); }
+  const positionMusique = () => (S.musique.joue ? S.musique.position + (Date.now() - S.musique.depuis) / 1000 : S.musique.position);
+  function syncMusique() {
+    if (!audio) { audio = new Audio(); audio.addEventListener('ended', () => { if (!S.musique.boucle) { S.musique.joue = false; majPanneau(); } }); }
+    const m = S.musique;
+    const url = m.fichier ? ctx.urlMedia(m.fichier) : '';
+    if (audio.dataset.f !== m.fichier) { audio.dataset.f = m.fichier; audio.src = url; }
+    audio.loop = m.boucle;
+    audio.volume = Math.max(0, Math.min(1, m.volume));
+    if (m.joue && url) {
+      const voulu = positionMusique();
+      const aller = () => { try { if (audio.duration && Math.abs(audio.currentTime - (voulu % audio.duration)) > 1.5) audio.currentTime = voulu % audio.duration; } catch { /* pas encore chargée */ } audio.play().catch(() => {}); };
+      if (audio.readyState >= 1) aller(); else audio.addEventListener('loadedmetadata', aller, { once: true });
+    } else audio.pause();
+    for (const c of clientsListe()) if (c.connecte) { permissions(c, vuePour(c)); api.seanceEnvoyer(c.id, 'musique', { ...m, position: positionMusique(), depuis: Date.now() }); }
+    if (S.onglet === 'musique') majPanneau();
+  }
+  function montrer(fichier) {
+    const m = camp().medias.find((x) => x.fichier === fichier);
+    S.document = fichier ? { fichier, nom: Biblio.nomMedia(m || { fichier }), sorte: Biblio.sorteMedia(fichier) } : null;
+    for (const c of clientsListe()) if (c.connecte) { permissions(c, vuePour(c)); api.seanceEnvoyer(c.id, 'document', S.document); }
+    if (S.document) { journal('document', '', `Document montré : ${S.document.nom}`); notify(`« ${S.document.nom} » est montré aux joueurs.`, 'info', 3000, [{ label: 'Retirer', run: () => montrer('') }]); }
+  }
+
+  // =========================================================================
+  // Initiative
+  // =========================================================================
+  const actifInitiative = () => { const i = S.scene?.initiative; if (!i?.actif || !i.liste.length) return null; return S.scene.pions.find((p) => p.id === i.liste[i.tour % i.liste.length]?.pion) || null; };
+  function lancerInitiative(pions) {
+    if (!S.scene) return;
+    instantane();
+    const i = S.scene.initiative;
+    const deja = new Set(i.liste.map((x) => x.pion));
+    for (const p of pions) {
+      if (deja.has(p.id)) continue;
+      const f = ficheDe(p.fiche);
+      let valeur = 0;
+      try { valeur = Formules.evaluer(camp().regles.initiative || '1d20', { variable: (n) => contexteFiche(f).variable(n) }).total; } catch { valeur = Formules.evaluer('1d20').total; }
+      i.liste.push({ pion: p.id, valeur });
+      dire({ sorte: 'jet', de: p.nom, texte: 'Initiative', total: valeur, detail: '', pour: p.cache || p.calque === 'mj' ? 'mj' : 'tous' });
+    }
+    i.liste.sort((a, b) => b.valeur - a.valeur);
+    if (!i.actif) { i.actif = true; i.tour = 0; i.round = 1; }
+    journal('initiative', '', `Initiative : ${i.liste.map((x) => `${S.scene.pions.find((p) => p.id === x.pion)?.nom || '?'} ${x.valeur}`).join(', ')}`);
+    changeScene();
+  }
+  function tourSuivant(sens = 1) {
+    const i = S.scene?.initiative;
+    if (!i?.actif || !i.liste.length) return;
+    instantane();
+    i.tour += sens;
+    if (i.tour >= i.liste.length) { i.tour = 0; i.round += 1; }
+    if (i.tour < 0) { i.tour = i.liste.length - 1; i.round = Math.max(1, i.round - 1); }
+    const p = actifInitiative();
+    if (p) { dire({ sorte: 'info', de: '', texte: `Round ${i.round} · au tour de ${p.cache ? 'quelqu\'un' : p.nom}`, pour: 'tous' }); if (!p.cache) plateau?.ping(p.x, p.y, '#a78bfa'); }
+    changeScene();
+  }
+  function finirCombat() {
+    if (!S.scene) return;
+    instantane();
+    S.scene.initiative = { liste: [], tour: 0, round: 1, actif: false };
+    dire({ sorte: 'info', de: '', texte: 'Fin du combat.', pour: 'tous' });
+    changeScene();
+  }
+
+  // =========================================================================
+  // L'écran de la séance
+  // =========================================================================
+  function afficherVue(oui) {
+    $('#seance-vue').hidden = !oui;
+    $('#hub').hidden = oui;
+    document.body.classList.toggle('en-seance', oui);
+    // Dans le hub pendant une séance, le bouton du haut ramène à la table.
+    const b = $('#btn-seance');
+    b.hidden = oui;
+    b.replaceChildren(ico(S.seance ? 'debug-start' : 'play'), S.seance ? 'Retour à la table' : 'Lancer la séance');
+    if (!oui) { plateau = null; zonePlateau = null; }
+  }
+  function construire() {
+    const v = $('#seance-vue');
+    if (!S.seance) return;
+    const scene = S.scene;
+    const carte = carteDe(scene);
+    // --- En-tête ---
+    const scenes = S.seance.scenes.map((id) => camp().scenes.find((s) => s.id === id)).filter(Boolean);
+    const tete = el('div', { className: 'seance-tete' },
+      el('span', { className: 'seance-nom' }, ico('debug-start'), S.seance.nom),
+      el('span', { id: 'seance-joueurs', className: 'joueurs-puces' }),
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'button small', title: 'Revenir au hub pendant la séance (les joueurs restent connectés)', onclick: () => { afficherVue(false); ctx.rafraichir(); } }, ico('home'), 'Hub'),
+      el('button', { className: 'button small', title: 'Copier le lien des joueurs', onclick: (ev) => menuLiens(ev.currentTarget) }, ico('link'), 'Lien des joueurs'),
+      el('button', { className: 'button small', onclick: () => terminer().catch(ctx.erreur) }, ico('debug-stop'), 'Terminer'));
+    // --- Gauche : les scènes ---
+    const liste = el('div', { className: 'liste' });
+    for (const s of scenes) {
+      liste.append(el('div', { className: `ligne${s === scene ? ' on' : ''}`, onclick: () => { if (s !== S.scene) changerScene(s); } },
+        ico(s === scene ? 'play' : S.seance.jouees.includes(s.id) ? 'pass' : 'circle-large-outline'), el('span', { className: 'ligne-nom' }, s.nom)));
+    }
+    const autres = camp().scenes.filter((s) => !S.seance.scenes.includes(s.id));
+    const gauche = el('aside', { className: 'panneau seance-scenes' },
+      el('div', { className: 'panneau-tete' }, 'Scènes', autres.length ? el('button', { className: 'icon-button', title: 'Ajouter une scène à la séance', onclick: (ev) => ouvrirMenu(ev.currentTarget, autres.map((s) => ({ icone: 'play-circle', libelle: s.nom, faire: () => { S.seance.scenes.push(s.id); ctx.sauverObjet('seances', S.seance); construire(); } }))) }, ico('add')) : ''),
+      el('div', { className: 'defile' }, liste),
+      scene ? el('div', { className: 'seance-resume' }, scene.resume ? el('p', {}, scene.resume) : '', ...scene.notes.map((id) => camp().notes.find((n) => n.id === id)).filter(Boolean).map((n) => el('button', { className: 'button small', onclick: () => lireNote(n) }, ico('note'), n.nom)),
+        ...scene.documents.map((f) => el('button', { className: 'button small', title: 'Montrer aux joueurs', onclick: () => montrer(f) }, ico('eye'), Biblio.nomMedia(camp().medias.find((m) => m.fichier === f) || { fichier: f })))) : '',
+      el('div', { className: 'seance-suivante' }, (() => {
+        const i = scenes.indexOf(scene);
+        const suiv = i >= 0 ? scenes[i + 1] : scenes[0];
+        return suiv ? el('button', { className: 'button primary', onclick: () => changerScene(suiv) }, ico('arrow-right'), `Scène suivante : ${suiv.nom}`) : '';
+      })()));
+    // --- Centre : le plateau ---
+    if (!zonePlateau) {
+      zonePlateau = el('div', { className: 'zone-plateau' });
+      plateau = carte ? Plateau.creer(zonePlateau, { mj: true, urlMedia: ctx.urlMedia, rappels: rappelsPlateau() }) : null;
+      if (plateau) brancherDepot();
+    }
+    const outils = [
+      ['main', 'move', 'Pions et vue (V)'], ['regle', 'arrow-both', 'Règle (R)'], ['ping', 'location', 'Signaler un endroit (P, ou Alt+clic)'],
+      ['gabarit', 'circle-large-outline', 'Gabarit de sort (G)'], ['reveler', 'eye', 'Révéler une zone (F)'], ['cacher', 'eye-closed', 'Recacher une zone'],
+    ];
+    const barre = el('div', { className: 'barre-outils flottante' },
+      ...outils.map(([id, i, t]) => el('button', { className: `icon-button${S.outil === id ? ' on' : ''}`, title: t, onclick: (ev) => choisirOutil(id, ev.currentTarget) }, ico(i))),
+      el('span', { className: 'sep' }),
+      el('button', { className: `icon-button${scene?.brouillard.actif ? ' on' : ''}`, title: 'Brouillard', onclick: () => { if (!scene) return; instantane(); scene.brouillard.actif = !scene.brouillard.actif; changeScene(); construire(); } }, ico('cloud')),
+      el('button', { className: `icon-button${scene?.brouillard.vision ? ' on' : ''}`, title: 'Vision des pions (arrêtée par les murs)', onclick: () => { if (!scene) return; instantane(); scene.brouillard.vision = !scene.brouillard.vision; changeScene(); construire(); } }, ico('eye-watch')),
+      el('button', { className: 'icon-button', title: 'Révéler une pièce…', onclick: (ev) => menuPieces(ev.currentTarget) }, ico('primitive-square')),
+      el('span', { className: 'sep' }),
+      el('button', { className: 'icon-button', title: 'Annuler (Ctrl+Z)', onclick: annuler }, ico('discard')),
+      el('button', { className: 'icon-button', title: 'Tout voir', onclick: () => plateau?.centrer() }, ico('screen-full')));
+    const centre = el('div', { className: 'centre-plateau seance-centre' }, carte ? zonePlateau : el('div', { className: 'vide-centre' }, ico('map'), el('p', {}, scene ? 'Cette scène n\'a pas de carte.' : 'Ajoute une scène à la séance (à gauche).')), carte ? barre : '');
+    // --- Droite : onglets ---
+    const ONGLETS = [['chat', 'comment-discussion', 'Chat et jets'], ['initiative', 'list-ordered', 'Initiative'], ['fiche', 'person', 'Fiche'], ['musique', 'music', 'Musique'], ['biblio', 'library', 'Bibliothèque'], ['joueurs', 'organization', 'Joueurs'], ['journal', 'history', 'Journal']];
+    const droite = el('aside', { className: 'panneau seance-droite' },
+      el('div', { id: 'seance-onglets', className: 'onglets' }, ...ONGLETS.map(([id, i, t]) => el('button', { className: S.onglet === id ? 'on' : '', title: t, dataset: { onglet: id }, onclick: (ev) => { S.onglet = id; ev.currentTarget.classList.remove('nouveau'); construire(); } }, ico(i)))),
+      el('div', { id: 'seance-panneau', className: 'seance-panneau' }));
+    v.replaceChildren(tete, el('div', { className: 'seance-corps' }, gauche, centre, droite));
+    plateau?.outil(S.outil, S.optionsOutil);
+    dessiner();
+    majPanneau();
+    majJoueurs();
+  }
+  function choisirOutil(id, bouton) {
+    if (id === 'gabarit' && bouton) {
+      ouvrirMenu(bouton, [['cercle', 'Cercle (rayon)'], ['cone', 'Cône'], ['ligne', 'Ligne'], ['carre', 'Cube']].map(([f, l]) => ({ icone: 'circle-large-outline', libelle: l, faire: () => { S.outil = 'gabarit'; S.optionsOutil = { forme: f }; plateau?.outil('gabarit', S.optionsOutil); construire(); } })));
+      return;
+    }
+    S.outil = id; S.optionsOutil = {};
+    plateau?.outil(id, {});
+    construire();
+  }
+  function menuPieces(bouton) {
+    const carte = carteDe(S.scene);
+    if (!carte?.pieces.length) { notify('Cette carte n\'a pas de pièce (trace-les dans Cartes).', 'info', 4000); return; }
+    const rev = new Set(S.scene.brouillard.revele);
+    ouvrirMenu(bouton, carte.pieces.map((p) => ({ icone: rev.has(p.id) ? 'eye' : 'eye-closed', coche: rev.has(p.id), libelle: p.nom, faire: () => basculerPiece(p) })));
+  }
+  function basculerPiece(p) {
+    instantane();
+    const b = S.scene.brouillard;
+    if (b.revele.includes(p.id)) b.revele = b.revele.filter((x) => x !== p.id);
+    else { b.revele.push(p.id); journal('revele', '', `Révélé : ${p.nom}`); }
+    changeScene();
+  }
+  function rappelsPlateau() {
+    return {
+      choisir: (id, ev) => { S.selection = id ? (ev?.shiftKey ? [...new Set([...S.selection, id])] : [id]) : []; if (id && S.onglet !== 'chat' && S.onglet !== 'initiative') S.onglet = 'fiche'; dessiner(); majPanneau(); },
+      deplacer: (id, x, y, x0, y0) => {
+        const p = S.scene.pions.find((q) => q.id === id);
+        if (!p) return;
+        p.x = x0; p.y = y0; instantane(); p.x = x; p.y = y;
+        changeScene();
+      },
+      double: (id) => { S.selection = [id]; S.onglet = 'fiche'; construire(); },
+      menu: (id, ev, x, y) => menuPlateau(id, ev, x, y),
+      ping: (x, y) => ping(x, y),
+      regle: (a, b, fini) => { if (fini) delete S.regles.mj; else S.regles.mj = { a, b, couleur: '#facc15' }; envoyerReglesBientot(); },
+      gabarit: (g) => { S.gabarits.push({ ...g, id: Carte.id() }); if (S.gabarits.length > 12) S.gabarits.shift(); dessiner(); envoyerTout(); },
+      trace: (t, points) => {
+        instantane();
+        const b = S.scene.brouillard;
+        if (t === 'reveler') { b.zones.push({ id: Carte.id(), points: points.map((q) => q.map(Math.round)) }); journal('revele', '', 'Une zone est révélée.'); }
+        else if (t === 'cacher') { const [a, , c] = points; b.zones = b.zones.filter((z) => !z.points.every(([x, y]) => x >= Math.min(a[0], c[0]) && x <= Math.max(a[0], c[0]) && y >= Math.min(a[1], c[1]) && y <= Math.max(a[1], c[1]))); }
+        changeScene();
+      },
+    };
+  }
+  function dessiner() {
+    if (!plateau || !S.scene) return;
+    const carte = carteDe(S.scene);
+    if (!carte) return;
+    const zones = Carte.zonesVisibles(S.scene, carte, pionsQuiVoient(S.scene));
+    plateau.afficher({ carte, pions: S.scene.pions.map((p) => ({ ...p, etats: p.etats.map((e) => ({ nom: e, couleur: camp().regles.etats.find((x) => x.nom === e)?.couleur || '#a78bfa' })) })),
+      brouillard: zones === null ? null : { zones }, pieces: carte.pieces, revelees: S.scene.brouillard.revele, selection: S.selection, actif: actifInitiative()?.id || '', gabarits: S.gabarits, regles: Object.entries(S.regles).filter(([k]) => k !== 'mj').map(([, r]) => r) });
+  }
+  // Clic droit : un pion (cacher, PV, états…), ou une porte, ou la carte.
+  function menuPlateau(id, ev, x, y) {
+    const carte = carteDe(S.scene);
+    const pos = { x: ev.clientX, y: ev.clientY };
+    if (!id) {
+      const porte = carte?.murs.filter((m) => m.porte).map((m) => [m, Carte.distanceSegment([x, y], m.a, m.b)]).filter(([, d]) => d < 16 / (plateau?.vue.s || 1)).sort((a, b) => a[1] - b[1])[0]?.[0];
+      const items = [];
+      if (porte) items.push({ icone: porte.ouverte ? 'lock' : 'unlock', libelle: porte.ouverte ? 'Fermer la porte' : 'Ouvrir la porte', faire: () => { instantane(); porte.ouverte = !porte.ouverte; ctx.sauverObjet('cartes', carte); changeScene(); } });
+      const piece = carte?.pieces.find((p) => Carte.dansPolygone(p.points, x, y));
+      if (piece) items.push({ icone: S.scene.brouillard.revele.includes(piece.id) ? 'eye-closed' : 'eye', libelle: `${S.scene.brouillard.revele.includes(piece.id) ? 'Recacher' : 'Révéler'} : ${piece.nom}`, faire: () => basculerPiece(piece) });
+      items.push({ icone: 'location', libelle: 'Signaler ici', faire: () => ping(x, y) });
+      if (S.gabarits.length) items.push({ icone: 'clear-all', libelle: 'Effacer les gabarits', faire: () => { S.gabarits = []; dessiner(); envoyerTout(); } });
+      ouvrirMenu(pos, items);
+      return;
+    }
+    const p = S.scene.pions.find((q) => q.id === id);
+    if (!p) return;
+    if (!S.selection.includes(id)) { S.selection = [id]; dessiner(); majPanneau(); }
+    const cibles = S.scene.pions.filter((q) => S.selection.includes(q.id));
+    const tous = (fn) => { instantane(); for (const q of cibles) fn(q); changeScene(); };
+    const dansInit = S.scene.initiative.liste.some((x) => x.pion === p.id);
+    ouvrirMenu(pos, [
+      { icone: p.cache ? 'eye' : 'eye-closed', libelle: p.cache ? 'Montrer aux joueurs' : 'Cacher aux joueurs', raccourci: 'H', faire: () => tous((q) => { q.cache = !p.cache; }) },
+      { icone: 'heart', libelle: 'Dégâts ou soins…', faire: () => dialoguePV(cibles) },
+      { icone: 'tag', libelle: 'États…', faire: () => menuEtats(pos, cibles) },
+      { icone: 'circle-large-outline', libelle: p.aura ? 'Retirer l\'aura' : 'Aura…', faire: () => (p.aura ? tous((q) => { q.aura = null; }) : dialogueAura(cibles)) },
+      { icone: 'list-ordered', libelle: dansInit ? 'Retirer de l\'initiative' : 'Ajouter à l\'initiative', faire: () => { if (dansInit) { instantane(); S.scene.initiative.liste = S.scene.initiative.liste.filter((x) => !S.selection.includes(x.pion)); changeScene(); } else lancerInitiative(cibles); } },
+      { icone: 'layers', libelle: p.calque === 'mj' ? 'Mettre sur le calque des pions' : 'Mettre sur le calque du MJ', faire: () => tous((q) => { q.calque = p.calque === 'mj' ? 'pions' : 'mj'; }) },
+      p.fiche ? { icone: 'person', libelle: 'Fiche', faire: () => { S.onglet = 'fiche'; construire(); } } : null,
+      '-',
+      { icone: 'trash', libelle: 'Retirer de la scène', raccourci: 'Suppr', danger: true, faire: () => supprimerSelection() },
+    ]);
+  }
+  function menuEtats(pos, cibles) {
+    const p = cibles[0];
+    ouvrirMenu(pos, [...camp().regles.etats.map((e) => ({ couleur: e.couleur, libelle: `${p.etats.includes(e.nom) ? '✓ ' : ''}${e.nom}`, faire: () => {
+      instantane();
+      const mettre = !p.etats.includes(e.nom);
+      for (const q of cibles) q.etats = mettre ? [...new Set([...q.etats, e.nom])] : q.etats.filter((x) => x !== e.nom);
+      if (mettre) journal('etat', '', `${cibles.map((q) => q.nom).join(', ')} : ${e.nom}`);
+      changeScene();
+    } })), '-', { icone: 'clear-all', libelle: 'Retirer tous les états', faire: () => { instantane(); for (const q of cibles) q.etats = []; changeScene(); } }]);
+  }
+  async function dialoguePV(cibles) {
+    const v = await Dialogs.form({ title: cibles.length > 1 ? `PV de ${cibles.length} pions` : `PV de ${cibles[0].nom}`, okLabel: 'Appliquer', fields: [
+      { key: 'n', label: 'Dégâts (positif) ou soins (négatif), ou une formule (2d6+3)', type: 'text', value: '' },
+      { type: 'info', text: 'Exemples : 7 · 2d6+3 · -5 pour soigner 5' },
+    ] });
+    if (!v || !String(v.n).trim()) return;
+    let n;
+    try { n = Formules.evaluer(String(v.n)).total; } catch (err) { notify(err.message, 'error'); return; }
+    instantane();
+    for (const p of cibles) {
+      const f = ficheDe(p.fiche);
+      if (f?.sorte === 'pj') changerFiche(f, 'pv', Math.min(f.pv_max || Infinity, (Number(f.pv) || 0) - n));
+      else if (p.pv !== null) p.pv = Math.min(p.pv_max ?? Infinity, p.pv - n);
+      dire({ sorte: 'info', de: '', texte: `${p.nom} : ${n >= 0 ? `${n} dégâts` : `${-n} PV rendus`}`, pour: p.cache || p.calque === 'mj' ? 'mj' : 'tous' });
+    }
+    changeScene();
+  }
+  async function dialogueAura(cibles) {
+    const v = await Dialogs.form({ title: 'Aura', okLabel: 'Poser', fields: [{ key: 'rayon', label: 'Rayon (mètres)', type: 'number', value: 3 }, { key: 'couleur', label: 'Couleur', type: 'color', value: '#facc15' }] });
+    if (!v || !(Number(v.rayon) > 0)) return;
+    instantane();
+    for (const p of cibles) p.aura = { rayon: Number(v.rayon), couleur: v.couleur };
+    changeScene();
+  }
+  function supprimerSelection() {
+    if (!S.selection.length) return;
+    instantane();
+    S.scene.pions = S.scene.pions.filter((p) => !S.selection.includes(p.id));
+    S.scene.initiative.liste = S.scene.initiative.liste.filter((x) => !S.selection.includes(x.pion));
+    S.selection = [];
+    changeScene();
+  }
+  function menuLiens(bouton) {
+    const r = S.reseau || {};
+    const items = [];
+    if (r.relais) items.push({ icone: 'globe', libelle: `Sur Internet : ${r.relais}`, faire: () => copier(r.relais) });
+    for (const l of r.liens || []) items.push({ icone: 'home', libelle: `À la maison : ${l}`, faire: () => copier(l) });
+    if (!r.relais) items.push('-', { icone: 'globe', libelle: 'Ouvrir le lien Internet (relais)', faire: () => ouvrirRelais().catch(ctx.erreur) });
+    ouvrirMenu(bouton, items);
+  }
+  async function copier(t) { await api.copier(t); notify('Lien copié : envoie-le à tes joueurs (Discord…).', 'success', 3000); }
+  function lireNote(n) {
+    const corps = el('div', { className: 'markdown note-lue' });
+    corps.innerHTML = Biblio.markdown(n.texte);
+    Dialogs.form({ title: n.nom, okLabel: 'Fermer', width: 620, fields: [{ type: 'element', element: corps }] });
+  }
+
+  // Glisser depuis l'onglet Bibliothèque : une fiche devient un pion, une image ou une vidéo un décor,
+  // une musique se lance, un document se montre.
+  function brancherDepot() {
+    zonePlateau.addEventListener('dragover', (ev) => { if ([...ev.dataTransfer.types].includes('text/volva-element')) { ev.preventDefault(); zonePlateau.classList.add('cible'); } });
+    zonePlateau.addEventListener('dragleave', () => zonePlateau.classList.remove('cible'));
+    zonePlateau.addEventListener('drop', async (ev) => {
+      zonePlateau.classList.remove('cible');
+      const cle = ev.dataTransfer.getData('text/volva-element');
+      if (!cle || !plateau || !S.scene) return;
+      ev.preventDefault();
+      const [x, y] = plateau.depuisEcran(ev.clientX, ev.clientY);
+      const g = cle.split(':')[0], id = cle.slice(cle.indexOf(':') + 1);
+      const carte = carteDe(S.scene);
+      if (g === 'fiches') {
+        const f = ficheDe(id);
+        if (!f) return;
+        instantane();
+        const poses = VueSeances.poserFiche(S.scene, carte, f, x, y);
+        S.selection = poses.map((p) => p.id);
+        changeScene();
+      } else if (g === 'medias') {
+        const sorte = Biblio.sorteMedia(id);
+        if (sorte === 'musique') jouerMusique(id);
+        else if (sorte === 'document') montrer(id);
+        else {
+          const [l0, h0] = sorte === 'video' ? [carte.grille.taille * 3, carte.grille.taille * 2] : await VueCartes.tailleImage(ctx.urlMedia(id));
+          const k = Math.min(1, (carte.grille.taille * 3) / Math.max(l0, h0));
+          carte.decors.push({ id: Carte.id(), media: id, x: Math.round(x - (l0 * k) / 2), y: Math.round(y - (h0 * k) / 2), l: Math.round(l0 * k), h: Math.round(h0 * k), calque: 'decor', opacite: 1 });
+          ctx.sauverObjet('cartes', carte);
+          changeScene();
+        }
+      }
+    });
+  }
+
+  // --- Les puces des joueurs (en-tête) ---
+  function majJoueurs() {
+    const z = $('#seance-joueurs');
+    if (!z) return;
+    const r = S.reseau || { clients: [], attente: [] };
+    z.replaceChildren(
+      ...r.clients.map((c) => el('button', { className: `puce-joueur${c.connecte ? ' en-ligne' : ''}`, title: c.connecte ? 'Connecté' : 'Déconnecté', onclick: (ev) => menuJoueur(ev.currentTarget, c) }, el('span', { className: 'point' }), c.nom, c.fiche ? el('small', {}, ficheDe(c.fiche)?.nom || '') : el('small', {}, 'sans fiche'))),
+      ...r.attente.map((a) => el('span', { className: 'puce-joueur attente' }, ico('bell'), a.nom,
+        el('button', { className: 'icon-button', title: 'Accepter', onclick: () => accepter(a) }, ico('check')),
+        el('button', { className: 'icon-button', title: 'Refuser', onclick: () => api.seanceAccepter(a.id, false).catch(ctx.erreur) }, ico('close')))),
+      !r.clients.length && !r.attente.length ? el('small', { className: 'aide' }, 'Personne pour l\'instant : partage le lien des joueurs.') : '');
+  }
+  async function accepter(a) {
+    // Une fiche PJ libre qui porte son nom de joueur lui revient tout de suite.
+    const f = camp().fiches.find((x) => x.sorte === 'pj' && x.joueur && x.joueur.toLowerCase() === a.nom.toLowerCase());
+    await api.seanceAccepter(a.id, true, f ? f.id : '');
+  }
+  function menuJoueur(bouton, c) {
+    const pjs = camp().fiches.filter((f) => f.sorte === 'pj');
+    ouvrirMenu(bouton, [
+      { titre: `${c.nom} joue…` },
+      ...pjs.map((f) => ({ icone: 'person', coche: c.fiche === f.id, libelle: f.nom, faire: () => api.seanceAttribuer(c.id, f.id).catch(ctx.erreur) })),
+      { icone: 'circle-slash', libelle: 'Aucune fiche', faire: () => api.seanceAttribuer(c.id, '').catch(ctx.erreur) },
+      ...(S.seance ? ['-', { titre: 'Envoyer sur une autre scène' },
+        ...camp().scenes.filter((s) => s !== S.scene).slice(0, 15).map((s) => ({ icone: 'play-circle', coche: S.sceneDe[c.id] === s.id, libelle: s.nom, faire: () => { S.sceneDe[c.id] = s.id; envoyerA(c.id); notify(`${c.nom} est sur « ${s.nom} ».`, 'info', 3000); } })),
+        S.sceneDe[c.id] ? { icone: 'arrow-left', libelle: 'Ramener avec le groupe', faire: () => { delete S.sceneDe[c.id]; envoyerA(c.id); } } : null] : []),
+    ]);
+  }
+
+  // =========================================================================
+  // Le panneau de droite (onglets)
+  // =========================================================================
+  function majPanneau() {
+    const z = $('#seance-panneau');
+    if (!z || !S.seance) return;
+    const o = S.onglet;
+    let contenu;
+    if (o === 'chat') contenu = panneauChat();
+    else if (o === 'initiative') contenu = panneauInitiative();
+    else if (o === 'fiche') contenu = panneauFiche();
+    else if (o === 'musique') contenu = panneauMusique();
+    else if (o === 'biblio') contenu = panneauBiblio();
+    else if (o === 'joueurs') contenu = VueJoueurs.contenu(ctx);
+    else contenu = el('div', { className: 'defile journal' }, ...(S.seance.journal.slice(-300).map(VueSeances.ligneJournal)));
+    z.replaceChildren(contenu);
+    if (o === 'chat' || o === 'journal') { const d = $('.defile', z) || z.firstChild; if (d) d.scrollTop = d.scrollHeight; }
+  }
+  function entreeChat(e) {
+    const h = new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const cache = e.pour === 'mj' ? el('span', { className: 'cache' }, ico('eye-closed'), 'MJ') : e.pour !== 'tous' ? el('span', { className: 'cache' }, ico('mail'), client(e.pour)?.nom || 'privé') : '';
+    if (e.sorte === 'jet') return el('div', { className: `msg jet${e.critique ? ` ${e.critique}` : ''}` }, el('div', { className: 'msg-tete' }, el('b', {}, e.de), cache, el('small', {}, h)), el('div', { className: 'jet-ligne' }, el('span', {}, e.texte), el('strong', {}, Formules.joli(e.total))), e.detail ? el('small', { className: 'detail' }, e.detail) : '');
+    if (e.sorte === 'info') return el('div', { className: 'msg info' }, el('span', {}, e.texte), cache);
+    return el('div', { className: 'msg' }, el('div', { className: 'msg-tete' }, el('b', {}, e.de || 'MJ'), cache, el('small', {}, h)), el('div', {}, e.texte));
+  }
+  function panneauChat() {
+    const liste = el('div', { className: 'defile chat' }, ...S.chat.slice(-200).map(entreeChat));
+    const champ = el('input', { type: 'text', placeholder: 'Message, ou /r 1d20+5', 'aria-label': 'Message' });
+    const cache = el('input', { type: 'checkbox', checked: S.cacheJets });
+    cache.addEventListener('change', () => { S.cacheJets = cache.checked; });
+    const envoyer = () => { const t = champ.value; champ.value = ''; const f = ficheDe(S.scene?.pions.find((p) => p.id === S.selection[0])?.fiche); texteChat(t, { de: 'MJ', fiche: f, pourMj: S.cacheJets }); champ.focus(); };
+    champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyer(); });
+    const des = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20', 'd100'].map((d) => el('button', { className: 'de', title: `Lancer 1${d}`, onclick: () => lancer(`1${d}`, { pour: S.cacheJets ? 'mj' : 'tous' }) }, d));
+    return el('div', { className: 'panneau-chat' }, liste,
+      el('div', { className: 'des' }, ...des),
+      el('div', { className: 'saisie' }, champ, el('button', { className: 'icon-button', title: 'Envoyer', onclick: envoyer }, ico('send'))),
+      el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)')));
+  }
+  function panneauInitiative() {
+    const scene = S.scene;
+    if (!scene) return el('p', { className: 'aide' }, 'Pas de scène.');
+    const i = scene.initiative;
+    const liste = el('div', { className: 'liste initiative' });
+    i.liste.forEach((x, n) => {
+      const p = scene.pions.find((q) => q.id === x.pion);
+      if (!p) return;
+      const val = el('input', { type: 'number', value: x.valeur, className: 'valeur-init' });
+      val.addEventListener('change', () => { instantane(); x.valeur = Number(val.value) || 0; changeScene(); });
+      liste.append(el('div', { className: `ligne${i.actif && n === i.tour ? ' on' : ''}${p.cache ? ' cache' : ''}`, onclick: () => { S.selection = [p.id]; dessiner(); } },
+        el('span', { className: 'pastille', style: `background:${p.couleur}` }), el('span', { className: 'ligne-nom' }, p.nom), p.cache ? ico('eye-closed') : '', val,
+        el('button', { className: 'icon-button', title: 'Monter', onclick: (ev) => { ev.stopPropagation(); if (n > 0) { instantane(); i.liste.splice(n - 1, 0, ...i.liste.splice(n, 1)); changeScene(); } } }, ico('arrow-up')),
+        el('button', { className: 'icon-button', title: 'Retirer', onclick: (ev) => { ev.stopPropagation(); instantane(); i.liste.splice(n, 1); if (i.tour >= i.liste.length) i.tour = 0; changeScene(); } }, ico('close'))));
+    });
+    const visibles = scene.pions.filter((p) => !i.liste.some((x) => x.pion === p.id));
+    return el('div', { className: 'defile panneau-initiative' },
+      i.actif ? el('div', { className: 'round' }, `Round ${i.round}`, el('span', {}, actifInitiative() ? ` · ${actifInitiative().nom}` : '')) : el('p', { className: 'aide' }, 'Lance l\'initiative pour commencer un combat. La formule vient des Règles.'),
+      i.liste.length ? liste : '',
+      el('div', { className: 'ajouts' },
+        el('button', { className: 'button small primary', disabled: !scene.pions.length, onclick: () => lancerInitiative(S.selection.length ? scene.pions.filter((p) => S.selection.includes(p.id)) : visibles) }, ico('symbol-event'), S.selection.length ? 'Initiative des pions choisis' : 'Lancer l\'initiative'),
+        i.actif ? el('button', { className: 'button small', onclick: () => tourSuivant(1) }, ico('arrow-right'), 'Tour suivant (N)') : '',
+        i.actif ? el('button', { className: 'button small', onclick: () => tourSuivant(-1) }, ico('arrow-left')) : '',
+        i.actif || i.liste.length ? el('button', { className: 'button small', onclick: finirCombat }, ico('debug-stop'), 'Fin du combat') : ''));
+  }
+  function panneauFiche() {
+    const p = S.scene?.pions.find((q) => q.id === S.selection[0]);
+    if (!p) return el('p', { className: 'aide' }, 'Choisis un pion sur la carte pour voir sa fiche, ses PV, ses états et ses macros.');
+    const f = ficheDe(p.fiche);
+    const pv = f?.sorte === 'pj' ? f.pv : p.pv;
+    const pvMax = f?.sorte === 'pj' ? f.pv_max : p.pv_max;
+    const v = f ? contexteFiche(f) : null;
+    const val = (k) => { try { return v.variable(k); } catch { return null; } };
+    const macros = f ? camp().macros.filter((m) => !m.fiche || m.fiche === f.id) : [];
+    return el('div', { className: 'defile panneau-fiche' },
+      el('div', { className: 'fiche-tete' }, f?.image ? el('img', { src: ctx.urlMedia(f.image), alt: '' }) : el('span', { className: 'pastille grande', style: `background:${p.couleur}` }), el('div', {}, el('b', {}, p.nom), el('small', {}, f ? `${Biblio.SORTES[f.sorte].libelle}${f.classe ? ` · ${f.classe} ${f.niveau || ''}` : ''}${f.fp ? ` · FP ${f.fp}` : ''}` : 'Pion sans fiche'))),
+      pv !== null && pv !== undefined ? el('div', { className: 'pv' }, el('span', {}, 'PV'), el('b', {}, `${pv} / ${pvMax ?? '?'}`),
+        el('button', { className: 'button small', onclick: () => dialoguePV(S.scene.pions.filter((q) => S.selection.includes(q.id))) }, ico('heart'), 'Dégâts / soins')) : '',
+      f ? el('div', { className: 'caracs petites' }, ...camp().regles.caracs.map((c) => el('div', { className: 'carac' }, el('span', {}, c.court), el('b', {}, String(f.carac?.[c.cle] ?? '')), el('small', {}, val(`mod_${c.cle}`) === null || val(`mod_${c.cle}`) === undefined ? '' : Biblio.signe(val(`mod_${c.cle}`)))))) : '',
+      f ? el('div', { className: 'mini-valeurs' }, el('span', {}, `CA ${f.ca}`), el('span', {}, `Vitesse ${f.vitesse} m`)) : '',
+      p.etats.length ? el('div', { className: 'puces' }, ...p.etats.map((e) => el('span', { className: 'puce on' }, e))) : '',
+      f ? el('div', { className: 'sous-titre' }, 'Jets et macros') : '',
+      f ? el('div', { className: 'boutons-macros' },
+        ...macros.map((m) => el('button', { className: `button small${m.fiche ? ' primary' : ''}`, onclick: () => macro(m, { fiche: f, pion: p, de: p.nom }) }, ico(m.icone), m.nom)),
+        ...camp().regles.jets.map((j) => el('button', { className: 'button small', onclick: () => lancer(j.formule, { nom: j.nom, fiche: f, de: p.nom, pour: S.cacheJets || p.cache ? 'mj' : 'tous' }) }, ico('symbol-event'), j.nom))) : '',
+      f?.notes ? el('div', { className: 'notes-fiche' }, f.notes) : '',
+      f ? el('button', { className: 'button small', onclick: () => { afficherVue(false); ctx.ouvrirElement(`fiches:${f.id}`); notify('Fiche ouverte dans la bibliothèque. « Retour à la table » en haut pour revenir.', 'info', 5000); } }, ico('edit'), 'Modifier la fiche') : '');
+  }
+  function panneauMusique() {
+    const m = S.musique;
+    const musiques = camp().medias.filter((x) => Biblio.sorteMedia(x.fichier) === 'musique');
+    const vol = el('input', { type: 'range', min: 0, max: 1, step: 0.05, value: m.volume });
+    vol.addEventListener('input', () => { S.musique.volume = Number(vol.value); if (audio) audio.volume = S.musique.volume; });
+    vol.addEventListener('change', syncMusique);
+    const boucle = el('input', { type: 'checkbox', checked: m.boucle });
+    boucle.addEventListener('change', () => { S.musique.boucle = boucle.checked; syncMusique(); });
+    return el('div', { className: 'defile panneau-musique' },
+      el('div', { className: 'lecteur' }, el('b', {}, m.fichier ? Biblio.nomMedia({ fichier: m.fichier }) : 'Pas de musique'),
+        el('div', { className: 'ajouts' },
+          el('button', { className: 'button small', disabled: !m.fichier, onclick: () => (m.joue ? arreterMusique() : (S.musique = { ...m, joue: true, depuis: Date.now() }, syncMusique())) }, ico(m.joue ? 'debug-pause' : 'play'), m.joue ? 'Pause' : 'Lecture'),
+          el('button', { className: 'button small', disabled: !m.fichier, onclick: () => { S.musique = { ...m, position: 0, depuis: Date.now() }; syncMusique(); } }, ico('debug-restart'))),
+        ctx.champ('Volume (chez tout le monde)', vol),
+        el('label', { className: 'champ case petit' }, boucle, el('span', {}, 'En boucle'))),
+      el('div', { className: 'sous-titre' }, 'Musiques de la bibliothèque'),
+      musiques.length ? el('div', { className: 'liste' }, ...musiques.map((x) => el('div', { className: `ligne${x.fichier === m.fichier ? ' on' : ''}`, onclick: () => jouerMusique(x.fichier) }, ico(x.fichier === m.fichier && m.joue ? 'unmute' : 'music'), el('span', { className: 'ligne-nom' }, Biblio.nomMedia(x))))) : el('p', { className: 'aide' }, 'Ajoute des musiques à la bibliothèque.'));
+  }
+  function panneauBiblio() {
+    const recherche = el('input', { type: 'search', placeholder: 'Chercher…', value: S.recherche });
+    const liste = el('div', { className: 'liste' });
+    const remplir = () => {
+      const elements = Biblio.filtrer(Biblio.elements(camp()), { recherche: S.recherche }).filter((e) => e.sorte !== 'note' || true).slice(0, 80);
+      liste.replaceChildren(...elements.map((e) => {
+        const s = Biblio.SORTES[e.sorte];
+        const g = e.cle.split(':')[0];
+        const actions = [];
+        if (g === 'medias' && ['image', 'video', 'document'].includes(e.sorte)) actions.push(el('button', { className: 'icon-button', title: 'Montrer aux joueurs', onclick: () => montrer(e.ref.fichier) }, ico('eye')));
+        if (e.sorte === 'musique') actions.push(el('button', { className: 'icon-button', title: 'Jouer pour tout le monde', onclick: () => jouerMusique(e.ref.fichier) }, ico('play')));
+        if (e.sorte === 'table') actions.push(el('button', { className: 'icon-button', title: 'Tirer (dans le chat)', onclick: () => { const r = Biblio.tirer(e.ref, camp().tables); dire({ sorte: 'chat', de: 'MJ', texte: `${e.ref.nom} : ${r.texte}`, pour: S.cacheJets ? 'mj' : 'tous' }); } }, ico('zap')));
+        if (e.sorte === 'note') actions.push(el('button', { className: 'icon-button', title: 'Lire', onclick: () => lireNote(e.ref) }, ico('book')));
+        return el('div', { className: 'ligne', draggable: g === 'fiches' || g === 'medias', ondragstart: (ev) => ev.dataTransfer.setData('text/volva-element', e.cle), title: g === 'fiches' ? 'Glisser sur la carte' : '' },
+          el('i', { className: `codicon codicon-${s.icone}`, style: `color:${s.couleur}` }), el('span', { className: 'ligne-nom' }, e.nom), el('span', { className: 'ligne-boutons' }, ...actions));
+      }));
+    };
+    recherche.addEventListener('input', () => { S.recherche = recherche.value; remplir(); });
+    remplir();
+    return el('div', { className: 'panneau-biblio' }, recherche, el('p', { className: 'aide' }, 'Glisse une fiche sur la carte pour poser un pion ; une image ou une vidéo pour un décor ; une musique pour la lancer.'), el('div', { className: 'defile' }, liste),
+      S.document ? el('div', { className: 'document-montre' }, ico('eye'), `Montré : ${S.document.nom}`, el('button', { className: 'icon-button', title: 'Ne plus montrer', onclick: () => montrer('') }, ico('close'))) : '');
+  }
+
+  function majVues() {
+    if (S.seance) { majJoueurs(); if (S.onglet === 'joueurs') majPanneau(); }
+    else if (ctx?.etat.vue === 'joueurs') ctx.rafraichir();
+  }
+
+  // --- Raccourcis de la séance ---
+  function clavier(ev) {
+    if (!S.seance || Dialogs.isOpen()) return false;
+    const saisie = ev.target.closest('input, textarea, select, [contenteditable]');
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    if (ctrl && ev.key.toLowerCase() === 'z' && !saisie) { ev.preventDefault(); if (ev.shiftKey) refaire(); else annuler(); return true; }
+    if (ctrl && ev.key.toLowerCase() === 'y' && !saisie) { ev.preventDefault(); refaire(); return true; }
+    if (saisie || ctrl || ev.altKey) return false;
+    const k = ev.key.toLowerCase();
+    const sel = S.scene?.pions.filter((p) => S.selection.includes(p.id)) || [];
+    if (k === 'h' && sel.length) { instantane(); const c = !sel[0].cache; for (const p of sel) p.cache = c; changeScene(); return true; }
+    if ((ev.key === 'Delete' || ev.key === 'Backspace') && sel.length) { supprimerSelection(); return true; }
+    if (k === 'n') { tourSuivant(1); return true; }
+    if (k === 'v') { choisirOutil('main'); return true; }
+    if (k === 'r') { choisirOutil('regle'); return true; }
+    if (k === 'p') { choisirOutil('ping'); return true; }
+    if (k === 'f') { choisirOutil('reveler'); return true; }
+    if (k === 'g') { choisirOutil('gabarit', $('#seance-vue .barre-outils [title^="Gabarit"]')); return true; }
+    if (ev.key === 'Escape') { if (S.selection.length) { S.selection = []; dessiner(); majPanneau(); } else if (S.outil !== 'main') choisirOutil('main'); return true; }
+    return false;
+  }
+
+  return {
+    init(c) { ctx = c; brancher(); },
+    lancer: (seance, c) => lancer_(seance, c),
+    reprendre: () => { if (S.seance) { afficherVue(true); construire(); } },
+    clavier, terminer,
+    ouvrirServeur, fermerServeur, ouvrirRelais, validerProposition, accepter,
+    get S() { return S; },
+    get enCours() { return Boolean(S.seance); },
+  };
+})();
