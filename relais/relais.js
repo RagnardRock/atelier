@@ -280,8 +280,20 @@ async function ami(req, res, url, court = null) {
     return res.end(c.corps);
   }
   if (salle.requetes.size >= MAX_EN_COURS) return fin(res, 503, 'Trop de demandes en même temps.');
-  const corps = req.method === 'POST' ? await lire(req, MAX_CORPS_AMI) : Buffer.alloc(0);
+  let corps = req.method === 'POST' ? await lire(req, MAX_CORPS_AMI) : Buffer.alloc(0);
   if (corps === null) return fin(res, 413);
+  // Völva 0.13 : un joueur connecté à son compte rejoint avec lui. Le relais seul dit qui il est (le champ
+  // « compte » venu du navigateur est jeté) ; le Völva du MJ ne le croit que venu par le relais.
+  if (req.method === 'POST' && m[2] === '/rejoindre') {
+    let d = null;
+    try { d = JSON.parse(corps.toString('utf8')); } catch { /* pas du JSON : tel quel */ }
+    if (d && typeof d === 'object' && !Array.isArray(d)) {
+      delete d.compte;
+      const s = compteDeSession(req);
+      if (s) d.compte = { id: s.id, avatar: s.c.avatar || '' };
+      corps = Buffer.from(JSON.stringify(d));
+    }
+  }
   const rid = crypto.randomBytes(9).toString('base64url');
   const r = { rid, res, cle, cachable: req.method === 'GET' && CACHABLE.test(m[2]), octets: [], poids: 0, delai: null };
   r.delai = setTimeout(() => { if (!res.headersSent) { salle.requetes.delete(rid); fin(res, 504, 'L\'hôte ne répond pas.'); } }, DELAI_TETE);

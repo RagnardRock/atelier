@@ -27,7 +27,9 @@
 
   // --- Rejoindre ---
   async function rejoindre(nom) {
-    const r = await fetch('rejoindre', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nom, jeton: etat.jeton }) }).catch(() => null);
+    // Völva 0.13 : connecté à « Mes parties », il rejoint avec son compte (le relais le dit au MJ).
+    const session = lireJson('volva-compte')?.session;
+    const r = await fetch('rejoindre', { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify({ nom, jeton: etat.jeton }) }).catch(() => null);
     // Le MJ n'est pas là (le relais répond à sa place) ou pas de réseau : l'entre-deux, si on l'a déjà connu.
     if (!r || r.status >= 500 || r.status === 404) {
       clearTimeout(hors.retour);
@@ -693,9 +695,10 @@
     if (!/\/(p\/[^/]+|[a-z0-9-]{3,40})\/$/.test(new URL(document.baseURI).pathname)) return false;
     try { compte.relais = Boolean((await (await fetch(`${racineRelais()}/comptes/etat`, { cache: 'no-cache' })).json()).comptes); } catch { /* relais d'avant la v5, ou réseau local */ }
     if (compte.relais) {
-      for (const a of [$('#lien-parties'), $('#lien-compte')]) a.href = `${racineRelais()}/`;
+      $('#lien-parties').href = `${racineRelais()}/`;
+      $('#lien-compte').href = `${racineRelais()}/?retour=${encodeURIComponent(location.pathname)}`;
       $('#lien-parties').hidden = false;
-      $('#aide-compte').hidden = false;
+      montrerCompte();
     }
     return compte.relais;
   }
@@ -724,6 +727,29 @@
     if (!fichier) return '';
     if (vignettes[`${cle}F`] !== fichier || !vignettes[cle]) { vignettes[cle] = await reduire(fichier, l, h); vignettes[`${cle}F`] = fichier; }
     return vignettes[cle];
+  }
+  // L'écran « Rejoindre » : connecté, on montre avec quel compte ; sinon, de quoi se connecter.
+  async function montrerCompte() {
+    const session = lireJson('volva-compte')?.session;
+    let moi = null;
+    if (session) {
+      try {
+        const r = await fetch(`${racineRelais()}/comptes/moi`, { headers: { Authorization: `Bearer ${session}` }, cache: 'no-cache' });
+        if (r.status === 401) localStorage.removeItem('volva-compte');
+        if (r.ok) moi = (await r.json()).compte;
+      } catch { /* pas de réseau */ }
+    }
+    $('#aide-compte').hidden = Boolean(moi);
+    $('#carte-compte').hidden = !moi;
+    // Avec son compte, pas de prénom à taper : il rejoint sous son identifiant.
+    $('#nom').hidden = Boolean(moi);
+    $('#nom').required = !moi;
+    $('#aide-prenom').hidden = Boolean(moi);
+    if (!moi) return;
+    $('#carte-compte-photo').replaceChildren(moi.avatar ? el('img', { src: moi.avatar, alt: '' }) : moi.id[0].toUpperCase());
+    $('#carte-compte-id').textContent = `@${moi.id}`;
+    $('#lien-parties').replaceChildren(moi.avatar ? el('img', { className: 'avatar-tete', src: moi.avatar, alt: '' }) : ico('account'));
+    $('#nom').value = moi.id.slice(0, 24);
   }
   async function noterPartie() {
     if (!etat.jeton) return;

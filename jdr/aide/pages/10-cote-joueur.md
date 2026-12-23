@@ -90,6 +90,8 @@ Tu suis plusieurs campagnes ? Le bouton compte en haut de la page (ou l’adress
 
 Une carte avec « Table ouverte » : ton MJ a lancé la table, entre. La croix retire une partie de ta liste ; elle ne revient pas toute seule (Mon compte › Parties retirées pour la remettre). Ta photo et tes appareils connectés se gèrent dans **Mon compte** (clic sur ton nom en haut).
 
+Connecté, tu rejoins une campagne avec ton compte : plus de prénom à taper, et ton MJ te reconnaît sur tous tes appareils. Pas encore connecté ? **Se connecter avec Mes parties** sous le bouton Rejoindre, puis tu reviens à la partie.
+
 Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
 
 ## Entre deux séances

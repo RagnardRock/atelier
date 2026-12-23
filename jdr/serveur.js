@@ -56,9 +56,9 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
       ouvert: Boolean(serveur), port,
       liens: serveur ? adresses().map((a) => `http://${a}:${port}/`) : [],
       relais: relais?.lien || '',
-      clients: [...clients.values()].map((c) => ({ id: c.id, joueur: joueurDe(c.jeton), nom: c.nom, fiche: c.fiche, connecte: Boolean(c.flux), ip: c.ip })),
-      attente: [...attente.values()].map((a) => ({ id: a.id, nom: a.nom, ip: a.ip, depuis: a.depuis })),
-      connus: Object.entries(connus).map(([jeton, x]) => ({ jeton: jeton.slice(0, 6), joueur: joueurDe(jeton), nom: x.nom, fiche: x.fiche, vu: x.vu || 0 })),
+      clients: [...clients.values()].map((c) => ({ id: c.id, joueur: joueurDe(c.jeton), nom: c.nom, fiche: c.fiche, connecte: Boolean(c.flux), ip: c.ip, compte: c.compte || '', avatar: c.avatar || '' })),
+      attente: [...attente.values()].map((a) => ({ id: a.id, nom: a.nom, ip: a.ip, depuis: a.depuis, compte: a.compte || '', avatar: a.avatar || '' })),
+      connus: Object.entries(connus).map(([jeton, x]) => ({ jeton: jeton.slice(0, 6), joueur: joueurDe(jeton), nom: x.nom, fiche: x.fiche, vu: x.vu || 0, compte: x.compte || '' })),
     };
   }
   let prevenirMinuterie = null;
@@ -127,14 +127,22 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     for (const c of clients.values()) if (egal(c.jeton, j)) return c;
     return null;
   };
-  function admettre(nom, ip, jeton, fiche = '') {
+  // Un compte « Mes parties » relié à un joueur connu : sa photo suit.
+  function lier(jeton, compte, client = null) {
+    if (connus[jeton] && (connus[jeton].compte !== compte.id || connus[jeton].avatar !== compte.avatar)) { connus[jeton] = { ...connus[jeton], compte: compte.id, avatar: compte.avatar }; ecrireConnus(); }
+    if (client) { client.compte = compte.id; client.avatar = compte.avatar; prevenir(); }
+  }
+  function admettre(nom, ip, jeton, fiche = '', compte = null) {
     let c = [...clients.values()].find((x) => x.jeton === jeton);
+    const avant = connus[jeton] || {};
     if (!c) {
       c = { id: `j-${crypto.randomBytes(4).toString('hex')}`, nom, jeton, fiche, flux: null, ip, vu: Date.now() };
       clients.set(c.id, c);
     }
     c.ip = ip;
-    connus[jeton] = { nom, fiche: c.fiche || fiche || '', vu: Date.now() };
+    c.compte = compte?.id || avant.compte || '';
+    c.avatar = compte ? compte.avatar : avant.avatar || '';
+    connus[jeton] = { nom, fiche: c.fiche || fiche || '', vu: Date.now(), ...(c.compte ? { compte: c.compte, avatar: c.avatar } : {}) };
     ecrireConnus();
     log('INFO', `Séance : ${nom} est là (${ip})`);
     prevenir();
@@ -178,15 +186,24 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
       if (l.length >= 12) return fin(res, 429, { erreur: 'Trop d\'essais : attends une minute.' });
       l.push(maintenant);
       const corps = await lireCorps(req);
-      const nom = String(corps?.nom || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24);
-      const jeton = typeof corps?.jeton === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(corps.jeton) ? corps.jeton : '';
+      // Völva 0.13 : son compte « Mes parties », que seul le relais peut dire.
+      const compte = viaRelais && corps?.compte && /^[a-z0-9][a-z0-9._-]{2,31}$/.test(String(corps.compte.id || ''))
+        ? { id: String(corps.compte.id), avatar: /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]{20,48000}$/.test(String(corps.compte.avatar || '')) ? String(corps.compte.avatar) : '' } : null;
+      const nom = String(corps?.nom || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24) || compte?.id.slice(0, 24) || '';
+      let jeton = typeof corps?.jeton === 'string' && /^[A-Za-z0-9_-]{20,64}$/.test(corps.jeton) ? corps.jeton : '';
+      // Son compte est déjà connu de la campagne : on lui rend sa place, depuis n'importe quel appareil.
+      if (compte) {
+        const k = Object.keys(connus).find((x) => connus[x].compte === compte.id);
+        if (k) jeton = k;
+      }
       // Déjà dans la séance (la page rechargée, le Wi-Fi coupé) : il retrouve sa place.
       const deja = jeton ? [...clients.values()].find((c) => egal(c.jeton, jeton)) : null;
-      if (deja) return fin(res, 200, { ok: true, jeton: deja.jeton, id: deja.id, nom: deja.nom });
+      if (deja) { if (compte) lier(deja.jeton, compte, deja); return fin(res, 200, { ok: true, jeton: deja.jeton, id: deja.id, nom: deja.nom }); }
       // Connu de la campagne (une séance précédente) : il revient sans rien demander au MJ.
       const connu = jeton ? Object.keys(connus).find((k) => egal(k, jeton)) : null;
       if (connu) {
         if (clients.size >= MAX_CLIENTS) return fin(res, 403, { erreur: 'La séance est pleine.' });
+        if (compte) lier(connu, compte);
         const c = admettre(connus[connu].nom, ip, connu, connus[connu].fiche);
         return fin(res, 200, { ok: true, jeton: c.jeton, id: c.id, nom: c.nom });
       }
@@ -195,7 +212,10 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
       if (jeton && refuses.has(jeton)) return fin(res, 403, { erreur: 'Le MJ n\'a pas accepté ta demande.', refuse: true });
       if (!nom) return fin(res, 400, { erreur: 'Écris ton prénom.' });
       if (attente.size >= MAX_ATTENTE) return fin(res, 429, { erreur: 'Le MJ a déjà plusieurs demandes à voir : réessaie dans un moment.' });
-      const nouveau = { id: `a-${crypto.randomBytes(4).toString('hex')}`, nom, ip, depuis: maintenant, vu: maintenant, jeton: crypto.randomBytes(24).toString('base64url') };
+      // Avec un compte : une demande déjà en attente pour lui garde son jeton (un autre appareil, la même demande).
+      const enAttente = compte ? [...attente.values()].find((x) => x.compte === compte.id) : null;
+      if (enAttente) { enAttente.vu = maintenant; return fin(res, 202, { ok: true, attente: true, jeton: enAttente.jeton, nom: enAttente.nom }); }
+      const nouveau = { id: `a-${crypto.randomBytes(4).toString('hex')}`, nom, ip, depuis: maintenant, vu: maintenant, jeton: crypto.randomBytes(24).toString('base64url'), compte: compte?.id || '', avatar: compte?.avatar || '' };
       attente.set(nouveau.jeton, nouveau);
       log('INFO', `Séance : ${nom} demande à rejoindre (${ip})`);
       prevenir();
@@ -206,11 +226,13 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     if (!c) return fin(res, 401, { erreur: 'Pas (ou plus) dans la séance.' });
     c.vu = Date.now();
     if (req.method === 'GET' && p === '/flux') {
-      c.flux?.end();
+      // Völva 0.13 : le même joueur sur plusieurs appareils (son compte, ses liens) reçoit tout sur chacun
+      // (trois au plus : le plus ancien laisse sa place).
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       res.write('retry: 1500\n\n');
-      c.flux = res;
-      req.on('close', () => { if (c.flux === res) { c.flux = null; prevenir(); versMj('depart', { id: c.id }); } });
+      if (!c.flux) c.flux = flux();
+      c.flux.ajouter(res);
+      req.on('close', () => { if (c.flux?.retirer(res)) { c.flux = null; prevenir(); versMj('depart', { id: c.id }); } });
       ecrireA(c, 'bienvenue', { id: c.id, joueur: joueurDe(c.jeton), nom: c.nom, campagne: campagne?.nom || '' });
       prevenir();
       versMj('arrivee', { id: c.id, nom: c.nom, fiche: c.fiche });
@@ -239,6 +261,16 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     return fin(res, 404);
   }
 
+  // Les flux d'un joueur : un par appareil ouvert.
+  function flux() {
+    const l = new Set();
+    return {
+      ajouter(res) { l.add(res); if (l.size > 3) { const vieux = l.values().next().value; l.delete(vieux); vieux.end(); } },
+      retirer(res) { l.delete(res); return l.size === 0; },
+      write(s) { for (const r of l) r.write(s); },
+      end() { for (const r of [...l]) r.end(); l.clear(); },
+    };
+  }
   function ecrireA(c, sorte, objet) {
     if (!c?.flux) return false;
     const json = JSON.stringify(objet);
@@ -298,7 +330,7 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     const a = [...attente.values()].find((x) => x.id === id);
     if (!a) return false;
     attente.delete(a.jeton);
-    if (oui && clients.size < MAX_CLIENTS) admettre(a.nom, a.ip, a.jeton, fiche);
+    if (oui && clients.size < MAX_CLIENTS) admettre(a.nom, a.ip, a.jeton, fiche, a.compte ? { id: a.compte, avatar: a.avatar } : null);
     else { refuses.set(a.jeton, Date.now()); log('INFO', `Séance : demande de ${a.nom} refusée`); prevenir(); }
     return true;
   }

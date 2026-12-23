@@ -20,11 +20,16 @@ const VueJoueurs = (() => {
     const jouees = c.seances.filter((s) => s.etat !== 'prevue').sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.maj - b.maj);
     const inviter = async () => {
       const v = await Dialogs.form({ title: 'Inviter quelqu\'un', okLabel: 'Ajouter à l\'équipe', fields: [
-        { key: 'nom', label: 'Son prénom (celui qu\'il tapera en arrivant)', value: '' },
+        { key: 'compte', label: 'Son identifiant « Mes parties » (il entrera sans que tu l\'acceptes)', value: '' },
+        { key: 'nom', label: 'Ou son prénom (celui qu\'il tapera en arrivant)', value: '' },
         { key: 'fiche', label: 'Son personnage', type: 'select', value: '', choices: [['', '(il le créera)'], ...pjs.map((f) => [f.id, f.nom])] },
       ] });
-      if (!v || !v.nom.trim()) return;
-      eq.push({ joueur: '', nom: v.nom.trim().slice(0, 24), invite: true, fiche: v.fiche || '', fiches: v.fiche ? [v.fiche] : [], seances: [], depuis: Date.now(), vu: 0, note: '' });
+      const compte = String(v?.compte || '').trim().toLowerCase().replace(/^@/, '');
+      if (!v || (!v.nom.trim() && !compte)) return;
+      if (compte && !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(compte)) { notify('Identifiant : 3 à 32 lettres minuscules, chiffres, point, tiret.', 'error'); return; }
+      if (compte && eq.some((x) => x.compte === compte)) { notify(`@${compte} est déjà dans l'équipe.`, 'info'); return; }
+      v.nom = v.nom.trim() || compte;
+      eq.push({ joueur: '', nom: v.nom.trim().slice(0, 24), ...(compte ? { compte } : {}), invite: true, fiche: v.fiche || '', fiches: v.fiche ? [v.fiche] : [], seances: [], depuis: Date.now(), vu: 0, note: '' });
       sauver(); ctx.rafraichir();
       const lien = r.relais || r.liens?.[0];
       if (lien) { await ctx.api.copier(lien); notify(`${v.nom.trim()} est dans l'équipe. Lien copié : envoie-le lui.`, 'success', 5000); }
@@ -48,8 +53,8 @@ const VueJoueurs = (() => {
       const statut = en?.connecte ? 'en ligne' : x.invite && !x.joueur ? 'invité, pas encore venu' : x.vu ? `vu le ${dateCourte(x.vu)}` : '';
       return el('div', { className: 'carte-equipe' },
         el('div', { className: 'equipe-tete' },
-          actuel?.image ? el('img', { src: ctx.urlMedia(actuel.image), alt: '' }) : el('span', { className: 'pastille grande' }, (x.nom || '?')[0].toUpperCase()),
-          el('div', { className: 'equipe-nom' }, el('b', {}, x.nom), el('small', { className: en?.connecte ? 'en-ligne' : '' }, statut)),
+          x.avatar ? el('img', { className: 'avatar-compte', src: x.avatar, alt: '' }) : actuel?.image ? el('img', { src: ctx.urlMedia(actuel.image), alt: '' }) : el('span', { className: 'pastille grande' }, (x.nom || '?')[0].toUpperCase()),
+          el('div', { className: 'equipe-nom' }, el('b', {}, x.nom, x.compte ? el('span', { className: 'compte-joueur', title: 'Son compte « Mes parties »' }, `@${x.compte}`) : ''), el('small', { className: en?.connecte ? 'en-ligne' : '' }, statut)),
           el('button', { className: 'icon-button', title: 'Retirer de l\'équipe', onclick: async () => {
             if (!(await Dialogs.ask(`Retirer ${x.nom} de l'équipe ?`, 'Ses personnages et ses tableaux restent dans la campagne. S\'il revient, il réapparaît ici.', [{ label: 'Annuler', value: false }, { label: 'Retirer', value: true, primary: true, danger: true }]))) return;
             eq.splice(eq.indexOf(x), 1); sauver(); ctx.rafraichir();
@@ -94,7 +99,7 @@ const VueJoueurs = (() => {
       ];
 
     // --- Demandes ---
-    const demandes = r.attente.map((a) => el('div', { className: 'ligne' }, ico('bell'), el('span', { className: 'ligne-nom' }, `${a.nom} demande à rejoindre`), el('small', {}, a.ip),
+    const demandes = r.attente.map((a) => el('div', { className: 'ligne' }, a.avatar ? el('img', { className: 'avatar-mini', src: a.avatar, alt: '' }) : ico('bell'), el('span', { className: 'ligne-nom' }, `${a.nom} demande à rejoindre`), a.compte ? el('span', { className: 'compte-joueur' }, `@${a.compte}`) : '', el('small', {}, a.ip),
       el('button', { className: 'button small primary', onclick: () => Seance.accepter(a).catch(ctx.erreur) }, 'Accepter'),
       el('button', { className: 'button small', onclick: () => api.seanceAccepter(a.id, false).catch(ctx.erreur) }, 'Refuser')));
 

@@ -142,10 +142,18 @@
     // Les parties de ce navigateur rejoignent le compte.
     const connues = new Set(r.compte.parties.map((p) => p.chemin));
     for (const p of partiesLocales()) if (!connues.has(p.chemin)) { try { const { local, ...x } = p; etat.compte = (await api('parties', { ajouter: x, appareil: true })).compte; } catch { /* tant pis */ } }
+    if (retourner()) return;
     if (location.hash) history.replaceState(null, '', location.pathname);
     ecranParties();
   }
 
+  // Venu de la page d'une partie (« Se connecter avec Mes parties ») : on y retourne une fois connecté.
+  function retourner() {
+    const retour = new URLSearchParams(location.search).get('retour') || '';
+    if (!/^\/[A-Za-z0-9._/-]*\/$/.test(retour) || retour.includes('//')) return false;
+    location.href = retour;
+    return true;
+  }
   // --- Connecté : les parties en cartes ---
   const titreSection = (texte, nb) => el('h2', { className: 'titre-section' }, texte, el('span', { className: 'nb' }, String(nb)));
   function carte(p) {
@@ -352,7 +360,7 @@
     const reinit = new URLSearchParams(location.search).get('reinit');
     if (reinit) { history.replaceState(null, '', location.pathname); ecranReinit(reinit); return; }
     if (session()?.session) {
-      try { etat.compte = (await api('moi', null, 'GET')).compte; route(); return; } catch { /* session finie */ }
+      try { etat.compte = (await api('moi', null, 'GET')).compte; if (!retourner()) route(); return; } catch { /* session finie */ }
     }
     ecranConnexion();
   })();
