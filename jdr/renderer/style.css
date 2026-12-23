@@ -510,3 +510,14 @@ a.lien-interne { text-decoration: none; }
 .compte-mj-etat small.ok { color: var(--success, #4ade80); }
 .erreur-mj { color: var(--error, #f87171); flex-basis: 100%; }
 .compte-mj-etat .erreur-mj { flex-basis: auto; }
+
+/* Völva 0.12.7 : la date de la séance et le sondage. */
+.sondage { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+.sondage-dates { display: flex; flex-direction: column; gap: 4px; }
+.sondage-ligne { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .04); }
+.sondage-ligne .ligne-nom { flex: 1; text-transform: capitalize; }
+.sondage-oui { display: inline-flex; align-items: center; gap: 3px; color: var(--muted, #9a96a8); }
+.sondage-oui img, .sondage-oui .pastille { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; font-size: 10px; display: inline-grid; place-items: center; }
+.sondage-oui b { margin-left: 4px; font-weight: 600; color: var(--text-strong, #fff); }
+.sondage .rangee { display: flex; gap: 8px; align-items: center; }
+.sondage .rangee input { flex: 1; }
