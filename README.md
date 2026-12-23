@@ -6,7 +6,7 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 
 | Outil | Rôle | Dossier | Version |
 |---|---|---|---|
-| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.25.0 |
+| **Atelier** ᚨ | Le hub : lance, installe, met à jour et désinstalle les outils, avec des widgets (notes, projets récents, presse-papiers et couleurs, minuteurs, calendrier, calculatrice, Loki) | [`hub/`](hub/README.md) | 0.26.0 |
 | **Rune** ᚱ | IDE : Monaco, terminal, serveurs SSH, Git, aperçu Go Live, Vue, Emmet, Prettier, Bifrost, builder visuel (inspecteur, glisser-déposer, blocs) | [`ide/`](ide/README.md) | 1.8.1 |
 | **Bifrost** ᛒ | L'appli du CMS Bifrost : le Bifrost en ligne (sites des clients, éditeur, espace dev) dans sa propre fenêtre, connexion gardée | [`bifrost/`](bifrost/README.md) | 0.1.1 |
 | **Drög** ᛟ | Maquettes de sites : dessin libre sur une toile, rendus croquis / maquette / final, PNG et PDF annoté pour le client, présentation, export du site flaggé Bifrost pour Rune | [`maquette/`](maquette/README.md) | 0.1.1 |
@@ -14,6 +14,7 @@ Un ensemble d'outils pour le travail de tous les jours (web, graphisme, bureauti
 | **Brokk** ᛒ | Export d'assets : un PSD ou un logo vers toutes les tailles web d'un projet (favicons, responsive, Open Graph) | [`export/`](export/README.md) | 1.1.0 |
 | **Tafl** ᛏ | Éditeur de jeu : tuiles, cartes, événements, scripts JS, données, packs de règles et modules | [`tuiles/`](tuiles/README.md) | 1.24.1 |
 | **Saga** ᛃ | Moteur qui fait tourner les jeux décrits dans Tafl, avec export web (un .html) et installateur Windows | [`moteur/`](moteur/README.md) | 1.23.0 |
+| **Völva** ᚹ | JdR sur table : le hub de campagne du MJ (fiches, notes, médias, tables aléatoires, dossiers). Cartes et séances en ligne arrivent par étapes | [`jdr/`](jdr/README.md) | 0.1.0 |
 | Relais de Saga | Petit serveur à poser sur un VPS pour jouer en ligne sans ouvrir de port (Saga 1.33) | [`relais/`](relais/README.md) | — |
 | **Mímir** ᛗ | Lecteur de documents : PDF (annoter, signer, remplir les formulaires), EPUB, BD (CBZ/CBR), Word, images, textes | [`lecteur/`](lecteur/README.md) | 0.3.0 |
 | **Kenning** ᚲ | Liseuse d'eBooks avec bibliothèque (couvertures, collections, progression) : EPUB, MOBI, AZW3, FB2, surlignages et notes | [`liseuse/`](liseuse/README.md) | 0.2.0 |
@@ -70,6 +71,7 @@ Les installeurs sont fabriqués par GitHub, sur un PC Windows à lui (un fichier
 | Brokk | `export/package.json` | `brokk-v…` |
 | Tafl | `tuiles/package.json` | `tafl-v…` |
 | Saga | `moteur/package.json` | `saga-v…` |
+| Völva | `jdr/package.json` | `volva-v…` |
 | Mímir | `lecteur/package.json` | `mimir-v…` |
 | Kenning | `liseuse/package.json` | `kenning-v…` |
 | Reikna | `tableur/package.json` | `reikna-v…` |

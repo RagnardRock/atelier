@@ -1,0 +1,63 @@
+{
+  "name": "atelier-jdr",
+  "productName": "Volva",
+  "version": "0.1.0",
+  "description": "Völva, l'outil de jeu de rôle sur table de l'Atelier : le hub de campagne du MJ (bibliothèque de fiches, notes, médias et tables aléatoires), puis la séance en ligne",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "node ../commun/copier.js notifications.js dialogues.js mise-a-jour.js socle.css github.js",
+    "dist": "electron-builder --win nsis --publish never"
+  },
+  "author": "Ragna",
+  "build": {
+    "appId": "fr.ragna.volva",
+    "productName": "Volva",
+    "copyright": "Ragna",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "**/*",
+      "!dist/**",
+      "!build/**",
+      "build/icon.ico",
+      "build/icon.png",
+      "!mettre-a-jour.*"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico",
+      "executableName": "Volva"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Völva",
+      "artifactName": "Volva-Setup-${version}.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "uninstallDisplayName": "Volva",
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  },
+  "dependencies": {
+    "@vscode/codicons": "0.0.45",
+    "electron-updater": "6.8.9"
+  },
+  "private": true
+}

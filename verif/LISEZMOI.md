@@ -34,6 +34,9 @@ l'interface d'un outil dans un bac à sable Node, comme le fait la page.
   « dans un nouvel onglet » va dans une nouvelle fenêtre, la connexion Instagram/Facebook reste dans la
   fenêtre, un site client ou un autre site va dans le navigateur, file: et javascript: sont refusés ;
   adresse tapée dans les réglages (https ajouté, http seulement en local).
+- `volva-biblio.test.js` : bibliothèque de Völva. Notes Markdown avec en-tête (aller-retour), Markdown
+  échappé, dés, tables aléatoires (plages, poids, dés et tables imbriquées, pas de boucle), dossiers,
+  filtres et recherche sans accents.
 - `edda-formats.test.js` : un document enregistré puis rouvert en Word, OpenDocument, RTF, Markdown
   et HTML garde son texte, gras, italique, titres, listes et tableau (dans Chromium, car les formats
   ont besoin d'une vraie page).

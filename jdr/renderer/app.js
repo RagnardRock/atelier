@@ -1,0 +1,715 @@
+// L'interface de Völva : la liste des campagnes, puis le hub d'une campagne (Accueil, Bibliothèque).
+// Les données vivent dans le dossier de la campagne (voir main.js) ; ici on les garde en mémoire,
+// on les affiche, et chaque changement est écrit sur le disque un instant plus tard.
+
+const App = (() => {
+  const api = window.volva;
+  const B = Biblio;
+  const etat = {
+    camp: null, // { dossier, meta, fiches, notes, tables, medias }
+    vue: 'accueil',
+    filtre: 'tout',
+    dans: '', // le dossier choisi dans l'arbre ('' = tout)
+    recherche: '',
+    sel: null, // la clé de l'élément ouvert à droite
+    tirages: [], // les derniers tirages de tables
+  };
+  const ecrire = plusTard(400);
+  const erreur = (err) => notify(cleanError(err), 'error');
+  const urlMedia = (fichier) => `volva-media://campagne/${encodeURIComponent(fichier)}`;
+
+  // =========================================================================
+  // Campagnes
+  // =========================================================================
+  async function listeCampagnes() {
+    const { dossier, campagnes } = await api.campagnes();
+    $('#dossier-campagnes').textContent = dossier;
+    const liste = $('#campagnes');
+    liste.replaceChildren();
+    $('#campagnes-titre').hidden = !campagnes.length;
+    for (const c of campagnes) {
+      liste.append(el('button', { className: 'campagne', title: c.dossier, onclick: () => ouvrir(c.dossier).catch(erreur) },
+        el('img', { src: 'volva.svg', alt: '' }),
+        el('span', { className: 'campagne-texte' }, el('b', {}, c.nom), el('small', {}, c.description || c.dossier)),
+        el('small', { className: 'campagne-date' }, dateCourte(c.maj))));
+    }
+  }
+
+  async function nouvelleCampagne(exemple = false) {
+    const v = await Dialogs.form({
+      title: exemple ? 'Campagne d\'exemple' : 'Nouvelle campagne',
+      okLabel: 'Créer',
+      fields: [
+        { key: 'nom', label: 'Nom', type: 'text', value: exemple ? 'La crypte de Brumeval' : '' },
+        { key: 'description', label: 'Description', type: 'textarea', value: exemple ? 'Un village, une prêtresse qui ment, une crypte sous la chapelle.' : '' },
+        { type: 'info', text: 'Règles de départ : D&D 5e (SRD). Tu pourras les dériver dans une prochaine version.' },
+      ],
+    });
+    if (!v || !v.nom.trim()) return;
+    const dossier = await api.creerCampagne({ nom: v.nom.trim(), description: v.description });
+    await ouvrir(dossier);
+    if (exemple) await remplirExemple();
+  }
+
+  async function remplirExemple() {
+    const { fiches, notes, tables } = Exemple.contenu();
+    for (const f of fiches) await ajouter('fiches', f, false);
+    for (const n of notes) await ajouter('notes', n, false);
+    for (const t of tables) await ajouter('tables', t, false);
+    etat.camp.meta.dossiers = ['Brumeval', 'La crypte', 'Personnages joueurs', 'Ambiances'];
+    await api.ecrireMeta(etat.camp.meta);
+    rafraichir();
+  }
+
+  async function ouvrir(dossier) {
+    ecrire.maintenant();
+    const c = await api.ouvrirCampagne(dossier);
+    etat.camp = {
+      dossier: c.dossier,
+      meta: { dossiers: [], ...c.meta },
+      fiches: c.fiches.map((f) => ({ ...B.normFiche(f), id: f.id })),
+      notes: c.notes.map((n) => B.lireNote(n.id, n.texteBrut)),
+      tables: c.tables.map((t) => ({ ...B.normTable(t), id: t.id })),
+      medias: c.medias.map((m) => ({ ...m, dossier: B.dossier(m.dossier), tags: B.tags(m.tags), visible: m.visible === 'tous' ? 'tous' : 'mj' })),
+    };
+    Object.assign(etat, { vue: 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
+    $('#recherche').value = '';
+    $('#accueil').hidden = true;
+    $('#hub').hidden = false;
+    $('#camp-titre').hidden = false;
+    $('#recherche-cadre').hidden = false;
+    $('#btn-seance').hidden = false;
+    rafraichir();
+  }
+
+  async function fermer() {
+    ecrire.maintenant();
+    etat.camp = null;
+    $('#hub').hidden = true;
+    $('#accueil').hidden = false;
+    $('#camp-titre').hidden = true;
+    $('#recherche-cadre').hidden = true;
+    $('#btn-seance').hidden = true;
+    await listeCampagnes().catch(erreur);
+  }
+
+  // =========================================================================
+  // Les éléments : trouver, écrire, ajouter, supprimer
+  // =========================================================================
+  const tous = () => B.elements(etat.camp);
+  const trouver = (cle) => tous().find((e) => e.cle === cle) || null;
+  const groupe = (cle) => cle.split(':')[0];
+
+  function sauver(e) {
+    const ref = e.ref;
+    ref.maj = Date.now();
+    const g = groupe(e.cle);
+    ecrire(e.cle, () => {
+      let promesse;
+      if (g === 'fiches' || g === 'tables') {
+        const { id, ...donnees } = ref;
+        promesse = api.ecrireElement(g, id, JSON.stringify(donnees, null, 2));
+      } else if (g === 'notes') {
+        promesse = api.ecrireElement('notes', ref.id, B.ecrireNote(ref));
+      } else {
+        promesse = sauverRangement();
+      }
+      promesse.catch(erreur);
+    });
+  }
+  function sauverRangement() {
+    const r = {};
+    for (const m of etat.camp.medias) {
+      const { fichier, taille, maj, ...reste } = m;
+      r[fichier] = reste;
+    }
+    return api.ecrireRangementMedias(r);
+  }
+
+  const idsExistants = (g) => new Set(etat.camp[g].map((x) => x.id));
+  async function ajouter(g, objet, choisir = true) {
+    const id = B.uid(objet.nom, idsExistants(g));
+    let ref;
+    if (g === 'fiches') ref = { ...B.normFiche(objet), id };
+    else if (g === 'tables') ref = { ...B.normTable(objet), id };
+    else ref = { ...B.lireNote(id, ''), ...objet, id, dossier: B.dossier(objet.dossier), tags: B.tags(objet.tags) };
+    ref.maj = Date.now();
+    etat.camp[g].push(ref);
+    const cle = `${g}:${id}`;
+    const { id: _, ...donnees } = ref;
+    await api.ecrireElement(g, id, g === 'notes' ? B.ecrireNote(ref) : JSON.stringify(donnees, null, 2));
+    if (choisir) {
+      etat.sel = cle;
+      etat.vue = 'biblio';
+      rafraichir();
+      setTimeout(() => { const n = $('#detail [data-champ=nom]'); if (n) { n.focus(); n.select(); } }, 30);
+    }
+    return cle;
+  }
+
+  async function creer(sorte) {
+    const dans = etat.dans;
+    if (B.SORTES[sorte].groupe === 'fiches') return ajouter('fiches', B.ficheVide(sorte, `${B.SORTES[sorte].libelle}`, dans));
+    if (sorte === 'note') return ajouter('notes', { nom: 'Nouvelle note', dossier: dans, texte: '' });
+    if (sorte === 'table') return ajouter('tables', { nom: 'Nouvelle table', dossier: dans, lignes: [{ texte: '', poids: 1 }] });
+  }
+
+  async function dupliquer(e) {
+    const g = groupe(e.cle);
+    if (g === 'medias') return;
+    const { id, ...copie } = structuredClone(e.ref);
+    copie.nom = `${copie.nom} (copie)`;
+    await ajouter(g, copie);
+  }
+
+  async function supprimer(e) {
+    const choix = await Dialogs.ask(`Supprimer « ${e.nom} » ?`, 'Le fichier part dans la corbeille de Windows : tu pourras l\'en sortir si besoin.',
+      [{ label: 'Annuler', value: false }, { label: 'Supprimer', value: true, primary: true }]);
+    if (!choix) return;
+    const g = groupe(e.cle);
+    if (g === 'medias') {
+      await api.supprimerMedia(e.ref.fichier);
+      etat.camp.medias = etat.camp.medias.filter((m) => m !== e.ref);
+      await sauverRangement();
+    } else {
+      await api.supprimerElement(g, e.ref.id);
+      etat.camp[g] = etat.camp[g].filter((x) => x !== e.ref);
+    }
+    if (etat.sel === e.cle) etat.sel = null;
+    rafraichir();
+  }
+
+  // --- Médias ---
+  async function importer(resultat) {
+    const { faits, refuses } = await resultat;
+    for (const m of faits) etat.camp.medias.push({ ...m, dossier: etat.dans, tags: [], visible: 'mj' });
+    if (faits.length) await sauverRangement();
+    if (refuses.length) notify(`Pas importé (ni image, ni musique, ni vidéo, ni PDF) : ${refuses.join(', ')}`, 'warning', 6000);
+    if (faits.length) {
+      notify(faits.length === 1 ? `« ${faits[0].fichier} » ajouté à la bibliothèque` : `${faits.length} médias ajoutés à la bibliothèque`, 'success');
+      etat.sel = `medias:${faits[faits.length - 1].fichier}`;
+    }
+    rafraichir();
+  }
+
+  // --- Dossiers ---
+  async function nouveauDossier(parent = etat.dans) {
+    const v = await Dialogs.form({
+      title: 'Nouveau dossier', okLabel: 'Créer',
+      fields: [{ key: 'nom', label: 'Nom', type: 'text', value: '' }, ...(parent ? [{ type: 'info', text: `Dans « ${parent} »` }] : [])],
+    });
+    const nom = v && v.nom.replace(/\//g, '-').trim();
+    if (!nom) return;
+    const chemin = B.dossier(parent ? `${parent}/${nom}` : nom);
+    etat.camp.meta.dossiers = [...new Set([...(etat.camp.meta.dossiers || []), chemin])];
+    await api.ecrireMeta(etat.camp.meta);
+    etat.dans = chemin;
+    rafraichir();
+  }
+  async function renommerDossier(chemin) {
+    const parent = chemin.split('/').slice(0, -1).join('/');
+    const v = await Dialogs.form({ title: 'Renommer le dossier', okLabel: 'Renommer', fields: [{ key: 'nom', label: 'Nom', type: 'text', value: chemin.split('/').pop() }] });
+    const nom = v && v.nom.replace(/\//g, '-').trim();
+    if (!nom) return;
+    const vers = B.dossier(parent ? `${parent}/${nom}` : nom);
+    deplacerDossier(chemin, vers);
+  }
+  function deplacerDossier(de, vers) {
+    if (de === vers || vers.startsWith(`${de}/`)) return;
+    for (const e of tous()) {
+      const d = B.deplacerChemin(e.dossier, de, vers);
+      if (d !== e.dossier) { e.ref.dossier = d; sauver(e); }
+    }
+    etat.camp.meta.dossiers = (etat.camp.meta.dossiers || []).map((d) => B.deplacerChemin(d, de, vers));
+    api.ecrireMeta(etat.camp.meta).catch(erreur);
+    if (etat.dans === de || etat.dans.startsWith(`${de}/`)) etat.dans = B.deplacerChemin(etat.dans, de, vers);
+    rafraichir();
+  }
+  async function supprimerDossier(chemin) {
+    const dedans = tous().filter((e) => e.dossier === chemin || e.dossier.startsWith(`${chemin}/`));
+    const parent = chemin.split('/').slice(0, -1).join('/');
+    if (dedans.length) {
+      const ok = await Dialogs.ask(`Supprimer le dossier « ${chemin.split('/').pop()} » ?`, `Ses ${dedans.length} élément(s) ne sont pas supprimés : ils remontent ${parent ? `dans « ${parent} »` : 'à la racine'}.`,
+        [{ label: 'Annuler', value: false }, { label: 'Supprimer le dossier', value: true, primary: true }]);
+      if (!ok) return;
+    }
+    for (const e of dedans) { e.ref.dossier = B.deplacerChemin(e.dossier, chemin, parent); sauver(e); }
+    etat.camp.meta.dossiers = (etat.camp.meta.dossiers || []).filter((d) => d !== chemin && !d.startsWith(`${chemin}/`));
+    await api.ecrireMeta(etat.camp.meta);
+    if (etat.dans === chemin || etat.dans.startsWith(`${chemin}/`)) etat.dans = parent;
+    rafraichir();
+  }
+  function ranger(cle, dossier) {
+    const e = trouver(cle);
+    if (!e || e.dossier === dossier) return;
+    e.ref.dossier = dossier;
+    sauver(e);
+    notify(`« ${e.nom} » rangé dans ${dossier ? `« ${dossier} »` : 'la racine'}`, 'info', 2200);
+    rafraichir();
+  }
+
+  // =========================================================================
+  // Affichage
+  // =========================================================================
+  function rafraichir() {
+    if (!etat.camp) return;
+    $('#camp-titre').textContent = etat.camp.meta.nom;
+    for (const b of $$('#sections [data-vue]')) b.classList.toggle('on', b.dataset.vue === etat.vue);
+    $('#vue-accueil').hidden = etat.vue !== 'accueil';
+    $('#vue-biblio').hidden = etat.vue !== 'biblio';
+    if (etat.vue === 'accueil') vueAccueil();
+    else vueBiblio();
+  }
+
+  // --- Accueil de la campagne ---
+  function vueAccueil() {
+    const c = etat.camp;
+    const liste = tous();
+    const n = B.compter(liste);
+    const v = $('#vue-accueil');
+    const nom = el('input', { className: 'titre-campagne', value: c.meta.nom, 'aria-label': 'Nom de la campagne' });
+    nom.addEventListener('change', () => { c.meta.nom = nom.value.trim() || c.meta.nom; api.ecrireMeta(c.meta).catch(erreur); $('#camp-titre').textContent = c.meta.nom; });
+    const desc = el('textarea', { className: 'description-campagne', value: c.meta.description || '', placeholder: 'Une phrase pour situer la campagne…', rows: 2 });
+    desc.addEventListener('change', () => { c.meta.description = desc.value; api.ecrireMeta(c.meta).catch(erreur); });
+    const tuiles = el('div', { className: 'tuiles' });
+    for (const [id, libelle] of B.FILTRES.slice(1)) {
+      tuiles.append(el('button', { className: 'tuile', onclick: () => { Object.assign(etat, { vue: 'biblio', filtre: id, dans: '' }); rafraichir(); } },
+        el('b', {}, String(n[id])), el('span', {}, libelle)));
+    }
+    const recents = [...liste].sort((a, b) => b.maj - a.maj).slice(0, 8);
+    const listeRecents = el('div', { className: 'liste' });
+    for (const e of recents) listeRecents.append(ligneElement(e, () => { etat.vue = 'biblio'; etat.sel = e.cle; rafraichir(); }));
+    v.replaceChildren(el('div', { className: 'accueil-campagne' },
+      nom, desc,
+      tuiles,
+      el('div', { className: 'colonnes' },
+        el('section', { className: 'panneau carte-accueil' },
+          el('div', { className: 'panneau-tete' }, 'Modifiés récemment'),
+          recents.length ? listeRecents : el('p', { className: 'aide' }, 'Rien encore. Ouvre la Bibliothèque et ajoute une fiche, une note ou dépose des images.')),
+        el('section', { className: 'panneau carte-accueil' },
+          el('div', { className: 'panneau-tete' }, 'Ajouter'),
+          el('div', { className: 'ajouts' },
+            ...['pj', 'pnj', 'monstre', 'objet', 'note', 'table'].map((s) => el('button', { className: 'button', onclick: () => creer(s).catch(erreur) }, ico(B.SORTES[s].icone), B.SORTES[s].libelle)),
+            el('button', { className: 'button', onclick: () => importer(api.choisirMedias()).catch(erreur) }, ico('file-media'), 'Médias…'))),
+      )));
+  }
+
+  function ligneElement(e, onclick) {
+    const s = B.SORTES[e.sorte];
+    return el('button', { className: 'ligne-element', onclick },
+      el('i', { className: `codicon codicon-${s.icone}`, style: `color:${s.couleur}` }),
+      el('span', { className: 'ligne-nom' }, e.nom),
+      el('small', {}, e.dossier || s.court));
+  }
+
+  // --- Bibliothèque ---
+  function vueBiblio() {
+    const liste = tous();
+    // Le dossier choisi a pu disparaître (renommé, supprimé).
+    const dossiers = B.tousDossiers(liste, etat.camp.meta.dossiers || []);
+    if (etat.dans && !dossiers.includes(etat.dans)) etat.dans = '';
+    arbre(liste, dossiers);
+    filtres(B.filtrer(liste, { dans: etat.dans, recherche: etat.recherche }));
+    grille(B.filtrer(liste, etat));
+    detail();
+  }
+
+  function arbre(liste, dossiers) {
+    const a = $('#arbre');
+    a.replaceChildren();
+    const ligne = (chemin, nom, niveau) => {
+      const n = liste.filter((e) => e.dossier === chemin || (chemin && e.dossier.startsWith(`${chemin}/`))).length;
+      const r = el('div', { className: `ligne dossier${etat.dans === chemin ? ' on' : ''}`, style: `padding-left:${6 + niveau * 14}px`, title: chemin || 'Toute la bibliothèque', onclick: () => { etat.dans = chemin; rafraichir(); } },
+        ico(chemin ? (etat.dans === chemin ? 'folder-opened' : 'folder') : 'library'),
+        el('span', { className: 'ligne-nom' }, nom),
+        el('small', {}, String(chemin ? n : liste.length)));
+      if (chemin) {
+        r.append(el('span', { className: 'ligne-actions' },
+          el('button', { className: 'icon-button', title: 'Nouveau sous-dossier', onclick: (ev) => { ev.stopPropagation(); nouveauDossier(chemin).catch(erreur); } }, ico('new-folder')),
+          el('button', { className: 'icon-button', title: 'Renommer', onclick: (ev) => { ev.stopPropagation(); renommerDossier(chemin).catch(erreur); } }, ico('edit')),
+          el('button', { className: 'icon-button', title: 'Supprimer le dossier', onclick: (ev) => { ev.stopPropagation(); supprimerDossier(chemin).catch(erreur); } }, ico('trash'))));
+      }
+      // Glisser une carte (ou un dossier) ici pour la ranger.
+      r.addEventListener('dragover', (ev) => { if (ev.dataTransfer.types.includes('text/volva') || ev.dataTransfer.types.includes('text/volva-dossier')) { ev.preventDefault(); r.classList.add('cible'); } });
+      r.addEventListener('dragleave', () => r.classList.remove('cible'));
+      r.addEventListener('drop', (ev) => {
+        r.classList.remove('cible');
+        const cle = ev.dataTransfer.getData('text/volva');
+        const dos = ev.dataTransfer.getData('text/volva-dossier');
+        if (cle) { ev.preventDefault(); ranger(cle, chemin); }
+        if (dos) { ev.preventDefault(); deplacerDossier(dos, B.dossier(`${chemin}/${dos.split('/').pop()}`)); }
+      });
+      if (chemin) {
+        r.draggable = true;
+        r.addEventListener('dragstart', (ev) => ev.dataTransfer.setData('text/volva-dossier', chemin));
+      }
+      a.append(r);
+    };
+    ligne('', 'Toute la bibliothèque', 0);
+    for (const d of dossiers) ligne(d, d.split('/').pop(), d.split('/').length);
+  }
+
+  function filtres(visibles) {
+    const n = B.compter(visibles);
+    $('#filtres').replaceChildren(...B.FILTRES.map(([id, libelle]) => el('button', {
+      className: `puce${etat.filtre === id ? ' on' : ''}`,
+      onclick: () => { etat.filtre = id; rafraichir(); },
+    }, libelle, el('small', {}, ` ${n[id]}`))));
+  }
+
+  function vignette(e) {
+    const image = e.sorte === 'image' ? e.ref.fichier : e.ref.image;
+    if (image) return el('div', { className: 'vignette', style: `background-image:url("${urlMedia(image)}")` });
+    const s = B.SORTES[e.sorte];
+    return el('div', { className: 'vignette vide', style: `--c:${s.couleur}` }, ico(s.icone));
+  }
+
+  function grille(liste) {
+    const g = $('#grille');
+    g.replaceChildren();
+    const tri = [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base', numeric: true }));
+    if (!tri.length) {
+      const vide = !tous().length;
+      g.append(el('div', { className: 'grille-vide' },
+        ico(vide ? 'library' : 'search'),
+        el('p', {}, vide ? 'La bibliothèque est vide.' : 'Rien ne correspond.'),
+        el('p', { className: 'aide' }, vide ? 'Ajoute une fiche, une note ou une table, ou dépose ici des images, musiques, vidéos et PDF.' : 'Essaie un autre filtre, un autre dossier, ou une autre recherche.')));
+      return;
+    }
+    const cartes = el('div', { className: 'cartes' });
+    for (const e of tri) {
+      const s = B.SORTES[e.sorte];
+      const c = el('button', { className: `carte${etat.sel === e.cle ? ' on' : ''}`, draggable: true, onclick: () => { etat.sel = e.cle; rafraichir(); } },
+        vignette(e),
+        el('span', { className: 'carte-sorte', style: `color:${s.couleur}` }, s.court, e.ref.visible === 'tous' ? el('i', { className: 'codicon codicon-eye', title: 'Visible par tout le monde' }) : ''),
+        el('span', { className: 'carte-nom' }, e.nom),
+        e.ligne ? el('span', { className: 'carte-ligne' }, e.ligne) : '',
+        e.tags.length ? el('span', { className: 'carte-tags' }, ...e.tags.slice(0, 4).map((t) => el('span', { className: 'tag' }, t))) : '');
+      c.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/volva', e.cle); ev.dataTransfer.effectAllowed = 'move'; });
+      cartes.append(c);
+    }
+    g.append(cartes);
+  }
+
+  // =========================================================================
+  // Le panneau de droite : l'élément choisi
+  // =========================================================================
+  function champ(nom, controle, aide) {
+    return el('label', { className: 'champ' }, el('span', { className: 'champ-nom' }, nom), controle, aide ? el('span', { className: 'champ-aide' }, aide) : '');
+  }
+  function entree(e, cle, props = {}) {
+    const i = el('input', { type: 'text', value: e.ref[cle] ?? '', ...props });
+    i.dataset.champ = cle;
+    i.addEventListener('input', () => {
+      e.ref[cle] = props.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value;
+      if (cle === 'nom') e.nom = i.value;
+      sauver(e);
+      rafraichirLeger(e);
+    });
+    return i;
+  }
+  function choix(e, cle, options, apres) {
+    const s = el('select', {}, ...options.map(([v, l]) => el('option', { value: v, textContent: l, selected: String(e.ref[cle] ?? '') === String(v) })));
+    s.addEventListener('change', () => { e.ref[cle] = s.value; sauver(e); if (apres) apres(); else rafraichir(); });
+    return s;
+  }
+  // Après une frappe : la carte de la grille et le titre se mettent à jour sans tout redessiner.
+  function rafraichirLeger(e) {
+    const frais = trouver(e.cle);
+    if (!frais) return;
+    const carte = $$('#grille .carte.on')[0];
+    if (carte) {
+      $('.carte-nom', carte).textContent = frais.nom;
+      const l = $('.carte-ligne', carte);
+      if (l) l.textContent = frais.ligne;
+    }
+    const t = $('#detail .detail-titre');
+    if (t) t.textContent = frais.nom;
+  }
+  function champsCommuns(e) {
+    const dossiers = B.tousDossiers(tous(), etat.camp.meta.dossiers || []);
+    const tags = el('input', { type: 'text', value: e.ref.tags.join(', '), placeholder: 'secret, taverne…' });
+    tags.addEventListener('change', () => { e.ref.tags = B.tags(tags.value); sauver(e); rafraichir(); });
+    return el('div', { className: 'rangee deux' },
+      champ('Dossier', choix(e, 'dossier', [['', '(racine)'], ...dossiers.map((d) => [d, d])])),
+      champ('Visible par', choix(e, 'visible', B.VISIBILITES)),
+      champ('Tags', tags, 'séparés par des virgules'));
+  }
+
+  function detail() {
+    const d = $('#detail');
+    const e = etat.sel ? trouver(etat.sel) : null;
+    d.hidden = !e;
+    if (!e) { d.replaceChildren(); return; }
+    const s = B.SORTES[e.sorte];
+    const g = groupe(e.cle);
+    const tete = el('div', { className: 'detail-tete' },
+      el('i', { className: `codicon codicon-${s.icone}`, style: `color:${s.couleur}` }),
+      el('span', { className: 'detail-titre' }, e.nom),
+      el('span', { className: 'detail-sorte' }, s.libelle),
+      el('button', { className: 'icon-button', title: 'Fermer (Échap)', onclick: () => { etat.sel = null; rafraichir(); } }, ico('close')));
+    const corps = el('div', { className: 'defile detail-corps' });
+    if (g === 'fiches') editeurFiche(e, corps);
+    else if (g === 'notes') editeurNote(e, corps);
+    else if (g === 'tables') editeurTable(e, corps);
+    else editeurMedia(e, corps);
+    const pied = el('div', { className: 'detail-pied' },
+      g !== 'medias' ? el('button', { className: 'button small', onclick: () => dupliquer(e).catch(erreur) }, ico('copy'), 'Dupliquer') : el('button', { className: 'button small', onclick: () => api.montrerDossier(e.ref.fichier).catch(erreur) }, ico('folder-opened'), 'Montrer le fichier'),
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'button small danger', onclick: () => supprimer(e).catch(erreur) }, ico('trash'), 'Supprimer'));
+    d.replaceChildren(tete, corps, pied);
+  }
+
+  function editeurFiche(e, corps) {
+    const f = e.ref;
+    const sortes = Object.entries(B.SORTES).filter(([, s]) => s.groupe === 'fiches').map(([id, s]) => [id, s.libelle]);
+    corps.append(champ('Nom', entree(e, 'nom')));
+    corps.append(el('div', { className: 'rangee' },
+      champ('Sorte', choix(e, 'sorte', sortes, () => { Object.assign(f, { ...B.normFiche({ ...B.ficheVide(f.sorte), ...f }) }); rafraichir(); })),
+      ...(f.sorte === 'pj' ? [champ('Joueur', entree(e, 'joueur'))] : f.sorte === 'pnj' ? [champ('Rôle', entree(e, 'role'))] : f.sorte === 'monstre' ? [champ('FP', entree(e, 'fp')), champ('Nombre', entree(e, 'nombre', { type: 'number', min: 1 }))] : [])));
+    if (f.sorte === 'pj') corps.append(el('div', { className: 'rangee' }, champ('Classe', entree(e, 'classe')), champ('Niveau', entree(e, 'niveau', { type: 'number', min: 1, max: 20 }))));
+    corps.append(champ('En une ligne', entree(e, 'resume', { placeholder: 'Ce qu\'on retient en le voyant' })));
+    // Portrait : une image de la bibliothèque.
+    const images = etat.camp.medias.filter((m) => B.sorteMedia(m.fichier) === 'image');
+    const portrait = el('div', { className: 'portrait' });
+    const dessinerPortrait = () => portrait.replaceChildren(f.image ? el('img', { src: urlMedia(f.image), alt: '' }) : el('span', { className: 'aide' }, images.length ? 'Pas d\'image' : 'Ajoute des images à la bibliothèque pour en choisir une'));
+    dessinerPortrait();
+    corps.append(el('div', { className: 'rangee portrait-rangee' }, portrait,
+      champ('Image', choix(e, 'image', [['', '(aucune)'], ...images.map((m) => [m.fichier, B.nomMedia(m)])], () => { dessinerPortrait(); rafraichir(); }))));
+    if (f.carac) {
+      const caracs = el('div', { className: 'caracs' });
+      for (const [k, libelle] of B.CARACS) {
+        const m = el('small', {}, B.signe(B.mod(f.carac[k])));
+        const i = el('input', { type: 'number', value: f.carac[k], min: 1, max: 30, 'aria-label': libelle });
+        i.addEventListener('input', () => { f.carac[k] = Number(i.value) || 0; m.textContent = B.signe(B.mod(f.carac[k])); sauver(e); });
+        caracs.append(el('label', { className: 'carac' }, el('span', {}, libelle), i, m));
+      }
+      corps.append(el('div', { className: 'sous-titre' }, 'Caractéristiques'), caracs);
+      corps.append(el('div', { className: 'rangee quatre' },
+        champ('PV', entree(e, 'pv', { type: 'number' })), champ('PV max', entree(e, 'pv_max', { type: 'number' })),
+        champ('CA', entree(e, 'ca', { type: 'number' })), champ('Vitesse (m)', entree(e, 'vitesse', { type: 'number' }))));
+    }
+    const notes = el('textarea', { value: f.notes || '', rows: 7, placeholder: f.sorte === 'monstre' ? 'Attaques, capacités, tactique…' : 'Ce qu\'il faut savoir…' });
+    notes.addEventListener('input', () => { f.notes = notes.value; sauver(e); });
+    corps.append(champ('Notes', notes));
+    corps.append(champsCommuns(e));
+  }
+
+  function editeurNote(e, corps) {
+    const n = e.ref;
+    corps.append(champ('Nom', entree(e, 'nom')));
+    const lire = el('div', { className: 'markdown' });
+    const ecrireZone = el('textarea', { className: 'zone-note', value: n.texte, rows: 16, placeholder: '# Titre\n\n- une liste\n**gras**, *italique*, [[Nom d\'une table]]' });
+    ecrireZone.addEventListener('input', () => { n.texte = ecrireZone.value; sauver(e); });
+    const bascule = el('div', { className: 'seg' });
+    const montrer = (mode) => {
+      etat.modeNote = mode;
+      for (const b of bascule.children) b.classList.toggle('on', b.dataset.mode === mode);
+      if (mode === 'lire') lire.innerHTML = B.markdown(n.texte) || '<p class="aide">Note vide.</p>';
+      lire.hidden = mode !== 'lire';
+      ecrireZone.hidden = mode === 'lire';
+    };
+    for (const [mode, libelle] of [['ecrire', 'Écrire'], ['lire', 'Lire']]) bascule.append(el('button', { textContent: libelle, onclick: () => montrer(mode) }));
+    for (const b of bascule.children) b.dataset.mode = b.textContent === 'Écrire' ? 'ecrire' : 'lire';
+    corps.append(el('div', { className: 'rangee note-barre' }, bascule, el('span', { className: 'champ-aide' }, 'Markdown : # titre, - liste, **gras**')), ecrireZone, lire);
+    // Un lien [[Table]] dans une note lue : on la tire.
+    lire.addEventListener('click', (ev) => {
+      const l = ev.target.closest('.lien-interne');
+      if (!l) return;
+      const t = etat.camp.tables.find((x) => B.sansAccents(x.nom).toLowerCase() === B.sansAccents(l.textContent).toLowerCase());
+      if (t) tirage(t);
+    });
+    montrer(etat.modeNote || (n.texte ? 'lire' : 'ecrire'));
+    corps.append(champsCommuns(e));
+  }
+
+  function tirage(t) {
+    const r = B.tirer(t, etat.camp.tables);
+    etat.tirages = [{ table: t.nom, ...r }, ...etat.tirages].slice(0, 6);
+    // Le panneau de la table montre déjà le tirage ; ailleurs (lien dans une note), une notification.
+    if (etat.sel === `tables:${t.id}`) detail();
+    else notify(`${t.nom} : ${r.texte}`, 'info', 5000);
+    return r;
+  }
+
+  function editeurTable(e, corps) {
+    const t = e.ref;
+    corps.append(champ('Nom', entree(e, 'nom')));
+    const resultat = el('div', { className: 'tirage' });
+    const derniers = etat.tirages.filter((x) => x.table === t.nom);
+    if (derniers.length) {
+      resultat.append(el('div', { className: 'tirage-principal' }, el('small', {}, derniers[0].jet ? `Jet : ${derniers[0].jet}` : ''), el('b', {}, derniers[0].texte)));
+      for (const x of derniers.slice(1, 4)) resultat.append(el('div', { className: 'tirage-ancien' }, x.texte));
+    }
+    corps.append(el('div', { className: 'rangee' },
+      el('button', { className: 'button primary', onclick: () => tirage(t) }, ico('symbol-event'), `Tirer${B.deTable(t) ? ` (${B.deTable(t)})` : ''}`),
+      el('span', { className: 'spacer' }),
+      el('button', { className: 'button small', title: 'Une ligne par résultat', onclick: () => collerListe(e).catch(erreur) }, ico('list-unordered'), 'Coller une liste')), resultat);
+    const lignes = el('div', { className: 'lignes-table' });
+    const dessiner = () => {
+      const plages = B.plages(t);
+      lignes.replaceChildren(el('div', { className: 'ligne-table tete' }, el('span', {}, 'Dé'), el('span', {}, 'Résultat'), el('span', { title: 'Poids : 2 = deux fois plus de chances' }, 'Poids'), el('span', {})));
+      t.lignes.forEach((l, i) => {
+        const texte = el('input', { type: 'text', value: l.texte, placeholder: 'ex. {1d4} gobelins, ou [[Butin]]' });
+        texte.addEventListener('input', () => { l.texte = texte.value; sauver(e); });
+        const poids = el('input', { type: 'number', value: l.poids, min: 1, max: 100 });
+        poids.addEventListener('change', () => { l.poids = Math.max(1, Math.round(Number(poids.value) || 1)); sauver(e); dessiner(); rafraichirLeger(e); });
+        lignes.append(el('div', { className: 'ligne-table' }, el('span', { className: 'plage' }, plages[i]), texte, poids,
+          el('button', { className: 'icon-button', title: 'Enlever la ligne', onclick: () => { t.lignes.splice(i, 1); sauver(e); dessiner(); rafraichirLeger(e); } }, ico('close'))));
+      });
+      lignes.append(el('button', { className: 'button small ajout-ligne', onclick: () => { t.lignes.push({ texte: '', poids: 1 }); sauver(e); dessiner(); rafraichirLeger(e); $$('.ligne-table input[type=text]', lignes).pop()?.focus(); } }, ico('add'), 'Ajouter une ligne'));
+    };
+    dessiner();
+    corps.append(el('div', { className: 'sous-titre' }, 'Lignes'), lignes,
+      el('p', { className: 'aide' }, 'Dés entre accolades : {2d6}. Le nom d\'une autre table entre doubles crochets la tire aussi : [[Butin]].'));
+    corps.append(champsCommuns(e));
+  }
+
+  async function collerListe(e) {
+    const v = await Dialogs.form({ title: 'Coller une liste', okLabel: 'Remplacer les lignes', width: 480,
+      fields: [{ key: 'texte', label: 'Une ligne par résultat', type: 'textarea', value: e.ref.lignes.map((l) => l.texte).join('\n') }] });
+    if (!v) return;
+    e.ref.lignes = v.texte.split('\n').map((l) => l.replace(/^\s*(\d+(-\d+)?|[-*•])[.):]?\s+/, '').trim()).filter(Boolean).map((texte) => ({ texte, poids: 1 }));
+    sauver(e);
+    rafraichir();
+  }
+
+  function editeurMedia(e, corps) {
+    const m = e.ref;
+    const url = urlMedia(m.fichier);
+    const apercu = el('div', { className: 'apercu-media' });
+    if (e.sorte === 'image') apercu.append(el('img', { src: url, alt: '' }));
+    else if (e.sorte === 'musique') apercu.append(el('div', { className: 'icone-media' }, ico('unmute')), el('audio', { src: url, controls: true, preload: 'metadata' }));
+    else if (e.sorte === 'video') apercu.append(el('video', { src: url, controls: true, preload: 'metadata' }));
+    else apercu.append(el('div', { className: 'icone-media' }, ico('file-pdf')), el('p', { className: 'aide' }, 'Un PDF : « Montrer le fichier » l\'ouvre dans l\'explorateur.'));
+    if (m.nom === undefined) m.nom = B.nomMedia(m);
+    corps.append(apercu, champ('Nom', entree(e, 'nom')), el('p', { className: 'aide' }, `${m.fichier} · ${B.taille(m.taille || 0)}`));
+    corps.append(champsCommuns(e));
+  }
+
+  // =========================================================================
+  // Menus, raccourcis, réglages
+  // =========================================================================
+  function menuAjouter(bouton) {
+    const r = bouton.getBoundingClientRect();
+    const menu = el('div', { className: 'menu', style: `top:${r.bottom + 4}px; right:${window.innerWidth - r.right}px` });
+    const fermerMenu = () => { menu.remove(); document.removeEventListener('mousedown', dehors, true); };
+    const dehors = (ev) => { if (!menu.contains(ev.target)) fermerMenu(); };
+    const item = (icone, libelle, faire) => menu.append(el('button', { className: 'menu-item', onclick: () => { fermerMenu(); faire().catch(erreur); } }, ico(icone), libelle));
+    for (const s of ['pj', 'pnj', 'monstre', 'objet']) item(B.SORTES[s].icone, B.SORTES[s].libelle, () => creer(s));
+    menu.append(el('div', { className: 'menu-sep' }));
+    item('note', 'Note', () => creer('note'));
+    item('symbol-event', 'Table aléatoire', () => creer('table'));
+    menu.append(el('div', { className: 'menu-sep' }));
+    item('file-media', 'Images, musiques, vidéos, PDF…', () => importer(api.choisirMedias()));
+    item('new-folder', 'Dossier', () => nouveauDossier());
+    document.body.append(menu);
+    setTimeout(() => document.addEventListener('mousedown', dehors, true));
+  }
+
+  // Déposer des fichiers depuis l'explorateur sur la bibliothèque.
+  function brancherDepot() {
+    const centre = $('#centre');
+    const depot = $('#depot');
+    let compte = 0;
+    const fichiers = (ev) => ev.dataTransfer && [...ev.dataTransfer.types].includes('Files');
+    centre.addEventListener('dragenter', (ev) => { if (fichiers(ev)) { compte++; depot.hidden = false; } });
+    centre.addEventListener('dragleave', (ev) => { if (fichiers(ev) && --compte <= 0) { compte = 0; depot.hidden = true; } });
+    centre.addEventListener('dragover', (ev) => { if (fichiers(ev)) ev.preventDefault(); });
+    centre.addEventListener('drop', (ev) => {
+      if (!fichiers(ev)) return;
+      ev.preventDefault();
+      compte = 0;
+      depot.hidden = true;
+      const chemins = [...ev.dataTransfer.files].map((f) => api.cheminFichier(f)).filter(Boolean);
+      if (chemins.length) importer(api.importerMedias(chemins)).catch(erreur);
+    });
+  }
+
+  function clavier(ev) {
+    if (Dialogs.isOpen()) return;
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    const saisie = ev.target.closest('input, textarea, select, [contenteditable]');
+    if (ctrl && ev.key === ',') { ev.preventDefault(); reglages(); return; }
+    if (!etat.camp) return;
+    if (ctrl && ev.key.toLowerCase() === 'k') { ev.preventDefault(); etat.vue = 'biblio'; rafraichir(); $('#recherche').focus(); $('#recherche').select(); return; }
+    if (ev.key === 'Escape') {
+      if (saisie === $('#recherche') && etat.recherche) { $('#recherche').value = ''; etat.recherche = ''; rafraichir(); return; }
+      if (etat.sel && !saisie) { etat.sel = null; rafraichir(); }
+      return;
+    }
+    if (saisie) return;
+    if (ev.key === 'Delete' && etat.sel) { const e = trouver(etat.sel); if (e) supprimer(e).catch(erreur); }
+  }
+
+  const ACCENTS = ['#a78bfa', '#5ad1e6', '#ff7a3d', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];
+  async function appliquerTheme(c) {
+    if (c.accentColor) document.documentElement.style.setProperty('--accent', c.accentColor);
+    document.body.classList.toggle('glass', c.glass !== false);
+    const r = await api.setWindowTheme({ glass: c.glass !== false, blur: Boolean(c.windowBlur) }).catch(() => null);
+    document.body.classList.toggle('window-blur', Boolean(r && r.blur));
+    return Boolean(r && r.needsRestart);
+  }
+  async function reglages() {
+    if (Dialogs.isOpen()) return;
+    const config = await api.readConfig();
+    const blurOk = await api.blurSupported().catch(() => false);
+    const version = await api.version().catch(() => '');
+    const pastilles = el('div', { className: 'accent-swatches' });
+    const v = await Dialogs.form({
+      title: 'Réglages de Völva',
+      okLabel: 'Enregistrer',
+      width: 520,
+      fields: [
+        { key: 'accentColor', label: 'Couleur d\'accent', type: 'color', value: config.accentColor || ACCENTS[0] },
+        { type: 'element', element: pastilles },
+        { key: 'glass', label: 'Verre dépoli (glassmorphism)', type: 'checkbox', value: config.glass !== false },
+        { key: 'windowBlur', label: blurOk ? 'Flou de Windows 11 derrière la fenêtre' : 'Flou de Windows 11 (non disponible ici)', type: 'checkbox', value: Boolean(config.windowBlur) },
+        { key: 'dossierCampagnes', label: 'Dossier des campagnes', type: 'text', value: config.dossierCampagnes },
+        { type: 'info', text: `Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.\n\nVölva ${version}.` },
+      ],
+      onInput(values, f) {
+        if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
+        document.documentElement.style.setProperty('--accent', values.accentColor);
+        document.body.classList.toggle('glass', values.glass);
+      },
+    });
+    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes }) : config;
+    if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
+    if (!etat.camp) listeCampagnes().catch(erreur);
+  }
+
+  async function init() {
+    await appliquerTheme(await api.readConfig().catch(() => ({})));
+    $('#version').textContent = await api.version().catch(() => '');
+    $('#btn-reglages').addEventListener('click', reglages);
+    $('#accueil-nouvelle').addEventListener('click', () => nouvelleCampagne().catch(erreur));
+    $('#accueil-exemple').addEventListener('click', () => nouvelleCampagne(true).catch(erreur));
+    $('#accueil-ouvrir').addEventListener('click', async () => { try { const d = await api.choisirCampagne(); if (d) await ouvrir(d); } catch (err) { erreur(err); } });
+    $('#changer-dossier').addEventListener('click', async () => {
+      try {
+        const d = await api.choisirDossierCampagnes();
+        if (d) { await api.writeConfig({ dossierCampagnes: d }); await listeCampagnes(); }
+      } catch (err) { erreur(err); }
+    });
+    for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
+    $('#btn-fermer').addEventListener('click', () => fermer());
+    $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
+    $('#btn-nouveau-dossier').addEventListener('click', () => nouveauDossier().catch(erreur));
+    $('#btn-ajouter').addEventListener('click', (ev) => menuAjouter(ev.currentTarget));
+    $('#recherche').addEventListener('input', () => {
+      // La recherche de la barre de titre porte sur toute la bibliothèque.
+      if (!etat.recherche) Object.assign(etat, { dans: '', filtre: 'tout' });
+      etat.recherche = $('#recherche').value;
+      if (etat.vue !== 'biblio') etat.vue = 'biblio';
+      rafraichir();
+    });
+    document.addEventListener('keydown', clavier);
+    window.addEventListener('beforeunload', () => ecrire.maintenant());
+    brancherDepot();
+    await listeCampagnes();
+  }
+  init().catch(erreur);
+
+  return { etat, ouvrir, fermer, creer, tirage, avantMiseAJour: () => { ecrire.maintenant(); return true; } };
+})();
