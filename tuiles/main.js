@@ -469,7 +469,8 @@ handle('comfy:ouvrirModeles', async () => {
 // - Tafl lancé depuis le clone (npm start) et Saga installé dans le clone (moteur/node_modules) :
 //   on lance le Saga du clone, avec son Electron, pour jouer avec la même version du code.
 // - Sinon, le Saga installé (Saga-Setup.exe) : le registre de Windows le dit (comme dans Atelier),
-//   ou l'emplacement par défaut %LOCALAPPDATA%\Programs\Saga.
+//   ou l'emplacement par défaut %LOCALAPPDATA%\Programs\Saga (C:\Program Files\Saga s'il a été
+//   installé pour tous les utilisateurs : il est alors inscrit dans HKLM au lieu de HKCU).
 function sagaDuClone() {
   const dossier = path.join(__dirname, '..', 'moteur');
   try {
@@ -481,20 +482,31 @@ function sagaDuClone() {
 }
 function sagaInstalle() {
   return new Promise((resolve) => {
-    const parDefaut = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'Saga', 'Saga.exe');
-    const ici = () => resolve(fsSync.existsSync(parDefaut) ? { exe: parDefaut, args: [] } : null);
+    const parDefaut = [
+      path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs'),
+      ...[process.env.ProgramW6432, process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean),
+    ].map((d) => path.join(d, 'Saga', 'Saga.exe'));
+    const ici = () => {
+      const exe = parDefaut.find((c) => fsSync.existsSync(c));
+      resolve(exe ? { exe, args: [] } : null);
+    };
     if (process.platform !== 'win32') return ici();
-    execFile('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall', '/s', '/f', 'Saga', '/d'], { windowsHide: true }, (err, stdout) => {
-      if (err) return ici();
-      // Le bloc du programme dont le nom affiché est exactement « Saga », puis son dossier d'installation.
-      for (const bloc of String(stdout).split(/\r?\n(?=HKEY_)/)) {
-        if (!/^\s+DisplayName\s+REG_SZ\s+Saga\s*$/m.test(bloc)) continue;
-        const lieu = bloc.match(/^\s+InstallLocation\s+REG_SZ\s+(.+)$/m)?.[1]?.trim().replace(/^"|"$/g, '');
-        const exe = lieu && path.join(lieu, 'Saga.exe');
-        if (exe && fsSync.existsSync(exe)) return resolve({ exe, args: [] });
-      }
-      ici();
-    });
+    const cles = ['HKCU\\Software', 'HKLM\\Software', 'HKLM\\Software\\WOW6432Node'].map((c) => `${c}\\Microsoft\\Windows\\CurrentVersion\\Uninstall`);
+    let reste = cles.length, sortie = '';
+    for (const cle of cles) {
+      execFile('reg', ['query', cle, '/s', '/f', 'Saga', '/d'], { windowsHide: true }, (err, stdout) => {
+        if (!err) sortie += `${stdout}\n`;
+        if (--reste) return;
+        // Le bloc du programme dont le nom affiché est exactement « Saga », puis son dossier d'installation.
+        for (const bloc of sortie.split(/\r?\n(?=HKEY_)/)) {
+          if (!/^\s+DisplayName\s+REG_SZ\s+Saga\s*$/m.test(bloc)) continue;
+          const lieu = bloc.match(/^\s+InstallLocation\s+REG_SZ\s+(.+)$/m)?.[1]?.trim().replace(/^"|"$/g, '');
+          const exe = lieu && path.join(lieu, 'Saga.exe');
+          if (exe && fsSync.existsSync(exe)) return resolve({ exe, args: [] });
+        }
+        ici();
+      });
+    }
   });
 }
 // test (Tafl 0.27) : un test rapide, l'état de départ choisi dans Tafl (FORMAT.md › Test rapide). Il passe
