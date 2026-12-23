@@ -633,6 +633,12 @@ handle('relais:compte', async () => {
     return { id: config.relaisCompte, hors: err.message };
   }
 });
+handle('relais:stats', async (_e, d) => {
+  const config = await readConfig();
+  if (!config.relaisSession || !d || typeof d !== 'object') return false;
+  await appelCompte('mj-stats', d, config.relaisSession);
+  return true;
+});
 handle('relais:deconnexion', async () => {
   const config = await readConfig();
   if (config.relaisSession) await appelCompte('deconnexion', {}, config.relaisSession).catch(() => {});

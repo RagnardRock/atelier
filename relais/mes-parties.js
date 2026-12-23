@@ -76,7 +76,7 @@
     const c = etat.compte;
     $('#moi').hidden = !c;
     $('#recherche').hidden = !c || vue !== 'parties' || c.parties.length < 4;
-    $('#sous-titre').textContent = vue === 'compte' ? 'Mon compte' : 'Mes parties';
+    $('#sous-titre').textContent = vue === 'compte' ? 'Mon compte' : vue === 'bilan' ? 'Bilan de MJ' : 'Mes parties';
     $('#btn-compte').classList.toggle('on', vue === 'compte');
     if (c) { $('#moi-nom').textContent = c.id; remplirAvatar($('#moi-initiale'), c); }
   }
@@ -197,9 +197,76 @@
           direct ? el('span', { className: 'chiffre vert' }, el('i'), el('b', {}, String(direct)), ` table${direct > 1 ? 's' : ''} ouverte${direct > 1 ? 's' : ''}`) : '')),
       c.email ? '' : el('a', { className: 'compte', href: '#compte' }, 'Ajoute un e-mail pour ne pas perdre ton compte'));
   }
+  // Völva 0.12.6 : côté MJ, les chiffres de ses campagnes (envoyés par Völva) et le bilan de l'année.
+  const heures = (ms) => { const m = Math.round((ms || 0) / 60e3); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${String(m % 60).padStart(2, '0')}` : ''}`; };
+  const fr = (n) => Number(n || 0).toLocaleString('fr-FR');
+  function bandeauMj(c) {
+    const l = c.statsMj || [];
+    if (!c.mj || !l.length) return '';
+    const somme = (k) => l.reduce((n, x) => n + (x[k] || 0), 0);
+    const annee = new Date().getFullYear();
+    const chiffre = (v, t) => el('span', { className: 'chiffre' }, el('b', {}, v), ` ${t}`);
+    return el('section', { className: 'plaque bandeau-mj' }, ico('mj'),
+      el('div', { className: 'chiffres' }, chiffre(heures(somme('prep')), 'de préparation'), chiffre(heures(somme('joue')), 'de jeu'),
+        chiffre(fr(l.reduce((n, x) => n + x.seances.length, 0)), 'séances menées'), chiffre(String(l.length), `campagne${l.length > 1 ? 's' : ''}`)),
+      el('a', { className: 'button primary', href: `#bilan/${annee}` }, `Bilan ${annee}`));
+  }
+  function bilanDe(l, annee) {
+    const a = String(annee);
+    const b = { prep: 0, joue: 0, des: 0, critiques: 0, seances: 0, longue: 0, mois: new Array(12).fill(0), jours: 0, record: null, campagnes: [] };
+    for (const x of l) {
+      let joue = 0, prep = 0;
+      for (const [k, j] of Object.entries(x.jours || {})) {
+        if (!k.startsWith(a)) continue;
+        b.prep += j.prep; b.joue += j.joue; b.des += j.des; b.critiques += j.critiques; joue += j.joue; prep += j.prep;
+        b.mois[Number(k.slice(5, 7)) - 1] += j.prep + j.joue;
+        if (j.prep + j.joue > 0) b.jours += 1;
+        if (!b.record || j.prep + j.joue > b.record.ms) b.record = { jour: k, ms: j.prep + j.joue };
+      }
+      const s = x.seances.filter((y) => new Date(y.debut).getFullYear() === Number(annee));
+      b.seances += s.length;
+      for (const y of s) b.longue = Math.max(b.longue, y.duree);
+      if (joue + prep > 0) b.campagnes.push({ nom: x.nom || 'Sans nom', joue, prep, seances: s.length });
+    }
+    b.campagnes.sort((x, y) => y.joue + y.prep - (x.joue + x.prep));
+    return b;
+  }
+  const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  function ecranBilan(annee) {
+    const c = etat.compte;
+    barre('bilan');
+    const l = c.statsMj || [];
+    const annees = [...new Set(l.flatMap((x) => Object.keys(x.jours || {}).map((k) => Number(k.slice(0, 4)))))].sort();
+    if (!annees.includes(annee)) annees.push(annee);
+    const b = bilanDe(l, annee);
+    const max = Math.max(1, ...b.mois);
+    const tuile = (classe, grand, petit, ...plus) => el('div', { className: `plaque tuile-bilan ${classe}` }, el('b', {}, grand), el('span', {}, petit), ...plus);
+    const top = b.campagnes[0];
+    const moisFort = b.mois.indexOf(Math.max(...b.mois));
+    zone.replaceChildren(el('main', { className: 'bilan' },
+      el('a', { className: 'retour', href: '#' }, ico('retour'), 'Mes parties'),
+      el('div', { className: 'entete' }, el('h1', {}, `Ton année ${annee} de MJ`),
+        annees.length > 1 ? el('div', { className: 'annees' }, ...annees.map((x) => el('a', { className: `puce${x === annee ? ' on' : ''}`, href: `#bilan/${x}` }, String(x)))) : ''),
+      b.prep + b.joue === 0 ? el('div', { className: 'plaque vide' }, ico('mj'), el('b', {}, 'Rien encore cette année'))
+        : el('div', { className: 'grille-bilan' },
+          tuile('large prep', heures(b.prep), 'à préparer tes parties'),
+          tuile('large jeu', heures(b.joue), 'autour de la table'),
+          tuile('', fr(b.seances), `séance${b.seances > 1 ? 's' : ''} menée${b.seances > 1 ? 's' : ''}`),
+          tuile('', fr(b.des), 'dés lancés à ta table'),
+          tuile('', fr(b.critiques), `20 naturel${b.critiques > 1 ? 's' : ''}`),
+          tuile('', fr(b.jours), `jour${b.jours > 1 ? 's' : ''} passés sur Völva`),
+          b.longue ? tuile('', heures(b.longue), 'ta plus longue séance') : '',
+          b.record ? tuile('', new Date(`${b.record.jour}T12:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }), `ton plus gros jour (${heures(b.record.ms)})`) : '',
+          top ? tuile('large campagne', top.nom, `ta campagne de l'année : ${heures(top.joue)} de jeu, ${heures(top.prep)} de préparation`) : '',
+          tuile('large mois', MOIS[moisFort], 'ton mois le plus chargé',
+            el('div', { className: 'histogramme' }, ...b.mois.map((v, i) => el('div', { className: `barre-mois${i === moisFort ? ' fort' : ''}`, title: `${MOIS[i]} : ${heures(v)}` }, el('i', { style: `height:${Math.round((v / max) * 100)}%` }), el('small', {}, MOIS[i][0].toUpperCase())))))),
+      b.campagnes.length > 1 ? el('div', { className: 'plaque liste-bilan' }, ...b.campagnes.map((x) => el('div', { className: 'ligne' },
+        el('span', { className: 'texte' }, el('b', {}, x.nom), el('small', {}, `${x.seances} séance${x.seances > 1 ? 's' : ''}`)),
+        el('span', {}, `${heures(x.joue)} de jeu · ${heures(x.prep)} de préparation`)))) : ''));
+  }
   // Les tables qui s'ouvrent : la liste se met à jour toute seule.
   setInterval(async () => {
-    if (!etat.compte || location.hash === '#compte' || document.hidden) return;
+    if (!etat.compte || location.hash.startsWith('#compte') || location.hash.startsWith('#bilan') || document.hidden) return;
     try {
       const avant = JSON.stringify(etat.compte.parties.map((p) => p.direct));
       etat.compte = (await api('moi', null, 'GET')).compte;
@@ -215,6 +282,7 @@
       .filter((p) => !f || `${nomDe(p)} ${p.perso} ${p.joueur}`.toLowerCase().includes(f));
     zone.replaceChildren(el('main', {},
       accueil(c),
+      bandeauMj(c),
       titreSection(f ? 'Trouvées' : 'Tes campagnes', parties.length),
       parties.length ? grille(parties)
         : el('div', { className: 'plaque vide' }, ico('carte'), el('b', {}, f ? 'Aucune campagne ne correspond' : 'Pas encore de campagne'),
@@ -363,14 +431,17 @@
   }
   function route() {
     if (!etat.compte) return;
-    if (location.hash === '#compte') ecranCompte(); else ecranParties();
+    const bilan = location.hash.match(/^#bilan(?:\/(\d{4}))?$/);
+    if (location.hash === '#compte') ecranCompte();
+    else if (bilan && etat.compte.mj) ecranBilan(Number(bilan[1]) || new Date().getFullYear());
+    else ecranParties();
     window.scrollTo(0, 0);
   }
   window.addEventListener('hashchange', route);
   $('#filtre').addEventListener('input', (ev) => { etat.filtre = ev.target.value; ecranParties(); $('#filtre').focus(); });
   document.addEventListener('keydown', (ev) => {
     if ((ev.ctrlKey || ev.metaKey) && (ev.key === 'k' || ev.key === 'f') && !$('#recherche').hidden) { ev.preventDefault(); $('#filtre').focus(); }
-    if (ev.key === 'Escape' && location.hash === '#compte') location.hash = '';
+    if (ev.key === 'Escape' && (location.hash === '#compte' || location.hash.startsWith('#bilan'))) location.hash = '';
   });
   $('#btn-deconnexion').addEventListener('click', async () => {
     try { await api('deconnexion'); } catch { /* déjà fermée */ }

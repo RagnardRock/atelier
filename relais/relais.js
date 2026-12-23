@@ -37,6 +37,8 @@
 //   SMTP_HOTE, SMTP_PORT (465), SMTP_UTILISATEUR, SMTP_MDP, SMTP_DE    le serveur de mail (TLS direct ; SMTP_TLS=non sinon)
 //   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
 //
+// Völva 0.12.6 (relais v7) : les chiffres des campagnes d'un MJ suivent son compte (mj-stats), et Mes parties
+// en fait le bilan de l'année (#bilan).
 // Völva 0.12.5 (relais v6) : les comptes MJ. Völva ouvre la salle d'une campagne avec la session d'un compte MJ
 // (en-tête Authorization) au lieu de la clé partagée. L'administrateur du relais (RELAIS_ADMIN) fait d'un compte
 // un compte MJ, ou coupe un MJ (ses salles se ferment, son coffre ne reçoit plus rien), depuis Mon compte.
@@ -424,7 +426,22 @@ const estMj = (id, c) => Boolean(c) && !c.coupe && (id === ADMIN || Boolean(c.mj
 const campagnesDe = (id) => Object.entries(campagnes).filter(([, x]) => x.compte === id).map(([k, x]) => ({ nom: x.nom || '', vu: x.vu || 0, direct: Boolean(salles.get(k)?.flux) }));
 // Couper un MJ : ses salles ouvertes se ferment tout de suite.
 function couperMj(id) { for (const [k, x] of Object.entries(campagnes)) if (x.compte === id && salles.get(k)) fermerSalle(salles.get(k), 'MJ coupé'); }
-const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), cree: c.cree,
+const statsMj = (c) => { const d = c.mjStats ? dechiffrer(c.mjStats) : {}; return d && !Array.isArray(d) ? d : {}; };
+const nb = (v, max = 1e15) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.min(Number(v), max) : 0);
+function normStatsMj(d) {
+  if (!ID_CAMPAGNE.test(String(d.campagne || ''))) return null;
+  const jours = {};
+  for (const [k, j] of Object.entries(d.jours && typeof d.jours === 'object' ? d.jours : {}).slice(-800)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && j && typeof j === 'object') jours[k] = { prep: nb(j.prep, 864e5), joue: nb(j.joue, 864e5), des: nb(j.des, 1e6), critiques: nb(j.critiques, 1e6) };
+  }
+  return {
+    campagne: d.campagne, nom: String(d.nom || '').replace(/[\x00-\x1f]/g, ' ').slice(0, 80), maj: Date.now(),
+    prep: nb(d.prep), joue: nb(d.joue), des: nb(d.des), critiques: nb(d.critiques), echecs: nb(d.echecs), degats: nb(d.degats), joueurs: nb(d.joueurs, 1000),
+    seances: (Array.isArray(d.seances) ? d.seances : []).slice(-400).map((x) => ({ debut: nb(x?.debut), duree: nb(x?.duree, 864e5), des: nb(x?.des, 1e6) })).filter((x) => x.debut),
+    jours,
+  };
+}
+const vueCompte = (id, c, h) => ({ id, email: c.email || '', avatar: c.avatar || '', mj: estMj(id, c), admin: Boolean(ADMIN) && id === ADMIN, ...(estMj(id, c) ? { campagnesMj: campagnesDe(id), statsMj: Object.values(statsMj(c)) } : {}), ...((l) => ({ ...l, parties: l.parties.map((x) => ({ ...x, direct: enDirect(x.chemin) })) }))(listes(c)), mail: Boolean(SMTP.hote), cree: c.cree,
   sessions: (c.sessions || []).filter((s) => s.fin > Date.now()).map((s) => ({ id: s.h.slice(0, 12), appareil: s.appareil || 'Appareil', cree: s.cree || 0, vu: s.vu || s.cree || 0, actuelle: s.h === h })).sort((a, b) => b.vu - a.vu) });
 function normPartie(p) {
   const chemin = String(p?.chemin || '');
@@ -498,7 +515,7 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 async function routeComptes(req, res, url) {
   const p = url.pathname;
   const ip = ipDe(req);
-  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 6 });
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 7 });
   if (req.method === 'GET' && p === '/comptes/page.js') {
     const f = lireFichier('mes-parties.js');
     if (!f) return fin(res, 404);
@@ -509,9 +526,9 @@ async function routeComptes(req, res, url) {
     const s = compteDeSession(req);
     return s ? json(res, 200, { compte: vueCompte(s.id, s.c, s.h) }) : fin(res, 401, 'Connecte-toi.');
   }
-  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer|admin)$/);
+  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|sessions|avatar|supprimer|admin|mj-stats)$/);
   if (!m || req.method !== 'POST') return fin(res, 404);
-  const corps = await lire(req, m[1] === 'avatar' || m[1] === 'parties' ? 96 * 1024 : 16 * 1024);
+  const corps = await lire(req, m[1] === 'avatar' || m[1] === 'parties' ? 96 * 1024 : m[1] === 'mj-stats' ? 160 * 1024 : 16 * 1024);
   let d = {};
   try { d = corps && corps.length ? JSON.parse(corps.toString('utf8')) : {}; } catch { return fin(res, 400); }
   if (!d || typeof d !== 'object') return fin(res, 400);
@@ -625,6 +642,16 @@ async function routeComptes(req, res, url) {
     garderComptes();
     return vue();
   }
+  // Völva 0.12.6 : les chiffres d'une campagne du MJ (temps, dés, séances, jours), gardés chiffrés sur son compte.
+  if (m[1] === 'mj-stats') {
+    if (!estMj(id, c)) return fin(res, 403, 'Ce compte n\'est pas un compte MJ sur ce relais.');
+    const x = normStatsMj(d);
+    if (!x) return fin(res, 400);
+    const toutes = { ...statsMj(c), [x.campagne]: x };
+    c.mjStats = chiffrer(Object.fromEntries(Object.entries(toutes).sort((a, b) => b[1].maj - a[1].maj).slice(0, MAX_CAMPAGNES)));
+    garderComptes();
+    return json(res, 200, { ok: true });
+  }
   // Völva 0.12.5 : l'administrateur fait d'un compte un MJ, ou coupe un MJ. { } → la liste ; { id, mj } ; { id, coupe }
   if (m[1] === 'admin') {
     if (!ADMIN || id !== ADMIN) return fin(res, 403, 'Réservé à l\'administrateur du relais.');
@@ -699,7 +726,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
     return res.end(pageMesParties);
   }
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 6, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 7, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
   return fin(res, 404);
 });
 
