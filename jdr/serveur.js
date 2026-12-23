@@ -357,9 +357,9 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
   let relais = null;
   const { creer: creerRelais } = require('./relais-client');
   const client = creerRelais({ log, perdu: () => versMj('relais', { perdu: true }), lienChange: (lien) => { if (relais) relais.lien = lien; prevenir(); } });
-  async function ouvrirRelais({ adresse, cle = '', secretCampagne }) {
+  async function ouvrirRelais({ adresse, cle = '', session = '', secretCampagne }) {
     if (!serveur) throw new Error('Ouvre d\'abord la séance.');
-    const r = await client.ouvrir({ adresse, cle, port, secretLocal, campagne: { id: campagne.id, nom: campagne.nom, secret: secretCampagne } });
+    const r = await client.ouvrir({ adresse, cle, session, port, secretLocal, campagne: { id: campagne.id, nom: campagne.nom, secret: secretCampagne } });
     relais = { lien: r.lien, fixe: r.fixe, fermer: () => { client.fermer(); relais = null; prevenir(); } };
     prevenir();
     return r;

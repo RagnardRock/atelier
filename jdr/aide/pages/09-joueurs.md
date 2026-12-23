@@ -14,8 +14,10 @@ Le lien du relais est court et fixe pour la campagne : `https://<ton relais>/<no
 ## Régler le relais
 
 1. Poser le relais (`relais/` dans l’Atelier) sur ton serveur.
-2. Dans Völva, Réglages : **Relais des séances en ligne (adresse)**, et la **clé** si ton relais en demande une.
+2. Dans Völva, Réglages : **Relais des séances en ligne (adresse)**, puis **Compte MJ** (ton compte Mes parties, fait MJ par l’administrateur du relais) ou la **clé** du relais.
 3. Joueurs › **Ouvrir le lien Internet (relais)**.
+
+L’administrateur du relais (son identifiant est dans `RELAIS_ADMIN` sur le serveur) gère les MJ dans Mes parties › Mon compte › **MJ du relais** : Faire MJ, Retirer MJ, Couper (ses tables se ferment), Rétablir.
 
 L’adresse du relais reste dans les Réglages de ton PC : elle n’est jamais écrite dans la campagne.
 
