@@ -55,12 +55,12 @@ const Panneaux = (() => {
 
   // Une fenêtre flottante dans la page : on la tire par sa barre, on la redimensionne par son coin.
   let plan = 30;
-  function flottant({ cle, titre, icone = 'window', corps, defaut = { x: 80, y: 80, w: 360, h: 420 }, raccrocher, boutons = [] }) {
+  function flottant({ cle, titre, icone = 'window', corps, defaut = { x: 80, y: 80, w: 360, h: 420 }, raccrocher, boutons = [], minH = 160 }) {
     const g = { ...defaut, ...(lire(`fenetre:${cle}`) || {}) };
     const f = el('section', { className: 'panneau flottant', dataset: { fenetre: cle } });
     const placer = () => {
       const W = window.innerWidth, H = window.innerHeight;
-      g.w = borne(g.w, 220, W - 16); g.h = borne(g.h, 160, H - 16);
+      g.w = borne(g.w, 220, W - 16); g.h = borne(g.h, minH, H - 16);
       g.x = borne(g.x, 8 - g.w + 120, W - 120); g.y = borne(g.y, 8, H - 40);
       Object.assign(f.style, { left: `${g.x}px`, top: `${g.y}px`, width: `${g.w}px`, height: `${g.h}px` });
     };

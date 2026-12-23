@@ -73,7 +73,7 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
   .des .de { min-width: 44px; height: 40px; }
   .composeur-des .des { flex-wrap: wrap; }
   .composeur-des .des .de { flex: 1 1 40px; min-width: 40px; }
-  .composeur-des .reglages-des .icon-button { width: 36px; height: 36px; }
+  .composeur-des .rangee-des .icon-button { width: 36px; height: 36px; }
   #message { height: 40px; font-size: 16px; }
   .barre-outils.flottante .icon-button { width: 40px; height: 40px; }
   #notifs { left: 8px; right: 8px; bottom: 70px; }

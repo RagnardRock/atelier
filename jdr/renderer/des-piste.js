@@ -7,7 +7,8 @@
 //
 // ComposeurDes : choisir ses dés (plusieurs, de plusieurs sortes), un bonus, l'avantage ou le
 // désavantage, puis Lancer ; les derniers jets se relancent d'un clic.
-//   ComposeurDes.creer({ lancer(formule), cle, piste }) → élément (piste : le bouton « Dés animés » à côté des dés)
+//   ComposeurDes.creer({ lancer(formule), cle, piste, detacher }) → élément (piste : le bouton « Dés animés » à côté des dés ;
+//   detacher : le bouton qui le met dans une fenêtre à part)
 
 const PisteDes = (() => {
   function creer({ accent = '#a78bfa' } = {}) {
@@ -63,7 +64,7 @@ const PisteDes = (() => {
 
 const ComposeurDes = (() => {
   const FACES = [4, 6, 8, 10, 12, 20, 100];
-  function creer({ lancer, cle = 'volva-des-recents', piste = null }) {
+  function creer({ lancer, cle = 'volva-des-recents', piste = null, detacher = null }) {
     const pool = new Map(); // faces → nombre
     let bonus = 0, mode = ''; // mode : '' | 'avantage' | 'desavantage'
     const racine = el('div', { className: 'composeur-des' });
@@ -98,19 +99,21 @@ const ComposeurDes = (() => {
           k ? el('span', { className: 'nb' }, `${k}×`) : '', `d${n}`);
         }),
         piste ? el('button', { className: `de anime${piste.actif ? ' on' : ''}`, title: piste.actif ? 'Dés animés : oui (cliquer pour les couper)' : 'Dés animés : non (cliquer pour les voir rouler)',
-          onclick: () => { piste.actif = !piste.actif; localStorage.setItem('volva-des-animes', piste.actif ? '1' : '0'); dessiner(); } }, ico(piste.actif ? 'eye' : 'eye-closed')) : ''),
-        f ? el('div', { className: 'reglages-des' },
+          onclick: () => { piste.actif = !piste.actif; localStorage.setItem('volva-des-animes', piste.actif ? '1' : '0'); dessiner(); } }, ico(piste.actif ? 'eye' : 'eye-closed')) : '',
+        detacher ? el('button', { className: 'de anime detacher', title: 'Mettre les dés dans une fenêtre à part', onclick: detacher }, ico('link-external')) : ''),
+        // Völva 0.9.1 : une seule rangée de hauteur fixe sous les dés, pour que rien ne saute quand on choisit un dé.
+        el('div', { className: 'rangee-des' }, ...(f ? [
           el('div', { className: 'bonus' },
             el('button', { className: 'icon-button', title: 'Bonus −1', onclick: () => { bonus -= 1; dessiner(); } }, ico('remove')),
             el('span', { title: 'Bonus ou malus' }, bonus >= 0 ? `+${bonus}` : String(bonus)),
             el('button', { className: 'icon-button', title: 'Bonus +1', onclick: () => { bonus += 1; dessiner(); } }, ico('add'))),
-          d20 ? el('button', { className: `puce${mode === 'avantage' ? ' on' : ''}`, onclick: () => { mode = mode === 'avantage' ? '' : 'avantage'; dessiner(); } }, 'Avantage') : '',
-          d20 ? el('button', { className: `puce${mode === 'desavantage' ? ' on' : ''}`, onclick: () => { mode = mode === 'desavantage' ? '' : 'desavantage'; dessiner(); } }, 'Désavantage') : '',
+          d20 ? el('button', { className: `puce${mode === 'avantage' ? ' on' : ''}`, title: 'Avantage (2d20, le meilleur)', onclick: () => { mode = mode === 'avantage' ? '' : 'avantage'; dessiner(); } }, 'Av.') : '',
+          d20 ? el('button', { className: `puce${mode === 'desavantage' ? ' on' : ''}`, title: 'Désavantage (2d20, le pire)', onclick: () => { mode = mode === 'desavantage' ? '' : 'desavantage'; dessiner(); } }, 'Désav.') : '',
           el('span', { className: 'spacer' }),
-          el('button', { className: 'icon-button', title: 'Vider', onclick: () => { pool.clear(); bonus = 0; mode = ''; dessiner(); } }, ico('close'))) : '',
-        f ? el('button', { className: 'button primary lancer-des', onclick: () => partir(f) }, ico('symbol-event'), `Lancer ${f}`)
-          : recents().length ? el('div', { className: 'recents-des' }, el('small', {}, 'Relancer'), ...recents().map((r) => el('button', { className: 'puce', onclick: () => partir(r) }, r)))
-            : el('small', { className: 'aide aide-des' }, 'Choisis tes dés (plusieurs clics pour en prendre plusieurs), puis Lancer.'));
+          el('button', { className: 'icon-button', title: 'Vider', onclick: () => { pool.clear(); bonus = 0; mode = ''; dessiner(); } }, ico('close')),
+          el('button', { className: 'button primary small lancer-des', title: `Lancer ${f}`, onclick: () => partir(f) }, ico('symbol-event'), 'Lancer'),
+        ] : recents().length ? [el('small', {}, 'Relancer'), ...recents().map((r) => el('button', { className: 'puce', onclick: () => partir(r) }, r))]
+          : [el('small', { className: 'aide-des' }, 'Clique sur des dés (plusieurs fois pour en prendre plusieurs).')])));
     }
     dessiner();
     return racine;
