@@ -156,6 +156,7 @@ const App = (() => {
     ecrire.maintenant();
     const avant = etat.camp && !etat.camp.meta.bibliotheque ? { dossier: etat.camp.dossier, nom: etat.camp.meta.nom } : null;
     const c = await api.ouvrirCampagne(dossier);
+    await Seance.campagneOuverte(c.meta).catch(() => {});
     // Völva 0.8 : depuis une campagne, la bibliothèque du MJ garde un bouton pour y revenir.
     etat.retour = c.meta?.bibliotheque ? (avant || etat.retour || null) : null;
     for (const t of histoire.minuteries.values()) clearTimeout(t);

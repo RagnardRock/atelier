@@ -145,7 +145,7 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
     const url = new URL(req.url, 'http://volva');
     const p = url.pathname;
     const viaRelais = egal(req.headers['x-relais'], secretLocal);
-    const racine = viaRelais && /^(\/[A-Za-z0-9._-]+)*\/p\/[A-Za-z0-9_-]{4,32}$/.test(String(req.headers['x-relais-racine'] || '')) ? String(req.headers['x-relais-racine']) : '';
+    const racine = viaRelais && /^(\/[A-Za-z0-9._-]+)*\/(p\/[A-Za-z0-9_-]{4,32}|[a-z0-9-]{3,40})$/.test(String(req.headers['x-relais-racine'] || '')) ? String(req.headers['x-relais-racine']) : '';
     const ip = viaRelais ? `relais:${String(req.headers['x-relais-ip'] || '?').slice(0, 64)}` : (req.socket.remoteAddress || '').replace(/^::ffff:/, '');
 
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
