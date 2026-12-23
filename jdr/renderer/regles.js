@@ -3,7 +3,7 @@
 //
 // regles  : { base, caracs: [{ cle, nom, court }], variables: [{ cle, nom, formule }],
 //             jets: [{ nom, formule }], etats: [{ nom, couleur }], initiative, des }
-// modeles : { champs: [{ cle, nom, type, defaut, formule, max, pour: ['pj','pnj','monstre'], modif, visible, bloc }], mise: { html, css, stylesJoueurs } }
+// modeles : { champs: [{ cle, nom, type, defaut, formule, max, pour: ['pj','pnj','monstre'], modif, visible, bloc }], mise: { html, css, stylesJoueurs, ficheJoueurs, macrosJoueurs } }
 // Partagé par l'appli du MJ et la page des joueurs (Formules seulement).
 
 const Regles = (() => {
@@ -97,7 +97,9 @@ const Regles = (() => {
     });
     // La mise en page de la fiche des joueurs (HTML + CSS du MJ ; vide = celle de Völva).
     const mm = d.mise && typeof d.mise === 'object' ? d.mise : {};
-    const mise = { html: String(mm.html || '').slice(0, 80000), css: String(mm.css || '').slice(0, 40000), stylesJoueurs: mm.stylesJoueurs !== false };
+    const mise = { html: String(mm.html || '').slice(0, 80000), css: String(mm.css || '').slice(0, 40000), stylesJoueurs: mm.stylesJoueurs !== false,
+      // Völva 0.10 : le joueur modifie sa fiche (« libre ») ou seulement les champs permis (« verrou ») ; il écrit ses macros.
+      ficheJoueurs: mm.ficheJoueurs === 'verrou' ? 'verrou' : 'libre', macrosJoueurs: mm.macrosJoueurs !== false };
     return { champs, mise };
   }
   const champsPour = (modeles, sorte) => (modeles?.champs || []).filter((c) => c.pour.includes(sorte));

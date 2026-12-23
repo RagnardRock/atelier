@@ -151,6 +151,10 @@ const VueRegles = (() => {
       };
       const libres = el('input', { type: 'checkbox', checked: mise.stylesJoueurs });
       libres.addEventListener('change', () => { mise.stylesJoueurs = libres.checked; sauverModeles(); });
+      const ficheLibre = el('input', { type: 'checkbox', checked: mise.ficheJoueurs !== 'verrou' });
+      ficheLibre.addEventListener('change', () => { mise.ficheJoueurs = ficheLibre.checked ? 'libre' : 'verrou'; sauverModeles(); });
+      const macrosLibres = el('input', { type: 'checkbox', checked: mise.macrosJoueurs !== false });
+      macrosLibres.addEventListener('change', () => { mise.macrosJoueurs = macrosLibres.checked; sauverModeles(); });
       const variables = ['nom', 'classe', 'niveau', 'pv', 'pv_max', 'ca', 'vitesse', ...c.regles.caracs.flatMap((x) => [x.cle, `mod_${x.cle}`]), ...m.champs.filter((x) => x.pour.includes('pj')).map((x) => x.cle)];
       corps = el('div', { className: 'regles-grille' },
         el('div', { className: 'regles-col' },
@@ -161,6 +165,9 @@ const VueRegles = (() => {
           bloc('CSS de la fiche', 'Le style. Les couleurs de Völva sont dans --accent, --text, --muted, --plate.',
             zoneCode('css', FicheHtml.CSS_DEFAUT, 12),
             el('label', { className: 'champ case' }, libres, el('span', {}, 'Chaque joueur peut ajouter son propre style')),
+            el('label', { className: 'champ case' }, ficheLibre, el('span', {}, 'Le joueur modifie sa fiche (caractéristiques, inventaire, capacités, notes)')),
+            el('span', { className: 'champ-aide' }, 'Décoché : il ne change que les PV et les champs « modifiables par le joueur ». Chaque changement est écrit dans le journal.'),
+            el('label', { className: 'champ case' }, macrosLibres, el('span', {}, 'Le joueur écrit ses propres macros')),
             el('div', { className: 'ajouts' }, el('button', { className: 'button small', onclick: async () => {
               if (!(await Dialogs.ask('Revenir à la fiche de Völva ?', 'Ton HTML et ton CSS sont remplacés par ceux de départ.', [{ label: 'Annuler', value: false }, { label: 'Revenir', value: true, primary: true, danger: true }]))) return;
               mise.html = ''; mise.css = ''; sauverModeles(); ctx.rafraichir();
