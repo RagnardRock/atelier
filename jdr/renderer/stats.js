@@ -1,6 +1,6 @@
 // Völva 0.12 : les chiffres de la campagne (stats.json). Le temps de préparation (le MJ travaille dans le
 // hub, hors séance), le temps de jeu, les dés, les critiques, les dégâts reçus, par séance et par joueur.
-// Chaque jour garde aussi son temps de préparation et de jeu (pour le bilan de l'année).
+// Chaque jour garde aussi son temps de préparation et de jeu, ses dés et ses critiques (pour le bilan de l'année).
 //
 //   Stats.norm(x) → { prep, joue, des, critiques, echecs, degats, jours, seances, joueurs }
 //   Stats.temps(st, 'prep' | 'joue', ms, { seance, quand })
@@ -21,7 +21,7 @@ const Stats = (() => {
       prep: nb(s.prep),
       joue: nb(s.joue),
       ...compteur(s),
-      jours: parCle(s.jours, (j) => ({ prep: nb(j.prep), joue: nb(j.joue) })),
+      jours: parCle(s.jours, (j) => ({ prep: nb(j.prep), joue: nb(j.joue), des: nb(j.des), critiques: nb(j.critiques) })),
       seances: parCle(s.seances, (x2) => ({ duree: nb(x2.duree), debut: nb(x2.debut), titres: nb(x2.titres), ...compteur(x2), joueurs: parCle(x2.joueurs, compteur) })),
       joueurs: parCle(s.joueurs, compteur),
       // Völva 0.12 : les distinctions gagnées (récaps) et les succès débloqués, par joueur.
@@ -30,6 +30,7 @@ const Stats = (() => {
     };
   }
   const jour = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const jourDe = (st, t = Date.now()) => (st.jours[jour(t)] ||= { prep: 0, joue: 0, des: 0, critiques: 0 });
   const seanceDe = (st, id) => { if (!id) return null; st.seances[id] ||= { duree: 0, debut: Date.now(), titres: 0, ...compteur(), joueurs: {} }; return st.seances[id]; };
 
   // Du temps passé : la préparation, ou le jeu (et alors la séance).
@@ -37,7 +38,7 @@ const Stats = (() => {
     const d = Math.max(0, Math.min(Number(ms) || 0, 6 * 3600e3));
     if (!d || (sorte !== 'prep' && sorte !== 'joue')) return;
     st[sorte] += d;
-    const j = (st.jours[jour(quand)] ||= { prep: 0, joue: 0 });
+    const j = jourDe(st, quand);
     j[sorte] += d;
     if (sorte === 'joue') { const s = seanceDe(st, seance); if (s) s.duree += d; }
   }
@@ -53,6 +54,9 @@ const Stats = (() => {
   }
   function jet(st, { seance = '', joueur = 'mj', des = [], critique = null }) {
     ajouterJet(st, des, critique);
+    const j = jourDe(st);
+    for (const d of des || []) j.des += Math.min(100, (d.valeurs || []).length);
+    if (critique === 'critique') j.critiques += 1;
     (st.joueurs[joueur] ||= compteur());
     ajouterJet(st.joueurs[joueur], des, critique);
     const s = seanceDe(st, seance);
@@ -139,7 +143,17 @@ const Stats = (() => {
       moi ? n('div', 'recap-moi', n('small', '', 'Toi'), n('span', '', `${moi.des} ${pl(moi.des, 'dé')} · ${moi.critiques} ${pl(moi.critiques, 'critique')} · ${moi.echecs} ${pl(moi.echecs, 'échec')}${moi.moyenne !== null ? ` · ${moi.moyenne.toLocaleString('fr-FR')} au d20` : ''}${moi.degats ? ` · ${moi.degats} ${pl(moi.degats, 'dégât')} ${pl(moi.degats, 'reçu')}` : ''}`)) : '');
   }
 
-  return { norm, temps, jet, degats, ko, titres, recap, resume, carte, duree, jour, moyenne };
+  // Völva 0.12.6 : ce que le compte MJ garde sur le relais (les chiffres, sans les joueurs ni les fiches).
+  function pourRelais(st) {
+    return {
+      prep: st.prep, joue: st.joue, des: st.des, critiques: st.critiques, echecs: st.echecs, degats: st.degats,
+      joueurs: Object.keys(st.joueurs).filter((j) => j !== 'mj').length,
+      seances: Object.values(st.seances).filter((x) => x.duree > 0).map((x) => ({ debut: x.debut, duree: x.duree, des: x.des })).slice(-400),
+      jours: Object.fromEntries(Object.entries(st.jours).slice(-800)),
+    };
+  }
+
+  return { norm, temps, jet, pourRelais, degats, ko, titres, recap, resume, carte, duree, jour, moyenne };
 })();
 
 if (typeof module !== 'undefined') module.exports = Stats;

@@ -42,6 +42,17 @@ const App = (() => {
     if (!statsChangees || !etat.camp) return;
     statsChangees = false;
     api.ecrireFichier('stats', JSON.stringify(etat.camp.stats)).catch(erreur);
+    envoyerStatsRelais();
+  }
+  // Völva 0.12.6 : les chiffres suivent le MJ sur son compte du relais (toutes les 10 min au plus, et en fin de
+  // séance). Sans compte MJ dans les Réglages, rien ne part.
+  let dernierEnvoi = 0;
+  function envoyerStatsRelais(maintenant = false) {
+    const c = etat.camp;
+    if (!c?.stats || c.meta.bibliotheque || !c.meta.id) return;
+    if (!maintenant && Date.now() - dernierEnvoi < 10 * 60e3) return;
+    dernierEnvoi = Date.now();
+    api.relaisStats({ campagne: c.meta.id, nom: c.meta.nom || '', ...Stats.pourRelais(c.stats) }).catch(() => {});
   }
   setInterval(ecrireStats, 30e3);
   window.addEventListener('beforeunload', ecrireStats);
@@ -118,7 +129,7 @@ const App = (() => {
     etat, api, erreur, urlMedia,
     get rafraichir() { return rafraichir; },
     get champ() { return champ; },
-    sauverFichier, sauverObjet, nouvelObjet, noterStats, ecrireStats, supprimerObjet, executerMacro, lancerFormule, trouverTable,
+    sauverFichier, sauverObjet, nouvelObjet, noterStats, ecrireStats, envoyerStatsRelais, supprimerObjet, executerMacro, lancerFormule, trouverTable,
     ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
     importerFaits: (r) => importer(Promise.resolve(r)),
     sauverRangement: () => sauverRangement(),

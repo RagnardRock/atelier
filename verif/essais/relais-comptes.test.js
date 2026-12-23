@@ -44,7 +44,7 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
   const post = (route, corps, session) => fetch(`${BASE}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
 
-  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 6 });
+  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 7 });
   assert.match(await (await fetch(`${BASE}/`)).text(), /Mes parties/);
   assert.equal((await post('creer', { id: 'Ka', mdp: 'motdepasse' })).status, 400);
   assert.equal((await post('creer', { id: 'karruk', mdp: 'court' })).status, 400);
@@ -178,5 +178,15 @@ test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', 
   await post('admin', { id: 'bjorn', coupe: false }, admin.session);
   assert.equal((await ouvrir(mj.session)).status, 200);
   assert.equal((await post('admin', { id: 'ragna', coupe: true }, admin.session)).status, 400);
+  // Völva 0.12.6 : les chiffres d'une campagne suivent le compte MJ (pas celui d'un joueur).
+  const chiffres = { campagne: 'campagneBBBBBBBBBBBB', nom: 'La tour', prep: 3600e3, joue: 7200e3, des: 140, critiques: 6, joueurs: 4, seances: [{ debut: Date.parse('2026-03-01T20:00'), duree: 7200e3, des: 140 }], jours: { '2026-03-01': { prep: 1000, joue: 7200e3, des: 140, critiques: 6 }, mauvais: { prep: 1 } } };
+  assert.equal((await post('mj-stats', chiffres, joueur.session)).status, 403);
+  assert.equal((await post('mj-stats', { ...chiffres, campagne: '../x' }, mj.session)).status, 400);
+  assert.equal((await post('mj-stats', chiffres, mj.session)).status, 200);
+  const st = (await (await fetch(`${base}/comptes/moi`, { headers: { Authorization: `Bearer ${mj.session}` } })).json()).compte.statsMj;
+  assert.equal(st.length, 1);
+  assert.equal(st[0].des, 140);
+  assert.equal(st[0].seances.length, 1);
+  assert.deepEqual(Object.keys(st[0].jours), ['2026-03-01']);
   assert.equal((await (await fetch(`${base}/sante`)).json()).mj, 2);
 });

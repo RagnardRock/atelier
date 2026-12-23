@@ -899,6 +899,7 @@ const Seance = (() => {
     const nouveaux = {};
     for (const x of equipe()) if (x.joueur) nouveaux[x.joueur] = verifierSucces(x.joueur, false).map((id) => Succes.parId(id));
     ctx.ecrireStats?.();
+    ctx.envoyerStatsRelais?.(true);
     if (!r) return;
     for (const c of clientsListe()) if (c.connecte) api.seanceEnvoyer(c.id, 'recap', { ...r.x, moi: r.joueurs[c.joueur] || null, succes: nouveaux[c.joueur] || [] });
     const tous = Object.entries(nouveaux).flatMap(([j, l]) => l.map((s) => ({ ...s, qui: equipe().find((m) => m.joueur === j)?.nom || '?' })));

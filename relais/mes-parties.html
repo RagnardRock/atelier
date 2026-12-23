@@ -129,6 +129,31 @@
     .infos-compte { display: flex; flex-wrap: wrap; gap: 18px; margin: 0 0 18px; color: var(--muted); }
     .infos-compte b { color: var(--text-strong); font-weight: 600; }
     .pied { margin-top: 30px; color: var(--muted); font-size: 12px; text-align: center; }
+    /* Völva 0.12.6 : le bandeau du MJ et le bilan de l'année. */
+    .bandeau-mj { display: flex; align-items: center; gap: 14px; margin: 10px 0 6px; padding: 12px 18px; }
+    .bandeau-mj > svg { width: 22px; height: 22px; color: var(--accent-2, #f2c46d); flex: none; }
+    .bandeau-mj .chiffres { flex: 1; }
+    .bandeau-mj .button { text-decoration: none; }
+    .bilan .entete { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+    .annees { display: flex; gap: 6px; }
+    .annees .puce { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--plate-border); color: var(--muted); text-decoration: none; font-size: 12px; }
+    .annees .puce.on { color: var(--text-strong); border-color: var(--accent); background: rgba(167, 139, 250, .15); }
+    .grille-bilan { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 16px; }
+    .tuile-bilan { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; min-height: 120px; padding: 18px; }
+    .tuile-bilan > b { font-size: 30px; font-weight: 700; color: var(--text-strong); line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .tuile-bilan > span { color: var(--muted); }
+    .tuile-bilan.large { grid-column: span 2; }
+    .tuile-bilan.prep { background: linear-gradient(135deg, rgba(167, 139, 250, .28), rgba(167, 139, 250, .04)), var(--plate); }
+    .tuile-bilan.jeu { background: linear-gradient(135deg, rgba(242, 196, 109, .25), rgba(242, 196, 109, .03)), var(--plate); }
+    .tuile-bilan.prep > b, .tuile-bilan.jeu > b { font-size: 44px; }
+    .tuile-bilan.campagne { background: linear-gradient(135deg, rgba(90, 209, 230, .2), transparent), var(--plate); }
+    .tuile-bilan.mois > b { text-transform: capitalize; }
+    .histogramme { display: flex; align-items: flex-end; gap: 4px; height: 70px; margin-top: 10px; }
+    .barre-mois { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+    .barre-mois i { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: rgba(255, 255, 255, .14); }
+    .barre-mois.fort i { background: var(--accent); }
+    .barre-mois small { font-size: 10px; color: var(--muted); }
+    .liste-bilan { margin-top: 12px; padding: 6px 16px; }
     @media (max-width: 640px) {
       #recherche, #sous-titre, #moi-nom { display: none; }
       #btn-compte { padding: 0 3px; }
@@ -138,6 +163,8 @@
       .vignette b { font-size: 32px; }
       .entete h1 { font-size: 22px; }
       .bonjour { flex-wrap: wrap; padding: 14px; gap: 12px; }
+      .grille-bilan { grid-template-columns: 1fr 1fr; }
+      .bandeau-mj { flex-wrap: wrap; }
       .bonjour .pastille.grande { width: 52px; height: 52px; font-size: 20px; }
       .bonjour h1 { font-size: 20px; }
       .vignette .portrait { width: 30px; height: 30px; }

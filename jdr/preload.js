@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('volva', {
   relaisConnexion: (id, mdp) => ipcRenderer.invoke('relais:connexion', id, mdp),
   relaisCompte: () => ipcRenderer.invoke('relais:compte'),
   relaisDeconnexion: () => ipcRenderer.invoke('relais:deconnexion'),
+  relaisStats: (d) => ipcRenderer.invoke('relais:stats', d),
   coffreBoites: (joueurs) => ipcRenderer.invoke('coffre:boites', joueurs),
   coffreDeposer: (copies) => ipcRenderer.invoke('coffre:deposer', copies),
   coffreRelever: () => ipcRenderer.invoke('coffre:relever'),

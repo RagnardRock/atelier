@@ -19,6 +19,10 @@ Le lien du relais est court et fixe pour la campagne : `https://<ton relais>/<no
 
 L’administrateur du relais (son identifiant est dans `RELAIS_ADMIN` sur le serveur) gère les MJ dans Mes parties › Mon compte › **MJ du relais** : Faire MJ, Retirer MJ, Couper (ses tables se ferment), Rétablir.
 
+Connecté avec ton compte MJ, Völva envoie les statistiques de tes campagnes au relais. Mes parties les additionne pour toutes tes campagnes, même jouées sur un autre PC, et ouvre ton **Bilan** de l’année : heures de préparation et de jeu, séances, dés, ton mois le plus chargé, ta campagne de l’année.
+
+![Bilan de l’année](bilan-mj.webp)
+
 L’adresse du relais reste dans les Réglages de ton PC : elle n’est jamais écrite dans la campagne.
 
 ## Mes parties : les comptes joueur

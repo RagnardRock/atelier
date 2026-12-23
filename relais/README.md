@@ -167,6 +167,13 @@ sudo systemctl restart saga-relais
 curl -s http://127.0.0.1:8790/sante   # "version":6
 ```
 
+## Le bilan du MJ (Völva 0.12.6, version 7)
+
+Völva connecté avec un compte MJ envoie les statistiques de chaque campagne (`POST /comptes/mj-stats`, au plus
+toutes les 10 minutes et à la fin d'une séance). Elles sont chiffrées avec le compte. Mes parties montre un
+bandeau MJ (préparation, jeu, séances, campagnes) et le bilan de l'année sous `#bilan/<année>`.
+Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":7`.
+
 ## Les liens courts (Völva 0.8)
 
 Une campagne de Völva demande un nom court tiré de son nom (« La crypte de Brumeval » →
