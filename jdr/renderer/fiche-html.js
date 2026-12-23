@@ -149,7 +149,10 @@ const FicheHtml = (() => {
       e.addEventListener('change', () => o.agir?.champ?.(c.cle, c.type === 'case' ? (e.checked ? 1 : 0) : c.type === 'texte' ? e.value : Number(e.value)));
     }
     // Les feuilles de style de la page d'abord (le look de Völva), puis celle du MJ, puis celle du joueur.
-    const liens = (o.feuilles || []).map((href) => el('link', { rel: 'stylesheet', href }));
+    // Völva 0.9.1 : les feuilles déjà chargées restent en place (sinon la fiche clignote sans style à chaque mise à jour).
+    const deja = [...racine.querySelectorAll(':scope > link[rel=stylesheet]')];
+    const memes = deja.length === (o.feuilles || []).length && deja.every((l, i) => l.getAttribute('href') === o.feuilles[i]);
+    const liens = memes ? deja : (o.feuilles || []).map((href) => el('link', { rel: 'stylesheet', href }));
     racine.replaceChildren(...liens, el('style', {}, `:host { display: block; } ${nettoyerCss(o.css ?? CSS_DEFAUT)}`), el('style', {}, nettoyerCss(o.cssJoueur || '')), page);
     return page;
   }

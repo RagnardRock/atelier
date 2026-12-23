@@ -141,11 +141,17 @@
   }
 
   // --- Ma fiche ---
+  // Völva 0.9.1 : la fiche n'est redessinée que si elle a changé (un pion qui bouge ne la touche plus),
+  // et dans la même boîte, pour garder ses feuilles de style et la position du défilement.
+  let ficheDessinee = '';
+  const hote = el('div', { className: 'fiche-hote' });
   function majFiche() {
     const z = $('#onglet-fiche');
     const f = etat.fiche;
+    const cle = JSON.stringify([f, f ? null : etat.jeu?.creation, styleEssai]);
+    if (cle === ficheDessinee && z.firstChild) return;
+    ficheDessinee = cle;
     if (!f) { z.replaceChildren(etat.jeu?.creation ? creation(etat.jeu.creation) : el('p', { className: 'aide' }, 'Le MJ ne t\'a pas encore donné de fiche.')); return; }
-    const hote = el('div', { className: 'fiche-hote' });
     const mise = f.mise || {};
     const agir = {
       jet: (nom, formule) => envoyer({ type: 'jet', nom: nom.slice(0, 80), formule: formule.slice(0, 200) }),
@@ -159,7 +165,9 @@
       blocs: FicheHtml.blocs(f, agir, urlMedia),
       feuilles: $$('link[rel=stylesheet]').map((l) => l.href),
     });
+    const haut = z.scrollTop;
     z.replaceChildren(hote, mise.stylesJoueurs === false ? '' : el('div', { className: 'pied-fiche' }, el('button', { className: 'button small', onclick: monStyle }, ico('paintcan'), 'Mon style')));
+    z.scrollTop = haut;
   }
   // Le joueur habille sa fiche : son CSS s'ajoute à celui du MJ (rien qui sorte de la fiche).
   let styleEssai = null;
@@ -223,7 +231,19 @@
   // Völva 0.8 : le lanceur de dés (plusieurs dés, bonus, avantage), et les dés qui roulent à l'écran.
   const piste = PisteDes.creer({ accent: '#a78bfa' });
   piste.actif = localStorage.getItem('volva-des-animes') !== '0';
-  $('#des').replaceWith(ComposeurDes.creer({ cle: `volva-des:${location.pathname}`, piste, lancer: (f) => envoyer({ type: 'jet', nom: f, formule: f, mj: $('#au-mj').checked }) }));
+  // Völva 0.9.1 : le lanceur est dans le chat, ou dans sa fenêtre à part, déplaçable (choix gardé).
+  const composeur = ComposeurDes.creer({ cle: `volva-des:${location.pathname}`, piste, lancer: (f) => envoyer({ type: 'jet', nom: f, formule: f, mj: $('#au-mj').checked }),
+    detacher: () => { Panneaux.ecrire('joueur-des-detache', true); placerDes(); } });
+  $('#des').replaceWith(composeur);
+  function placerDes() {
+    const dehors = Panneaux.lire('joueur-des-detache') === true && !telephone.matches;
+    $('.flottant[data-fenetre="joueur-des"]')?.remove();
+    composeur.classList.toggle('dans-fenetre', dehors);
+    if (!dehors) { $('#chat').after(composeur); return; }
+    document.body.append(Panneaux.flottant({ cle: 'joueur-des', titre: 'Dés', icone: 'symbol-event', corps: composeur,
+      defaut: { x: Math.round(window.innerWidth / 2 - 190), y: window.innerHeight - 190, w: 380, h: 118 }, minH: 110,
+      raccrocher: () => { Panneaux.ecrire('joueur-des-detache', null); placerDes(); } }));
+  }
 
   // --- Initiative ---
   function majInitiative() {
@@ -284,6 +304,7 @@
     window.dispatchEvent(new Event('resize'));
   }
   placerPanneau();
+  placerDes();
   $('.onglets').append(el('button', { className: 'outil-onglets', title: 'Disposition du panneau', onclick: (ev) => ouvrirMenu(ev.currentTarget, [
     { icone: 'arrow-swap', libelle: document.body.classList.contains('panneau-gauche') ? 'Mettre le panneau à droite' : 'Mettre le panneau à gauche', faire: () => { Panneaux.ecrire('joueur-panneau-gauche', !document.body.classList.contains('panneau-gauche') || null); placerPanneau(); } },
     { icone: 'discard', libelle: 'Largeur d\'origine', faire: () => { Panneaux.ecrire('largeur:joueur-panneau', null); $('#panneau').style.width = ''; window.dispatchEvent(new Event('resize')); } },

@@ -826,6 +826,7 @@ const Seance = (() => {
       f.corps().classList.add('seance-panneau');
       return f;
     });
+    if (desDetaches()) flottants.push(fenetreDes());
     v.replaceChildren(tete, el('div', { className: 'seance-corps' }, ...(ongletsAGauche ? [droite, sepDroite, centre, sepGauche, gauche] : [gauche, sepGauche, centre, sepDroite, droite])), ...flottants);
     plateau?.outil(S.outil, S.optionsOutil);
     dessiner();
@@ -1090,6 +1091,20 @@ const Seance = (() => {
     if (!pisteDes) { pisteDes = PisteDes.creer({ accent: '#a78bfa' }); pisteDes.actif = localStorage.getItem('volva-des-animes') !== '0'; }
     return pisteDes;
   }
+  // Völva 0.9.1 : un seul lanceur de dés, gardé d'un rafraîchissement à l'autre (les dés choisis ne se perdent
+  // pas quand un message arrive), dans le chat ou dans sa fenêtre à part.
+  let composeur = null;
+  const desDetaches = () => Panneaux.lire('des-detache') === true;
+  function composeurMJ() {
+    if (!composeur) composeur = ComposeurDes.creer({ cle: 'volva-des-mj', piste: piste(), lancer: (f) => lancer(f, { pour: S.cacheJets ? 'mj' : 'tous' }),
+      detacher: () => { Panneaux.ecrire('des-detache', true); construire(); } });
+    composeur.classList.toggle('dans-fenetre', desDetaches());
+    return composeur;
+  }
+  function fenetreDes() {
+    return Panneaux.flottant({ cle: 'seance-des', titre: 'Dés', icone: 'symbol-event', corps: composeurMJ(), defaut: { x: Math.round(window.innerWidth / 2 - 180), y: window.innerHeight - 200, w: 380, h: 118 }, minH: 110,
+      raccrocher: () => { Panneaux.ecrire('des-detache', null); S.onglet = detachesOnglets().includes('chat') ? S.onglet : 'chat'; construire(); } });
+  }
   function panneauChat() {
     const liste = el('div', { className: 'defile chat' }, ...S.chat.slice(-200).map(entreeChat));
     const champ = el('input', { type: 'text', placeholder: 'Message, ou /r 1d20+5', 'aria-label': 'Message' });
@@ -1097,9 +1112,8 @@ const Seance = (() => {
     cache.addEventListener('change', () => { S.cacheJets = cache.checked; });
     const envoyer = () => { const t = champ.value; champ.value = ''; const f = ficheDe(S.scene?.pions.find((p) => p.id === S.selection[0])?.fiche); texteChat(t, { de: 'MJ', fiche: f, pourMj: S.cacheJets }); champ.focus(); };
     champ.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') envoyer(); });
-    const composeur = ComposeurDes.creer({ cle: 'volva-des-mj', piste: piste(), lancer: (f) => lancer(f, { pour: S.cacheJets ? 'mj' : 'tous' }) });
     return el('div', { className: 'panneau-chat' }, liste,
-      composeur,
+      desDetaches() ? '' : composeurMJ(),
       el('div', { className: 'saisie' }, champ, el('button', { className: 'icon-button', title: 'Envoyer', onclick: envoyer }, ico('send'))),
       el('div', { className: 'rangee-cases' },
         el('label', { className: 'champ case petit' }, cache, el('span', {}, 'Jets et messages cachés (MJ seulement)'))));

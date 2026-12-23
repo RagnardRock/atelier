@@ -296,23 +296,24 @@ button.carac b { color: var(--text-strong); font-size: 14px; }
 .composeur-des .de .nb { margin-right: 2px; color: var(--accent); }
 .composeur-des .des .de.anime { flex: 0 0 28px; color: var(--muted); }
 .composeur-des .de.anime.on { border-color: var(--border); background: transparent; color: var(--accent); }
-.reglages-des { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.reglages-des .bonus { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
-.reglages-des .bonus span { min-width: 30px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rangee-des .bonus { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
+.rangee-des .bonus span { min-width: 30px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
 .composeur-des .puce { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(255,255,255,.04); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 .composeur-des .puce.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text-strong); }
-.lancer-des { justify-content: center; }
-.recents-des { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.recents-des small, .aide-des { color: var(--muted); font-size: 11.5px; }
+.rangee-des { display: flex; align-items: center; gap: 4px; height: 30px; overflow: hidden; }
+.rangee-des > small { flex: none; }
+.rangee-des .puce { flex: none; }
+.lancer-des { flex: none; }
+.rangee-des small, .aide-des { color: var(--muted); font-size: 11.5px; }
 .rangee-cases { display: flex; flex-wrap: wrap; gap: 0 12px; }
-@media (max-width: 760px) { .piste-des { top: 8%; height: 38vh; } .composeur-des .puce { height: 34px; } }
+@media (max-width: 760px) { .piste-des { top: 8%; height: 38vh; } .composeur-des .puce { height: 34px; } .rangee-des { height: 38px; } }
 
 /* --- Völva 0.9 : panneaux libres (panneaux.js) --- */
 .separateur { position: relative; flex: 0 0 4px; margin: 0 -6px; z-index: 6; cursor: col-resize; touch-action: none; }
 .separateur::after { content: ""; position: absolute; top: 50%; left: 1px; width: 2px; height: 48px; margin-top: -24px; border-radius: 2px; background: var(--plate-border); transition: background .15s, height .15s; }
 .separateur:hover::after, .separateur.actif::after { height: 96px; margin-top: -48px; background: var(--accent); }
 body.tire-bord, body.tire-bord * { cursor: col-resize !important; user-select: none !important; }
-.flottant { position: fixed; z-index: 30; min-width: 220px; min-height: 160px; box-shadow: 0 18px 48px rgba(0, 0, 0, .5); backdrop-filter: blur(28px) saturate(150%); background: rgba(24, 25, 34, .82); animation: pop .15s ease-out; }
+.flottant { position: fixed; z-index: 30; min-width: 220px; box-shadow: 0 18px 48px rgba(0, 0, 0, .5); backdrop-filter: blur(28px) saturate(150%); background: rgba(24, 25, 34, .82); animation: pop .15s ease-out; }
 .flottant-tete { cursor: grab; touch-action: none; gap: 4px; }
 .flottant-tete:active { cursor: grabbing; }
 .flottant-titre { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -322,3 +323,7 @@ body.tire-bord, body.tire-bord * { cursor: col-resize !important; user-select: n
 .onglets button.detache::before { content: ""; position: absolute; bottom: 4px; left: 50%; width: 14px; height: 2px; margin-left: -7px; border-radius: 1px; background: var(--accent); }
 .onglets .outil-onglets { flex: 0 0 28px; }
 @media (max-width: 760px) { .separateur, .flottant-coin { display: none; } }
+/* Völva 0.9.1 : le lanceur de dés dans sa fenêtre */
+.composeur-des.dans-fenetre .de.detacher { display: none; }
+.flottant .composeur-des { padding: 4px 2px 0; }
+@media (max-width: 760px) { .composeur-des .de.detacher { display: none; } }
