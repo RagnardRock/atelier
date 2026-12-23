@@ -143,9 +143,18 @@ npm start
 - **Taille de la carte** (0.10.1) : largeur et hauteur en pixels ou en pourcentage, proportions liées ou non ; murs, pièces, décors, grille et pions des scènes suivent.
 - **Volume** : un curseur continu sur la page du joueur (et au pourcent près pour le MJ) au lieu de paliers fixes.
 
+## Ce qu'apporte la 0.11
+
+- **Aide intégrée** (F1, ou le bouton ? de la barre de titre) : tout le mode d'emploi de Völva, pour
+  le MJ et pour les joueurs, avec une partie test pas à pas, des captures, des liens entre les pages
+  et une recherche. Elle s'ouvre partout (liste des campagnes, hub, table de jeu).
+- Les pages sont en Markdown dans `aide/pages/`, les captures dans `aide/images/`. Après un
+  changement : `node aide/construire.js` (refait `renderer/aide-pages.js`).
+- **Ctrl+F** ouvre la recherche de la bibliothèque, comme Ctrl+K.
+
 ## Raccourcis
 
-Hub : Ctrl+K recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
+Partout : F1 aide. Hub : Ctrl+K ou Ctrl+F recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
 supprime l'élément choisi · Ctrl+Z / Ctrl+Y (bibliothèque) annuler, refaire.
 
 Séance : V pions · R règle · P signaler · G gabarit · F brouillard · H cacher un pion · N tour
