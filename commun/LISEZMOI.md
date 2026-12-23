@@ -1,6 +1,6 @@
 # Code commun aux outils de l'Atelier
 
-Ce dossier contient ce que Skald, Tafl et Brokk partagent : le **panneau Claude**, et le moyen pour Claude d'**agir dans l'outil**.
+Ce dossier contient ce que les outils (Skald, Tafl, Brokk, Völva…) partagent : le **panneau Claude**, et le moyen pour Claude d'**agir dans l'outil**.
 
 > Dans l'interface, l'assistant s'appelle **Loki** (rune ᛚ) : seuls les libellés ont changé. Le code garde le nom `claude` (fichiers, réglages `claude*`, `ClaudePanneau`), et c'est toujours Claude Code qui tourne derrière.
 

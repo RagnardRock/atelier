@@ -325,3 +325,44 @@ body.en-seance #hub { display: none; }
 .membre b { display: flex; align-items: center; gap: 6px; color: var(--text-strong); font-size: 13.5px; }
 .membre small { color: var(--muted); font-size: 12px; }
 .membre .presence { font-variant-numeric: tabular-nums; }
+
+/* --- Loki ouvert : le hub et la séance lui laissent la place (../commun/claude-panneau.css) --- */
+body.claude-ouvert > #hub, body.claude-ouvert > #seance-vue { margin-right: var(--claude-largeur); }
+
+/* --- La bibliothèque du MJ --- */
+body.biblio-mj #sections [data-vue]:not([data-vue=biblio]), body.biblio-mj #btn-mj { display: none; }
+.fenetre-mj { width: min(640px, 92vw); }
+.corps-mj { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 12px; }
+.corps-mj input[type=search] { width: 100%; }
+.liste-mj { max-height: 46vh; overflow: auto; border: 1px solid var(--plate-border); border-radius: 10px; padding: 4px; }
+.liste-mj .ligne { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.liste-mj .ligne input { width: auto; }
+.alerte.mj-maj { margin-bottom: 8px; }
+.alerte.mj-maj .button { margin-top: 6px; }
+.detail-pied { flex-wrap: wrap; }
+
+/* Recherche dans les textes et liens entre éléments (0.7) */
+.carte-extrait { display: block; margin-top: 3px; font-size: 11.5px; line-height: 1.35; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.carte-extrait mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text-strong); border-radius: 3px; padding: 0 1px; }
+.liens-element { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--plate-border); }
+.liens-id, .liens-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.liens-element .champ-nom { min-width: 62px; }
+.liens-id code { padding: 2px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.06); font-size: 12px; user-select: all; }
+.lien-puce { display: inline-flex; align-items: center; gap: 5px; }
+.lien-interne.casse { color: var(--error); border-bottom-color: currentColor; text-decoration: line-through; cursor: help; }
+a.lien-interne { text-decoration: none; }
+.avec-completion { position: relative; display: flex; flex-direction: column; }
+.avec-completion > textarea { width: 100%; }
+.completion-liens { position: absolute; left: 0; right: 0; top: 100%; z-index: 30; margin-top: 4px; padding: 4px; border: 1px solid var(--plate-border); border-radius: 8px; border-color: var(--border); background: rgba(30, 31, 40, 0.96); backdrop-filter: blur(30px) saturate(150%); box-shadow: var(--shadow); }
+.completion-liens .ligne { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.completion-liens .ligne.on, .completion-liens .ligne:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.completion-liens .ligne-nom { flex: 1; }
+.completion-liens small { color: var(--muted); }
+.liens-crochets { display: inline-flex; align-items: center; gap: 2px; font-family: var(--mono-font, monospace); font-size: 12px; color: var(--muted); }
+.liens-crochets input { width: 190px; height: 26px; padding: 0 6px; font-family: inherit; font-size: 12px; }
+.fenetre-tafl { width: min(720px, 94vw); }
+.fenetre-tafl .rangee { display: flex; gap: 10px; align-items: flex-end; }
+.fenetre-tafl .rangee input[type=search] { flex: 1; }
+.options-tafl .champ { flex: 1; }
+.options-tafl .case { display: flex; align-items: center; gap: 8px; flex: 1.3; padding-bottom: 7px; font-size: 12.5px; }
+.options-tafl .case input { width: auto; }

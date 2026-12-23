@@ -1,12 +1,12 @@
 {
   "name": "atelier-jdr",
   "productName": "Volva",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Völva, l'outil de jeu de rôle sur table de l'Atelier : le hub de campagne du MJ (bibliothèque de fiches, notes, médias et tables aléatoires), puis la séance en ligne",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "postinstall": "node ../commun/copier.js notifications.js dialogues.js mise-a-jour.js socle.css github.js",
+    "postinstall": "node ../commun/copier.js",
     "dist": "electron-builder --win nsis --publish never"
   },
   "author": "Ragna",
@@ -49,6 +49,9 @@
         "provider": "generic",
         "url": "https://github.com/RagnardRock/atelier/releases/latest/download"
       }
+    ],
+    "asarUnpack": [
+      "commun/mcp-commun.js"
     ]
   },
   "devDependencies": {
@@ -57,7 +60,8 @@
   },
   "dependencies": {
     "@vscode/codicons": "0.0.45",
-    "electron-updater": "6.8.9"
+    "electron-updater": "6.8.9",
+    "jszip": "3.10.2"
   },
   "private": true
 }

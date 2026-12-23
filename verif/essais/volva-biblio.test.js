@@ -78,7 +78,9 @@ test('Völva : rangement en dossiers, filtres et recherche sans accents', () => 
   assert.deepEqual([...B.filtrer(liste, { recherche: 'mere ysolde' }).map((e) => e.nom)], ['Mère Ysolde', 'Secrets du village']);
   assert.deepEqual([...B.filtrer(liste, { recherche: 'ysolde', filtre: 'pnj' }).map((e) => e.nom)], ['Mère Ysolde']);
   assert.deepEqual([...B.filtrer(liste, { recherche: 'SECRET' }).map((e) => e.nom)].sort(), ['Mère Ysolde', 'Secrets du village']);
-  assert.deepEqual([...B.filtrer(liste, { filtre: 'monstre', recherche: 'fp 2' }).map((e) => e.nom)], ['Le gardien']);
+  assert.deepEqual([...B.filtrer(liste, { filtre: 'monstre', recherche: '"fp 2"' }).map((e) => e.nom)], ['Le gardien']);
+  // #tag : seulement les éléments qui ont ce tag (début du tag, sans accents).
+  assert.deepEqual([...B.filtrer(liste, { recherche: '#secr' }).map((e) => e.nom)].sort(), ['Mère Ysolde', 'Secrets du village']);
   // Renommer un dossier déplace ses sous-dossiers, pas les dossiers qui lui ressemblent.
   assert.equal(B.deplacerChemin('Brumeval/Taverne', 'Brumeval', 'Village'), 'Village/Taverne');
   assert.equal(B.deplacerChemin('Brumevaltre', 'Brumeval', 'Village'), 'Brumevaltre');
@@ -94,5 +96,45 @@ test('Völva : une fiche abîmée ou d\'une autre sorte est remise d\'aplomb', (
   assert.equal(B.mod(8), -1);
   assert.equal(B.signe(B.mod(16)), '+3');
   assert.equal(B.ligneFiche({ ...B.ficheVide('monstre', 'Squelette'), nombre: 4, ca: 13, pv_max: 13 }), 'FP 1/4 · CA 13 · PV 13 · ×4');
-  assert.match(B.uid('Mère Ysolde'), /^mere-ysolde-[a-z0-9]{4}$/);
+  // L'identifiant d'un nouvel élément : son nom, puis -2, -3… (jamais un nom refusé par Windows).
+  assert.equal(B.uid('Mère Ysolde'), 'mere-ysolde');
+  assert.equal(B.uid('Mère Ysolde', new Set(['mere-ysolde', 'mere-ysolde-2'])), 'mere-ysolde-3');
+  assert.equal(B.uid('Con'), 'con-2');
+});
+
+test('Völva : la recherche fouille les textes, et les liens [[id]] relient les éléments', () => {
+  const camp = {
+    fiches: [B.normFiche({ id: 'epee-longue', sorte: 'objet', nom: 'Épée longue', notes: 'Polyvalente, 1d8 tranchant.' }),
+      { ...B.normFiche({ sorte: 'pnj', nom: 'Hjalmar', notes: 'Il garde une [[epee-longue|vieille lame]] sous le comptoir.' }), id: 'hjalmar-x1y2' }],
+    notes: [{ ...B.lireNote('armes', '---\nnom: Armes du village\n---\n- [[epee-longue]]\n- [[Hjalmar]]\n- [[hache]]'), id: 'armes' }],
+    tables: [{ ...B.normTable({ nom: 'Butin', lignes: [{ texte: 'Une bourse de {2d6} pièces', poids: 1 }] }), id: 'butin' }],
+    medias: [],
+  };
+  const liste = B.elements(camp);
+  // Un mot qui n'est que dans le texte (notes d'une fiche, ligne de table), avec un extrait autour.
+  assert.deepEqual([...B.filtrer(liste, { recherche: 'comptoir' }).map((e) => e.nom)], ['Hjalmar']);
+  assert.deepEqual([...B.filtrer(liste, { recherche: 'bourse' }).map((e) => e.nom)], ['Butin']);
+  assert.deepEqual(B.extrait(liste.find((e) => e.nom === 'Hjalmar'), 'comptoir')[1], 'comptoir');
+  // Le nom compte plus que le texte.
+  const r = B.filtrer(liste, { recherche: 'epee' });
+  assert.equal([...r].sort((a, b) => b.score - a.score)[0].nom, 'Épée longue');
+  // Résoudre : par id, par nom, par id sans les 4 lettres au hasard ; sinon rien.
+  assert.equal(B.resoudre(liste, 'epee-longue').nom, 'Épée longue');
+  assert.equal(B.resoudre(liste, 'Épée Longue').cle, 'fiches:epee-longue');
+  assert.equal(B.resoudre(liste, 'hjalmar').cle, 'fiches:hjalmar-x1y2');
+  assert.equal(B.resoudre(liste, 'hache'), null);
+  // Mène à / cité dans.
+  const armes = liste.find((e) => e.cle === 'notes:armes');
+  assert.deepEqual([...B.liensDe(liste, armes).map((e) => e.nom)], ['Épée longue', 'Hjalmar']);
+  assert.deepEqual([...B.citePar(liste, liste.find((e) => e.cle === 'fiches:epee-longue')).map((e) => e.nom).sort()], ['Armes du village', 'Hjalmar']);
+  // Le Markdown : un lien trouvé porte sa clé, un lien cassé est marqué, le texte reste échappé.
+  const html = B.markdown('- [[epee-longue]] et [[hache]] <b>', B.lienVers(liste));
+  assert.match(html, /<a class="lien-interne" data-cle="fiches:epee-longue"[^>]*>Épée longue<\/a>/);
+  assert.match(html, /lien-interne casse[^>]*>hache</);
+  assert.match(html, /&lt;b&gt;/);
+  assert.match(B.markdown('[[x|Texte]]'), /<span class="lien-interne">Texte<\/span>/);
+  // Une ligne de table tire dans une autre table par son id aussi ; un lien vers autre chose garde son texte.
+  const sous = { ...B.normTable({ nom: 'Gemmes', lignes: [{ texte: 'Un rubis', poids: 1 }] }), id: 'gemmes' };
+  const t = B.normTable({ nom: 'Coffre', lignes: [{ texte: '[[gemmes]] et [[epee-longue|une épée]]', poids: 1 }] });
+  assert.equal(B.tirer(t, [sous]).texte, 'Un rubis et une épée');
 });

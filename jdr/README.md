@@ -78,9 +78,30 @@ npm start
 - **Tableau de bord** (Accueil) : couverture, prochaine et dernière séance, l'équipe, les derniers
   tableaux.
 
+## Ce qu'apporte la 0.7
+
+- **Loki dans Völva** (bouton étincelle, Ctrl+Maj+K) : il connaît le logiciel et prépare avec toi :
+  fiches, notes, tables, macros, règles, séances, tableaux (une carte Autoriser / Refuser à chaque
+  changement, ou « toujours » par famille dans les Réglages).
+- **Recherche dans les textes** (Ctrl+K) : noms, tags, dossiers, mais aussi les notes, les notes des
+  fiches et les lignes des tables, avec un extrait autour du mot. `#tag` pour un tag, `"deux mots"`
+  pour une expression.
+- **Liens entre éléments** : `[[epee-longue]]` (l'identifiant), `[[Nom]]` ou `[[id|texte]]` dans une
+  note, les notes d'une fiche ou une ligne de table. Taper `[[` propose les éléments. Chaque élément
+  montre son lien, ce vers quoi il mène et ce qui le cite (« Cité dans »). L'identifiant suit le
+  nom d'un élément tout neuf, et se change à la main (les liens des textes suivent).
+- **Bibliothèque du MJ**, commune à toutes tes campagnes : « Dans ma bibliothèque du MJ » sur un
+  élément, « Bibliothèque du MJ » pour en prendre ; une copie propose « Mettre à jour » quand le
+  modèle change.
+- **Import depuis Tafl / Saga** (Ajouter, ou + dans Cartes) : les cartes d'un jeu Tafl dessinées
+  avec leurs tuiles, en grille, avec des murs aux cases bloquées et les pièces ; du pack JDR les
+  monstres (une macro par attaque), personnages, objets, sorts et rencontres (avec des liens).
+- **Exporter** une campagne dans un fichier `.volva`, et **Importer une campagne** depuis l'écran
+  des campagnes (pour la garder ou l'envoyer à un autre MJ).
+
 ## Raccourcis
 
-Hub : Ctrl+K recherche · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
+Hub : Ctrl+K recherche · Ctrl+Maj+K Loki · Ctrl+, Réglages · Échap ferme le détail ou vide la recherche · Suppr
 supprime l'élément choisi.
 
 Séance : V pions · R règle · P signaler · G gabarit · F brouillard · H cacher un pion · N tour
@@ -105,5 +126,5 @@ Réglages et journal : `%APPDATA%\atelier-jdr` (`volva.log`).
 
 ## Les étapes suivantes
 
-0.7 Loki (qui connaît Völva), import Tafl/Saga, export, bibliothèque du MJ · 0.8 enregistrement audio et
-transcription · 1.0 première vraie séance.
+0.8 enregistrement audio et transcription (Whisper en local, import Craig, export du texte) ·
+1.0 première vraie séance.

@@ -65,7 +65,10 @@ function dossierParDefaut() {
   return path.join(app.getPath('documents'), 'JdR');
 }
 // relaisAdresse / relaisCle : le relais des séances en ligne (jamais écrit dans le code : saisi dans les Réglages).
-const DEFAULT_CONFIG = { accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '', relaisAdresse: '', relaisCle: '', portSeance: 7790 };
+const DEFAULT_CONFIG = {
+  accentColor: '#a78bfa', glass: true, windowBlur: false, recents: [], dossierCampagnes: '', relaisAdresse: '', relaisCle: '', portSeance: 7790,
+  claudeCommand: 'claude', claudeModel: '', claudeCommandes: false, claudeSansDemander: {}, // Loki (../commun/claude.js)
+};
 async function readConfig() {
   let c;
   try { c = { ...DEFAULT_CONFIG, ...JSON.parse(await fs.readFile(configPath(), 'utf8')) }; } catch { c = { ...DEFAULT_CONFIG }; }
@@ -85,8 +88,20 @@ function modifierConfig(fn) {
 }
 handle('config:read', async () => readConfig());
 handle('config:write', async (_e, changes) => modifierConfig((c) => {
-  for (const k of ['accentColor', 'glass', 'windowBlur', 'dossierCampagnes', 'relaisAdresse', 'relaisCle', 'portSeance']) if (k in changes) c[k] = changes[k];
+  for (const k of ['accentColor', 'glass', 'windowBlur', 'dossierCampagnes', 'relaisAdresse', 'relaisCle', 'portSeance', 'claudeCommand', 'claudeModel', 'claudeCommandes', 'claudeSansDemander']) if (k in changes) c[k] = changes[k];
 }));
+
+// --- Loki (le panneau Claude commun : voir ../commun/LISEZMOI.md) ---
+// Il connaît Völva par loki-savoir.md (ajouté à ses consignes), et agit par les actions de renderer/claude-actions.js.
+const claude = require('./commun/claude');
+const CLAUDE_CONSIGNES = [
+  '- La campagne ouverte vit dans la fenêtre de Völva : lis-la et modifie-la avec ses actions (campagne, chercher, lire,',
+  '  creer_fiche, modifier_fiche, creer_note, creer_table, creer_macro…), plutôt que d\'écrire ses fichiers toi-même.',
+  '- Pour un jet ou une formule, l\'action lancer vérifie et tire comme Völva.',
+  '',
+  (() => { try { return fsSync.readFileSync(path.join(__dirname, 'loki-savoir.md'), 'utf8'); } catch { return ''; } })(),
+].join('\n');
+claude.register({ handle, log, dataDir: app.getPath('userData'), readConfig, writeConfig: (changes) => modifierConfig((c) => Object.assign(c, changes)), outil: { nom: 'Völva', role: 'l\'outil de jeu de rôle sur table (hub de campagne du MJ et séance en ligne)', consignes: CLAUDE_CONSIGNES } });
 handle('app:version', async () => app.getVersion());
 
 async function ecrireAtomique(chemin, texte) {
@@ -110,7 +125,7 @@ async function infosCampagne(dossier) {
   const c = await lireJson(fichierCampagne(dossier));
   if (!c || typeof c !== 'object') return null;
   const stat = await fs.stat(fichierCampagne(dossier)).catch(() => null);
-  return { dossier, nom: String(c.nom || path.basename(dossier)), description: String(c.description || ''), maj: stat ? stat.mtimeMs : 0 };
+  return { dossier, nom: String(c.nom || path.basename(dossier)), description: String(c.description || ''), maj: stat ? stat.mtimeMs : 0, bibliotheque: Boolean(c.bibliotheque) };
 }
 async function ajouterRecent(dossier) {
   await modifierConfig((c) => { c.recents = [dossier, ...c.recents.filter((p) => p !== dossier)].slice(0, 12); });
@@ -126,7 +141,7 @@ handle('campagnes:liste', async () => {
     if (vus.has(full)) return;
     vus.add(full);
     const i = await infosCampagne(full);
-    if (i) liste.push(i);
+    if (i && !i.bibliotheque) liste.push(i);
   };
   for (const d of config.recents) await ajouter(d);
   const entrees = await fs.readdir(config.dossierCampagnes, { withFileTypes: true }).catch(() => []);
@@ -171,13 +186,10 @@ handle('campagne:choisirDossierCampagnes', async (event) => {
 });
 
 // Ouvrir une campagne : tout ce qu'elle contient, en une fois (une campagne tient en quelques centaines de fichiers).
-handle('campagne:ouvrir', async (_e, dossier) => {
-  const full = path.resolve(String(dossier));
+async function lireCampagne(full) {
   const meta = await lireJson(fichierCampagne(full));
   if (!meta) throw new Error(`${path.basename(full)} n'est pas une campagne Völva (pas de campagne.json)`);
   for (const s of SOUS_DOSSIERS) await fs.mkdir(path.join(full, s), { recursive: true });
-  campagne = full;
-  await ajouterRecent(full);
   const lireDossier = async (sous, ext, lire) => {
     const out = [];
     for (const f of await fs.readdir(path.join(full, sous)).catch(() => [])) {
@@ -215,7 +227,103 @@ handle('campagne:ouvrir', async (_e, dossier) => {
     medias.push({ fichier: f, taille: stat.size, maj: stat.mtimeMs, ...(rangement[f] || {}) });
   }
   return { dossier: full, meta, fiches, tables, notes, medias, cartes, scenes, seances, tableaux, ...seuls };
+}
+handle('campagne:ouvrir', async (_e, dossier) => {
+  const full = path.resolve(String(dossier));
+  const c = await lireCampagne(full);
+  campagne = full;
+  claude.setProjet(full);
+  if (!c.meta.bibliotheque) await ajouterRecent(full);
+  return c;
 });
+
+// --- La bibliothèque du MJ : un dossier « Bibliothèque du MJ » dans le dossier des campagnes, rangé
+// comme une campagne (fiches/, notes/, tables/, medias/), commun à toutes. On en copie des éléments
+// dans une campagne (la copie se souvient d'où elle vient : origine) et inversement.
+async function dossierBiblioMj() {
+  const config = await readConfig();
+  const d = path.join(config.dossierCampagnes, 'Bibliothèque du MJ');
+  if (!fsSync.existsSync(fichierCampagne(d))) {
+    for (const s of ['fiches', 'notes', 'tables', 'medias']) await fs.mkdir(path.join(d, s), { recursive: true });
+    await ecrireAtomique(fichierCampagne(d), JSON.stringify({ version: 1, nom: 'Bibliothèque du MJ', description: 'Ce qui sert à toutes tes campagnes.', bibliotheque: true, dossiers: [], creee: new Date().toISOString() }, null, 2));
+  }
+  return d;
+}
+handle('biblioMj:dossier', async () => dossierBiblioMj());
+handle('biblioMj:lire', async () => {
+  const d = await dossierBiblioMj();
+  if (campagne && path.resolve(d) === path.resolve(campagne)) return null; // on est dedans
+  const c = await lireCampagne(d);
+  return { dossier: d, meta: c.meta, fiches: c.fiches, notes: c.notes, tables: c.tables, medias: c.medias };
+});
+// Un identifiant libre dans un dossier : « mere-ysolde-k3f9 ».
+function idLibre(dossier, id, ext) {
+  // Le même identifiant s'il est libre (les liens [[id]] restent justes), sinon id-2, id-3…
+  const base = String(id).slice(0, 70) || 'element';
+  if (!fsSync.existsSync(path.join(dossier, `${base}${ext}`))) return base;
+  for (let i = 2; ; i++) if (!fsSync.existsSync(path.join(dossier, `${base}-${i}${ext}`))) return `${base}-${i}`;
+}
+// Copier des éléments d'une bibliothèque à l'autre. vers : 'campagne' (depuis celle du MJ) ou 'mj'.
+// elements : [{ groupe: 'fiches' | 'notes' | 'tables' | 'medias', id, remplacer? }]. remplacer : l'id de
+// l'élément à remplacer de l'autre côté (mettre à jour une copie), au lieu d'en créer un nouveau.
+handle('biblioMj:copier', async (_e, { vers, elements }) => {
+  exigerCampagne();
+  const mj = await dossierBiblioMj();
+  const [de, a] = vers === 'mj' ? [campagne, mj] : [mj, campagne];
+  if (path.resolve(de) === path.resolve(a)) throw new Error('Tu es déjà dans la bibliothèque du MJ.');
+  const rangDe = await lireJson(path.join(de, 'medias', 'medias.json'), {});
+  const rangA = await lireJson(path.join(a, 'medias', 'medias.json'), {});
+  const faits = [];
+  const medias = new Map(); // fichier de départ → nom à l'arrivée
+  const copierMedia = async (fichier) => {
+    if (medias.has(fichier)) return medias.get(fichier);
+    const nom = path.basename(String(fichier));
+    const source = path.join(de, 'medias', nom);
+    if (!nom || nom === 'medias.json' || !sorteMedia(nom) || !fsSync.existsSync(source)) return '';
+    const stat = await fs.stat(source);
+    let cible = nom;
+    const ext = path.extname(nom), racine = nom.slice(0, nom.length - ext.length);
+    for (let i = 2; fsSync.existsSync(path.join(a, 'medias', cible)); i++) {
+      const s = await fs.stat(path.join(a, 'medias', cible));
+      if (s.size === stat.size) break; // le même fichier est déjà là
+      cible = `${racine} ${i}${ext}`;
+    }
+    if (!fsSync.existsSync(path.join(a, 'medias', cible))) await fs.copyFile(source, path.join(a, 'medias', cible));
+    if (rangDe[nom] && !rangA[cible]) rangA[cible] = { ...rangDe[nom] };
+    medias.set(fichier, cible);
+    faits.push({ groupe: 'medias', id: cible });
+    return cible;
+  };
+  for (const x of Array.isArray(elements) ? elements.slice(0, 500) : []) {
+    const g = String(x.groupe);
+    if (g === 'medias') { await copierMedia(x.id); continue; }
+    if (!['fiches', 'notes', 'tables'].includes(g) || !ID.test(String(x.id))) continue;
+    const ext = g === 'notes' ? '.md' : '.json';
+    const source = path.join(de, g, `${x.id}${ext}`);
+    if (!fsSync.existsSync(source)) continue;
+    const id = x.remplacer && ID.test(String(x.remplacer)) && fsSync.existsSync(path.join(a, g, `${x.remplacer}${ext}`)) ? String(x.remplacer) : idLibre(path.join(a, g), x.id, ext);
+    let texte = await fs.readFile(source, 'utf8');
+    const stat = await fs.stat(source);
+    // La copie se souvient de son modèle dans la bibliothèque du MJ (pour la mettre à jour plus tard).
+    const origine = vers === 'mj' ? null : { id: x.id, maj: Math.round(stat.mtimeMs) };
+    if (g === 'notes') {
+      texte = texte.replace(/^(---\n[\s\S]*?)\norigine:[^\n]*/, '$1');
+      if (origine) texte = texte.replace(/^---\n/, `---\norigine: ${origine.id}@${origine.maj}\n`);
+    } else {
+      const o = JSON.parse(texte);
+      delete o.origine;
+      if (origine) o.origine = origine;
+      if (g === 'fiches' && o.image) o.image = (await copierMedia(o.image)) || o.image;
+      texte = JSON.stringify(o, null, 2);
+    }
+    await ecrireAtomique(path.join(a, g, `${id}${ext}`), texte);
+    faits.push({ groupe: g, id, depuis: x.id });
+  }
+  if (medias.size) await ecrireAtomique(path.join(a, 'medias', 'medias.json'), JSON.stringify(rangA, null, 2));
+  return { faits };
+});
+
+
 
 handle('campagne:ecrireMeta', async (_e, meta) => {
   exigerCampagne();
@@ -236,6 +344,14 @@ function cheminElement(sorte, id) {
 handle('element:ecrire', async (_e, sorte, id, texte) => {
   await ecrireAtomique(cheminElement(sorte, id), String(texte));
 });
+// Changer l'identifiant d'un élément : le contenu (à jour) va dans le nouveau fichier, l'ancien disparaît.
+handle('element:renommer', async (_e, sorte, ancien, nouveau, texte) => {
+  const de = cheminElement(sorte, ancien), vers = cheminElement(sorte, nouveau);
+  if (de === vers) return;
+  if (fsSync.existsSync(vers)) throw new Error(`L'identifiant « ${nouveau} » est déjà pris`);
+  await ecrireAtomique(vers, String(texte));
+  await fs.rm(de, { force: true });
+});
 handle('element:supprimer', async (_e, sorte, id) => {
   const p = cheminElement(sorte, id);
   if (fsSync.existsSync(p)) await shell.trashItem(p).catch(() => fs.rm(p));
@@ -245,6 +361,143 @@ handle('fichier:ecrire', async (_e, nom, texte) => {
   exigerCampagne();
   if (!FICHIERS_SEULS.includes(nom)) throw new Error(`Fichier refusé : ${nom}`);
   await ecrireAtomique(path.join(campagne, `${nom}.json`), String(texte));
+});
+
+// --- Exporter / importer une campagne : un seul fichier .volva (un zip du dossier) ---
+// Pour l'envoyer à un autre MJ, la garder de côté ou la passer sur un autre ordinateur. Les éléments
+// pris dans la bibliothèque du MJ sont déjà copiés dans la campagne : ils partent avec elle.
+const JSZip = require('jszip');
+const SANS_COMPRESSION = /\.(png|jpe?g|webp|gif|avif|mp3|ogg|m4a|flac|wav|mp4|webm|mkv|pdf)$/i;
+async function fichiersDe(racine, rel = '') {
+  const out = [];
+  for (const e of await fs.readdir(path.join(racine, rel), { withFileTypes: true })) {
+    if (e.name.startsWith('.') || e.name.endsWith('.tmp')) continue;
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...await fichiersDe(racine, r)); else if (e.isFile()) out.push(r);
+  }
+  return out;
+}
+handle('campagne:exporter', async (event) => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  const r = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender), {
+    title: 'Exporter la campagne', defaultPath: path.join(app.getPath('documents'), `${nomDeDossier(meta.nom || path.basename(campagne))}.volva`),
+    filters: [{ name: 'Campagne Völva', extensions: ['volva'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const zip = new JSZip();
+  const fichiers = await fichiersDe(campagne);
+  for (const f of fichiers) {
+    zip.file(f, await fs.readFile(path.join(campagne, f)), { compression: SANS_COMPRESSION.test(f) ? 'STORE' : 'DEFLATE' });
+  }
+  const octets = await zip.generateAsync({ type: 'nodebuffer', compressionOptions: { level: 6 } });
+  await ecrireAtomique(r.filePath, octets);
+  return { fichier: r.filePath, taille: octets.length, nombre: fichiers.length };
+});
+// Ce qu'un .volva peut contenir : campagne.json, les fichiers seuls, et un niveau dans les sous-dossiers.
+const CHEMIN_PERMIS = new RegExp(`^(campagne\\.json|(${FICHIERS_SEULS.join('|')})\\.json|(${SOUS_DOSSIERS.join('|')})/[^/\\\\:*?"<>|\\x00-\\x1f]+)$`);
+async function importerCampagne(fichier) {
+  const config = await readConfig();
+  const zip = await JSZip.loadAsync(await fs.readFile(fichier));
+  const entrees = Object.values(zip.files).filter((f) => !f.dir);
+  // Un zip fait à la main contient souvent le dossier de la campagne : on le retire des chemins.
+  const racine = entrees.find((f) => /(^|\/)campagne\.json$/.test(f.name));
+  if (!racine) throw new Error(`${path.basename(fichier)} n'est pas une campagne Völva (pas de campagne.json)`);
+  const prefixe = racine.name.slice(0, -'campagne.json'.length);
+  const meta = JSON.parse(await racine.async('string'));
+  if (!meta || typeof meta !== 'object' || meta.bibliotheque) throw new Error('Ce fichier ne contient pas une campagne');
+  let dossier = path.join(config.dossierCampagnes, nomDeDossier(meta.nom || path.basename(fichier, path.extname(fichier))));
+  const base = dossier;
+  for (let i = 2; fsSync.existsSync(dossier); i++) dossier = `${base} ${i}`;
+  // Le même nom qu'une campagne déjà là : la copie prend celui de son dossier (« … 2 »).
+  if (dossier !== base) meta.nom = path.basename(dossier);
+  // Une campagne qui a déjà le même identifiant (on importe une copie de la sienne) : la copie en prend un autre,
+  // pour ne pas partager la salle de séance ni les joueurs.
+  const ids = new Set();
+  for (const e of await fs.readdir(config.dossierCampagnes, { withFileTypes: true }).catch(() => [])) {
+    if (e.isDirectory()) { const m = await lireJson(fichierCampagne(path.join(config.dossierCampagnes, e.name))); if (m?.id) ids.add(m.id); }
+  }
+  for (const d of config.recents) { const m = await lireJson(fichierCampagne(d)); if (m?.id) ids.add(m.id); }
+  if (meta.id && ids.has(meta.id)) delete meta.id;
+  let total = 0;
+  const ignores = [];
+  for (const s of SOUS_DOSSIERS) await fs.mkdir(path.join(dossier, s), { recursive: true });
+  for (const f of entrees) {
+    if (!f.name.startsWith(prefixe)) continue;
+    const rel = f.name.slice(prefixe.length);
+    if (rel === 'campagne.json') continue;
+    if (!CHEMIN_PERMIS.test(rel) || rel.split('/').some((p) => p === '..' || p === '.')) { ignores.push(rel); continue; }
+    const octets = await f.async('nodebuffer');
+    total += octets.length;
+    if (total > 4 * 1024 * 1024 * 1024) throw new Error('Campagne trop grande (plus de 4 Go)');
+    await fs.writeFile(path.join(dossier, ...rel.split('/')), octets);
+  }
+  await ecrireAtomique(fichierCampagne(dossier), JSON.stringify(meta, null, 2));
+  await ajouterRecent(dossier);
+  if (ignores.length) log('info', `Import de campagne : fichiers ignorés : ${ignores.slice(0, 20).join(', ')}`);
+  return dossier;
+}
+handle('campagne:importer', async (event) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+    title: 'Importer une campagne (.volva)', properties: ['openFile'], filters: [{ name: 'Campagne Völva', extensions: ['volva', 'zip'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  return importerCampagne(r.filePaths[0]);
+});
+
+// --- Import depuis Tafl / Saga ---
+// Un dossier de jeu Tafl (jeu.json, tuiles.tafl, cartes/*.json, donnees/*.json : Saga joue les mêmes)
+// ou un fichier .tafl. On ne fait que lire ; la fenêtre choisit quoi prendre et dessine les cartes.
+const TAFL_CARTE = /^cartes\/[a-z0-9_-]+\.json$/;
+const TAFL_DONNEE = /^donnees\/[a-z0-9_-]+\.json$/;
+const TAFL_SORTES = ['monstres_jdr', 'personnages', 'objets', 'sorts', 'groupes'];
+handle('tafl:choisir', async (event) => {
+  const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+    title: 'Importer depuis Tafl : le jeu.json d\'un dossier de jeu, ou un fichier .tafl',
+    properties: ['openFile'],
+    filters: [{ name: 'Jeu Tafl (jeu.json, .tafl)', extensions: ['json', 'tafl'] }],
+  });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const fichier = r.filePaths[0];
+  const lireTexte = (p) => fs.readFile(p, 'utf8');
+  const json = (texte, nom) => { try { return JSON.parse(texte); } catch { throw new Error(`${nom} n'est pas lisible (JSON abîmé)`); } };
+  if (fichier.toLowerCase().endsWith('.tafl')) {
+    const d = json(await lireTexte(fichier), path.basename(fichier));
+    if (d.format !== 'tafl') throw new Error(`${path.basename(fichier)} n'est pas un fichier Tafl`);
+    const donnees = {};
+    for (const k of TAFL_SORTES) if (Array.isArray(d.donnees?.[k])) donnees[k] = d.donnees[k];
+    return { nom: d.name || path.basename(fichier, '.tafl'), tailleTuiles: d.tileSize, tuiles: d.tiles || [], cartes: Array.isArray(d.maps) ? d.maps : [], donnees };
+  }
+  if (path.basename(fichier).toLowerCase() !== 'jeu.json') throw new Error('Choisis le jeu.json d\'un dossier de jeu Tafl, ou un fichier .tafl');
+  const dossier = path.dirname(fichier);
+  const jeu = json(await lireTexte(fichier), 'jeu.json');
+  if (jeu.format !== 'tafl-jeu') throw new Error('Ce jeu.json n\'est pas un dossier de jeu Tafl');
+  const nomTuiles = /^[\w.-]+\.tafl$/.test(String(jeu.tuiles || '')) ? jeu.tuiles : 'tuiles.tafl';
+  const tafl = await lireTexte(path.join(dossier, nomTuiles)).then((t) => json(t, nomTuiles)).catch(() => ({}));
+  const cartes = [];
+  for (const c of Array.isArray(jeu.cartes) ? jeu.cartes : []) {
+    const rel = String(c?.fichier || '').replace(/\\/g, '/');
+    if (!TAFL_CARTE.test(rel)) continue;
+    const texte = await lireTexte(path.join(dossier, rel)).catch(() => null);
+    if (texte) cartes.push({ id: c.id, nom: c.nom, ...json(texte, rel) });
+  }
+  const donnees = {};
+  for (const k of TAFL_SORTES) {
+    const rel = String(jeu.donnees?.[k] || '').replace(/\\/g, '/');
+    if (!TAFL_DONNEE.test(rel)) continue;
+    const texte = await lireTexte(path.join(dossier, rel)).catch(() => null);
+    if (texte) { const d = json(texte, rel); if (Array.isArray(d[k])) donnees[k] = d[k]; }
+  }
+  return { nom: jeu.titre || path.basename(dossier), tailleTuiles: jeu.tailleTuiles || tafl.tileSize, tuiles: tafl.tiles || [], cartes, donnees };
+});
+// Une image faite dans la fenêtre (une carte Tafl dessinée, un portrait) : rangée dans medias/.
+handle('medias:ecrireImage', async (_e, nom, base64) => {
+  exigerCampagne();
+  const octets = Buffer.from(String(base64), 'base64');
+  if (!octets.length || octets.length > 80 * 1024 * 1024) throw new Error('Image vide ou trop grande');
+  const fichier = nomLibre(`${String(nom).replace(/\.png$/i, '')}.png`);
+  await fs.writeFile(path.join(campagne, 'medias', fichier), octets);
+  return { fichier, taille: octets.length, maj: Date.now() };
 });
 
 // --- La séance en ligne (serveur.js) ---
@@ -532,4 +785,5 @@ if (!app.requestSingleInstanceLock()) {
   });
   app.on('window-all-closed', () => app.quit());
   app.on('before-quit', () => seance.fermer());
+  app.on('will-quit', () => claude.stop());
 }
