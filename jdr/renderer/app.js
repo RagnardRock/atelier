@@ -137,13 +137,15 @@ const App = (() => {
   }
 
   async function remplirExemple() {
-    const { fiches, notes, tables, macros, seances } = Exemple.contenu();
+    const { fiches, notes, tables, macros, seances, suivi } = Exemple.contenu();
     for (const f of fiches) await ajouter('fiches', f, false);
     for (const n of notes) await ajouter('notes', n, false);
     for (const t of tables) await ajouter('tables', t, false);
     const ids = new Set();
     etat.camp.macros = macros.map((m) => { const id = B.uid(m.nom, ids); ids.add(id); return { ...Macros.norm(m), id }; });
     sauverFichier('macros');
+    etat.camp.suivi = Suivi.norm(suivi);
+    sauverFichier('suivi');
     for (const s of seances) await nouvelObjet('seances', Carte.normSeance(s));
     etat.camp.meta.dossiers = ['Brumeval', 'La crypte', 'Personnages joueurs', 'Ambiances'];
     await api.ecrireMeta(etat.camp.meta);
@@ -152,7 +154,12 @@ const App = (() => {
 
   async function ouvrir(dossier) {
     ecrire.maintenant();
+    const avant = etat.camp && !etat.camp.meta.bibliotheque ? { dossier: etat.camp.dossier, nom: etat.camp.meta.nom } : null;
     const c = await api.ouvrirCampagne(dossier);
+    // Völva 0.8 : depuis une campagne, la bibliothèque du MJ garde un bouton pour y revenir.
+    etat.retour = c.meta?.bibliotheque ? (avant || etat.retour || null) : null;
+    for (const t of histoire.minuteries.values()) clearTimeout(t);
+    Object.assign(histoire, { annuler: [], refaire: [], photos: new Map(), minuteries: new Map() });
     etat.camp = {
       dossier: c.dossier,
       meta: { dossiers: [], ...c.meta },
@@ -175,6 +182,7 @@ const App = (() => {
     camp.scenes = (c.scenes || []).map((x) => ({ ...Carte.normScene(x), id: x.id }));
     camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
     camp.tableaux = (c.tableaux || []).map((x) => ({ ...Tableau.norm(x), id: x.id }));
+    camp.suivi = Suivi.norm(c.suivi || {});
     const bibliotheque = Boolean(camp.meta.bibliotheque);
     Object.assign(etat, { vue: bibliotheque ? 'biblio' : 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
     document.body.classList.toggle('biblio-mj', bibliotheque);
@@ -186,6 +194,8 @@ const App = (() => {
     $('#camp-titre').hidden = false;
     $('#recherche-cadre').hidden = false;
     $('#btn-seance').hidden = bibliotheque;
+    $('#btn-retour').hidden = !(bibliotheque && etat.retour);
+    if (etat.retour) $('#btn-retour').title = `Revenir à ${etat.retour.nom}`;
     rafraichir();
   }
 
@@ -208,8 +218,60 @@ const App = (() => {
   const trouver = (cle) => tous().find((e) => e.cle === cle) || null;
   const groupe = (cle) => cle.split(':')[0];
 
+  // --- Annuler / refaire dans la bibliothèque (Ctrl+Z, Ctrl+Y) ---
+  // Fiches, notes et tables : on garde l'état d'avant chaque série de changements (les frappes d'une
+  // même seconde et demie n'en font qu'une), une création, une suppression. Les médias n'y sont pas.
+  const histoire = { annuler: [], refaire: [], photos: new Map(), minuteries: new Map(), max: 100 };
+  const cloner = (o) => JSON.parse(JSON.stringify(o));
+  const objetDe = (g, id) => etat.camp?.[g]?.find((x) => x.id === id) || null;
+  function noterAvant(g, id, avant, libelle) {
+    histoire.annuler.push({ g, id, avant: avant ? cloner(avant) : null, libelle });
+    if (histoire.annuler.length > histoire.max) histoire.annuler.shift();
+    histoire.refaire.length = 0;
+  }
+  function photographier(e) {
+    const g = groupe(e.cle);
+    if (!['fiches', 'notes', 'tables'].includes(g) || histoire.photos.has(e.cle)) return;
+    histoire.photos.set(e.cle, cloner(e.ref));
+  }
+  function noterChangement(e) {
+    const g = groupe(e.cle);
+    if (!['fiches', 'notes', 'tables'].includes(g)) return;
+    if (!histoire.minuteries.has(e.cle)) noterAvant(g, e.ref.id, histoire.photos.get(e.cle) || null, e.nom);
+    clearTimeout(histoire.minuteries.get(e.cle));
+    histoire.minuteries.set(e.cle, setTimeout(() => {
+      histoire.minuteries.delete(e.cle);
+      const o = objetDe(g, e.ref.id);
+      if (o) histoire.photos.set(e.cle, cloner(o));
+    }, 1500));
+  }
+  async function revenir(depuis, vers) {
+    const x = depuis.pop();
+    if (!x) { notify(depuis === histoire.annuler ? 'Rien à annuler.' : 'Rien à refaire.', 'info', 1500); return; }
+    const cle = `${x.g}:${x.id}`;
+    const actuel = objetDe(x.g, x.id);
+    vers.push({ g: x.g, id: x.id, avant: actuel ? cloner(actuel) : null, libelle: x.libelle });
+    if (!x.avant) {
+      if (actuel) { await api.supprimerElement(x.g, x.id); etat.camp[x.g] = etat.camp[x.g].filter((o) => o !== actuel); }
+      if (etat.sel === cle) etat.sel = null;
+    } else {
+      const remis = cloner(x.avant);
+      if (actuel) etat.camp[x.g][etat.camp[x.g].indexOf(actuel)] = remis; else etat.camp[x.g].push(remis);
+      await api.ecrireElement(x.g, x.id, contenu(x.g, remis));
+      etat.sel = cle;
+      etat.vue = 'biblio';
+    }
+    histoire.photos.delete(cle);
+    clearTimeout(histoire.minuteries.get(cle)); histoire.minuteries.delete(cle);
+    notify(`${depuis === histoire.annuler ? 'Annulé' : 'Refait'} : ${x.libelle || x.id}`, 'info', 1800);
+    rafraichir();
+  }
+  const annuler = () => revenir(histoire.annuler, histoire.refaire).catch(erreur);
+  const refaire = () => revenir(histoire.refaire, histoire.annuler).catch(erreur);
+
   function sauver(e) {
     const ref = e.ref;
+    noterChangement(e);
     ref.maj = Date.now();
     const g = groupe(e.cle);
     ecrire(e.cle, () => {
@@ -264,6 +326,8 @@ const App = (() => {
     const citants = B.citePar(liste, e);
     e.ref.id = nouveau;
     await api.renommerElement(g, ancien, nouveau, contenu(g, e.ref));
+    for (const x of [...histoire.annuler, ...histoire.refaire]) if (x.g === g && x.id === ancien) x.id = nouveau;
+    histoire.photos.delete(`${g}:${ancien}`);
     // Les liens [[ancien]] ou [[ancien|texte]] des autres éléments.
     const motif = new RegExp(`\\[\\[\\s*(?:${g}:)?${ancien.replace(/[-]/g, '\\-')}\\s*(\\||\\]\\])`, 'gi');
     for (const c of citants) {
@@ -294,6 +358,7 @@ const App = (() => {
     ref.maj = Date.now();
     etat.camp[g].push(ref);
     const cle = `${g}:${id}`;
+    noterAvant(g, id, null, ref.nom);
     const { id: _, ...donnees } = ref;
     await api.ecrireElement(g, id, g === 'notes' ? B.ecrireNote(ref) : JSON.stringify(donnees, null, 2));
     if (choisir) {
@@ -330,8 +395,11 @@ const App = (() => {
       etat.camp.medias = etat.camp.medias.filter((m) => m !== e.ref);
       await sauverRangement();
     } else {
+      noterAvant(g, e.ref.id, e.ref, e.nom);
       await api.supprimerElement(g, e.ref.id);
       etat.camp[g] = etat.camp[g].filter((x) => x !== e.ref);
+      const entree = histoire.annuler[histoire.annuler.length - 1];
+      notify(`« ${e.nom} » supprimé.`, 'info', 6000, [{ label: 'Annuler (Ctrl+Z)', run: () => { if (histoire.annuler[histoire.annuler.length - 1] === entree) annuler(); } }]);
     }
     if (etat.sel === e.cle) etat.sel = null;
     rafraichir();
@@ -420,7 +488,7 @@ const App = (() => {
   }
 
   // Les sections dans leurs propres fichiers (hub-*.js).
-  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, tableaux: VueTableaux, joueurs: VueJoueurs };
+  const SECTIONS = { regles: VueRegles, macros: VueMacros, cartes: VueCartes, seances: VueSeances, tableaux: VueTableaux, joueurs: VueJoueurs, suivi: VueSuivi };
 
   // --- Accueil de la campagne : le tableau de bord ---
   function vueAccueil() {
@@ -504,6 +572,18 @@ const App = (() => {
           ico('pinned'), el('span', { className: 'ligne-nom' }, t.nom), el('small', {}, t.proprietaire ? Seance.nomJoueur(t.proprietaire) : `${t.elements.length} carte${t.elements.length > 1 ? 's' : ''}`))))
         : el('p', { className: 'aide' }, 'Pour réfléchir : pistes, intrigues, liens entre les PNJ.'));
 
+    // Le suivi : la date du monde, les quêtes en cours.
+    const sv = c.suivi;
+    const enCours = sv.quetes.filter((q) => q.etat === 'cours' || q.etat === 'piste').slice(0, 5);
+    const prochainEv = sv.calendrier.evenements.find((e) => Suivi.comparer(e, sv.calendrier.date) >= 0);
+    const carteSuivi = el('section', { className: 'panneau carte-accueil' },
+      el('div', { className: 'panneau-tete' }, 'Suivi', el('span', { className: 'spacer' }), el('small', { className: 'date-mini' }, Suivi.dateTexte(sv.calendrier.date, sv.calendrier))),
+      enCours.length || prochainEv
+        ? el('div', { className: 'liste' }, ...enCours.map((q) => el('button', { className: 'ligne-element', onclick: () => aller('suivi') },
+          el('i', { className: `codicon codicon-${q.etat === 'piste' ? 'search' : 'circle-large'}`, style: `color:${q.etat === 'piste' ? '#fbbf24' : '#a78bfa'}` }), el('span', { className: 'ligne-nom' }, q.nom),
+          el('small', {}, q.objectifs.length ? `${q.objectifs.filter((o) => o.fait).length}/${q.objectifs.length}` : Suivi.ETIQUETTE[q.etat]))),
+        prochainEv ? el('button', { className: 'ligne-element', onclick: () => aller('suivi') }, ico('calendar'), el('span', { className: 'ligne-nom' }, prochainEv.texte), el('small', {}, Suivi.dateTexte(prochainEv, sv.calendrier))) : '')
+        : el('p', { className: 'aide' }, 'Les quêtes, les factions, la date du monde.', el('br'), el('button', { className: 'button small', onclick: () => aller('suivi') }, ico('checklist'), 'Ouvrir le suivi')));
     const tuiles = el('div', { className: 'tuiles' });
     for (const [id, libelle] of B.FILTRES.slice(1)) {
       tuiles.append(el('button', { className: 'tuile', onclick: () => aller('biblio', { filtre: id, dans: '' }) },
@@ -517,6 +597,7 @@ const App = (() => {
       el('div', { className: 'colonnes trois' }, carteProchaine, carteDerniere, carteEquipe),
       tuiles,
       el('div', { className: 'colonnes trois' },
+        carteSuivi,
         el('section', { className: 'panneau carte-accueil' },
           el('div', { className: 'panneau-tete' }, 'Modifiés récemment'),
           recents.length ? listeRecents : el('p', { className: 'aide' }, 'Rien encore. Ouvre la Bibliothèque et ajoute une fiche, une note ou dépose des images.')),
@@ -691,6 +772,7 @@ const App = (() => {
     const e = etat.sel ? trouver(etat.sel) : null;
     d.hidden = !e;
     if (!e) { d.replaceChildren(); return; }
+    photographier(e);
     const s = B.SORTES[e.sorte];
     const g = groupe(e.cle);
     const tete = el('div', { className: 'detail-tete' },
@@ -783,6 +865,110 @@ const App = (() => {
     return el('div', { className: 'avec-completion' }, zone, menu);
   }
 
+  // --- Inventaire, capacités, niveaux ---
+  // Un élément relié (ref) : l'objet ou la note de la bibliothèque, sinon null.
+  const relie = (ref) => (ref ? B.resoudre(tous(), ref) : null);
+  const jetDe = (ligne) => { const o = relie(ligne.ref); return o && o.sorte === 'objet' ? o.ref.jet : ''; };
+  // Choisir un élément de la bibliothèque (ou écrire un nom libre) : une petite liste qui se filtre.
+  function choisirElement(ancre, { titre, filtre, ajouter }) {
+    const champRecherche = el('input', { type: 'search', placeholder: `${titre} : chercher, ou un nom libre puis Entrée` });
+    const liste = el('div', { className: 'choix-liste' });
+    const boite = el('div', { className: 'choix-element' }, champRecherche, liste);
+    const fermer = () => { boite.remove(); document.removeEventListener('mousedown', dehors, true); };
+    const dehors = (ev) => { if (!boite.contains(ev.target)) fermer(); };
+    const maj = () => {
+      const vus = B.filtrer(tous().filter(filtre), { recherche: champRecherche.value }).sort((a, b) => (b.score || 0) - (a.score || 0) || a.nom.localeCompare(b.nom, 'fr')).slice(0, 12);
+      liste.replaceChildren(...vus.map((c) => el('div', { className: 'ligne', onmousedown: (ev) => { ev.preventDefault(); ajouter({ ref: B.idDe(c), nom: c.nom }); fermer(); } },
+        el('i', { className: `codicon codicon-${B.SORTES[c.sorte].icone}`, style: `color:${B.SORTES[c.sorte].couleur}` }), el('span', { className: 'ligne-nom' }, c.nom), el('small', {}, c.ligne || ''))));
+    };
+    champRecherche.addEventListener('input', maj);
+    champRecherche.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') { ev.stopPropagation(); fermer(); }
+      if (ev.key === 'Enter' && champRecherche.value.trim()) { ajouter({ ref: '', nom: champRecherche.value.trim() }); fermer(); }
+    });
+    ancre.after(boite);
+    maj();
+    setTimeout(() => { champRecherche.focus(); document.addEventListener('mousedown', dehors, true); });
+  }
+  const nomLigne = (x) => { const o = relie(x.ref); return o ? el('a', { className: 'lien-interne', title: `Ouvrir : ${o.nom}`, onclick: () => suivreLien(o.cle, false) }, x.nom || o.nom) : el('span', {}, x.nom || x.ref || '?'); };
+  function sectionInventaire(e, corps) {
+    const f = e.ref;
+    const lignes = el('div', { className: 'lignes-fiche' });
+    const dessiner = () => lignes.replaceChildren(...f.inventaire.map((x, i) => {
+      const q = el('input', { type: 'number', min: 0, value: x.quantite, title: 'Quantité' });
+      q.addEventListener('change', () => { x.quantite = Math.max(0, Number(q.value) || 0); sauver(e); });
+      const eq = el('input', { type: 'checkbox', checked: x.equipe, title: 'Équipé (porté, en main)' });
+      eq.addEventListener('change', () => { x.equipe = eq.checked; sauver(e); });
+      const jet = jetDe(x);
+      return el('div', { className: `ligne-fiche${x.equipe ? ' equipe' : ''}` }, eq, nomLigne(x), q,
+        jet ? el('button', { className: 'icon-button', title: `Lancer ${jet}`, onclick: () => lancerFormule(x.nom || 'Jet', jet, f) }, ico('symbol-event')) : el('span', { className: 'vide-icone' }),
+        el('button', { className: 'icon-button', title: 'Retirer', onclick: () => { f.inventaire.splice(i, 1); sauver(e); dessiner(); } }, ico('close')));
+    }));
+    dessiner();
+    const or = el('input', { type: 'number', value: f.or, min: 0, title: 'Pièces d\'or' });
+    or.addEventListener('change', () => { f.or = Number(or.value) || 0; sauver(e); });
+    const plus = el('button', { className: 'button small', onclick: () => choisirElement(plus, {
+      titre: 'Un objet', filtre: (x) => x.sorte === 'objet',
+      ajouter: (x) => { const deja = f.inventaire.find((y) => y.ref && y.ref === x.ref); if (deja) deja.quantite += 1; else f.inventaire.push({ ...x, quantite: 1, equipe: false, notes: '' }); sauver(e); dessiner(); },
+    }) }, ico('add'), 'Objet');
+    corps.append(el('div', { className: 'sous-titre' }, 'Inventaire'), lignes,
+      el('div', { className: 'rangee pied-section' }, plus, el('span', { className: 'spacer' }), el('label', { className: 'or' }, 'Or', or)));
+  }
+  function sectionCapacites(e, corps) {
+    const f = e.ref;
+    const lignes = el('div', { className: 'lignes-fiche' });
+    const dessiner = () => lignes.replaceChildren(...f.capacites.map((x, i) => {
+      const sorte = el('select', { title: 'Sorte' }, ...B.CAPACITES.map(([k, l]) => el('option', { value: k, textContent: l, selected: x.sorte === k })));
+      sorte.addEventListener('change', () => { x.sorte = sorte.value; sauver(e); });
+      const jet = el('input', { type: 'text', value: x.jet, placeholder: 'Jet (2d6 + @mod_sag)', title: 'Le jet de la capacité' });
+      jet.addEventListener('change', () => { x.jet = jet.value.trim(); sauver(e); });
+      const max = el('input', { type: 'number', min: 0, value: x.max, title: 'Utilisations (0 = sans limite)' });
+      max.addEventListener('change', () => { x.max = Math.max(0, Number(max.value) || 0); x.restant = Math.min(x.restant, x.max) || x.max; sauver(e); dessiner(); });
+      const recharge = el('select', { title: 'Se recharge' }, ...[['court', 'repos court'], ['long', 'repos long'], ['', 'jamais']].map(([k, l]) => el('option', { value: k, textContent: l, selected: x.recharge === k })));
+      recharge.addEventListener('change', () => { x.recharge = recharge.value; sauver(e); });
+      const usages = x.max ? el('span', { className: 'usages' },
+        el('button', { className: 'icon-button', title: 'Utiliser', onclick: () => { x.restant = Math.max(0, x.restant - 1); sauver(e); dessiner(); } }, ico('remove')),
+        el('b', {}, `${x.restant}/${x.max}`)) : el('span', { className: 'usages' }, el('small', {}, '∞'));
+      return el('div', { className: 'ligne-fiche capacite' },
+        el('div', { className: 'cap-haut' }, nomLigne(x), usages,
+          x.jet ? el('button', { className: 'icon-button', title: `Lancer ${x.jet}`, onclick: () => { lancerFormule(x.nom, x.jet, f); if (x.max && x.restant > 0) { x.restant -= 1; sauver(e); dessiner(); } } }, ico('symbol-event')) : el('span', { className: 'vide-icone' }),
+          el('button', { className: 'icon-button', title: 'Retirer', onclick: () => { f.capacites.splice(i, 1); sauver(e); dessiner(); } }, ico('close'))),
+        el('div', { className: 'cap-bas' }, sorte, jet, el('label', { title: 'Utilisations (0 = sans limite)' }, '×', max), recharge));
+    }));
+    dessiner();
+    const repos = (sorte) => { for (const x of f.capacites) if (x.max && (x.recharge === 'court' ? true : x.recharge === 'long' && sorte === 'long')) x.restant = x.max; sauver(e); dessiner(); notify(sorte === 'long' ? 'Repos long : tout est rechargé.' : 'Repos court : ce qui se recharge au repos court est rechargé.', 'info', 2500); };
+    const plus = el('button', { className: 'button small', onclick: () => choisirElement(plus, {
+      titre: 'Un sort, une aptitude', filtre: (x) => ['note', 'objet'].includes(x.sorte),
+      ajouter: (x) => { f.capacites.push({ ...x, sorte: /sort/i.test(relie(x.ref)?.tags?.join(' ') || '') ? 'sort' : 'aptitude', jet: '', max: 0, restant: 0, recharge: 'long', notes: '' }); sauver(e); dessiner(); },
+    }) }, ico('add'), 'Capacité');
+    corps.append(el('div', { className: 'sous-titre' }, 'Sorts et aptitudes'), lignes,
+      el('div', { className: 'rangee pied-section' }, plus, el('span', { className: 'spacer' }),
+        el('button', { className: 'button small', onclick: () => repos('court') }, ico('coffee'), 'Repos court'),
+        el('button', { className: 'button small', onclick: () => repos('long') }, ico('refresh'), 'Repos long')));
+  }
+  async function monterNiveau(e) {
+    const f = e.ref;
+    const v = await Dialogs.form({
+      title: `${f.nom} passe au niveau ${(f.niveau || 1) + 1}`, okLabel: 'Monter de niveau',
+      fields: [
+        { key: 'pv', label: 'PV gagnés : un nombre ou un jet', type: 'text', value: f.derniereFormulePv || '1d8 + @mod_con' },
+        { key: 'note', label: 'Ce qu\'il gagne (aptitudes, sorts…)', type: 'text', value: '' },
+      ],
+    });
+    if (!v) return;
+    const r = lancerFormule('PV gagnés', v.pv || '0', f);
+    if (!r) return;
+    const gain = Math.max(1, Math.round(r.total));
+    f.niveau = (f.niveau || 1) + 1;
+    f.pv_max = (f.pv_max || 0) + gain;
+    f.pv = (f.pv || 0) + gain;
+    f.derniereFormulePv = v.pv;
+    f.progression.push({ niveau: f.niveau, date: new Date().toISOString().slice(0, 10), pv: gain, note: v.note || '' });
+    sauver(e);
+    notify(`${f.nom} est niveau ${f.niveau} (+${gain} PV).`, 'success', 4000);
+    rafraichir();
+  }
+
   function editeurFiche(e, corps) {
     const f = e.ref;
     const sortes = Object.entries(B.SORTES).filter(([, s]) => s.groupe === 'fiches').map(([id, s]) => [id, s.libelle]);
@@ -790,7 +976,10 @@ const App = (() => {
     corps.append(el('div', { className: 'rangee' },
       champ('Sorte', choix(e, 'sorte', sortes, () => { Object.assign(f, { ...B.normFiche({ ...B.ficheVide(f.sorte), ...f }) }); rafraichir(); })),
       ...(f.sorte === 'pj' ? [champ('Joueur', entree(e, 'joueur'))] : f.sorte === 'pnj' ? [champ('Rôle', entree(e, 'role'))] : f.sorte === 'monstre' ? [champ('FP', entree(e, 'fp')), champ('Nombre', entree(e, 'nombre', { type: 'number', min: 1 }))] : [])));
-    if (f.sorte === 'pj') corps.append(el('div', { className: 'rangee' }, champ('Classe', entree(e, 'classe')), champ('Niveau', entree(e, 'niveau', { type: 'number', min: 1, max: 20 }))));
+    if (f.sorte === 'pj') {
+      corps.append(el('div', { className: 'rangee' }, champ('Classe', entree(e, 'classe')), champ('Niveau', entree(e, 'niveau', { type: 'number', min: 1, max: 20 })),
+        el('button', { className: 'button small monter-niveau', title: 'Monter d\'un niveau : PV gagnés, note', onclick: () => monterNiveau(e).catch(erreur) }, ico('arrow-up'), 'Niveau +1')));
+    }
     corps.append(champ('En une ligne', entree(e, 'resume', { placeholder: 'Ce qu\'on retient en le voyant' })));
     // Portrait : une image de la bibliothèque.
     const images = etat.camp.medias.filter((m) => B.sorteMedia(m.fichier) === 'image');
@@ -866,6 +1055,14 @@ const App = (() => {
           etat.camp.macros.push(m); sauverFichier('macros'); VueMacros.sel = m.id; etat.vue = 'macros'; rafraichir();
         } }, ico('add'), 'Macro')));
       majCalculees();
+    }
+    if (f.sorte === 'objet') {
+      corps.append(el('div', { className: 'rangee trois' },
+        champ('Prix', entree(e, 'prix', { placeholder: '15 po' })), champ('Poids', entree(e, 'poids', { placeholder: '1,5 kg' })),
+        champ('Jet', entree(e, 'jet', { placeholder: '1d8 + @mod_for' }), 'Lancé depuis l\'inventaire')));
+    } else {
+      sectionInventaire(e, corps);
+      sectionCapacites(e, corps);
     }
     const notes = el('textarea', { value: f.notes || '', rows: 7, placeholder: f.sorte === 'monstre' ? 'Attaques, capacités, tactique…' : 'Ce qu\'il faut savoir…' });
     notes.addEventListener('input', () => { f.notes = notes.value; sauver(e); });
@@ -1019,7 +1216,36 @@ const App = (() => {
       return;
     }
     if (saisie) return;
+    if (ctrl && ev.key.toLowerCase() === 'z' && ['biblio', 'accueil'].includes(etat.vue)) { ev.preventDefault(); if (ev.shiftKey) refaire(); else annuler(); return; }
+    if (ctrl && ev.key.toLowerCase() === 'y' && ['biblio', 'accueil'].includes(etat.vue)) { ev.preventDefault(); refaire(); return; }
     if (ev.key === 'Delete' && etat.sel && etat.vue === 'biblio') { const e = trouver(etat.sel); if (e) supprimer(e).catch(erreur); }
+  }
+
+  // --- Les sauvegardes automatiques ---
+  async function fenetreSauvegardes() {
+    const liste = el('div', { className: 'liste liste-mj' });
+    const voile = el('div', { className: 'modal-overlay' });
+    const fermer = () => voile.remove();
+    const dateDe = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const remplir = async () => {
+      const s = await api.sauvegardes();
+      liste.replaceChildren(...s.map((x) => el('div', { className: 'ligne' }, ico('history'), el('span', { className: 'ligne-nom' }, dateDe(x.date)), el('small', {}, B.taille(x.taille)),
+        el('button', { className: 'button small', title: 'Ouvre une copie de la campagne telle qu\'elle était (ta campagne d\'aujourd\'hui ne change pas)', onclick: async () => {
+          try { fermer(); ecrire.maintenant(); const d = await api.restaurerSauvegarde(x.fichier); await ouvrir(d); notify('Copie ouverte. Ta campagne d\'aujourd\'hui est intacte, dans la liste des campagnes.', 'success', 6000); } catch (err) { erreur(err); }
+        } }, ico('discard'), 'Ouvrir une copie'))));
+      if (!s.length) liste.append(el('p', { className: 'aide' }, 'Pas encore de sauvegarde.'));
+    };
+    await remplir();
+    voile.append(el('div', { className: 'modal fenetre-mj' },
+      el('header', {}, el('span', { className: 'modal-title' }, 'Sauvegardes de la campagne'), el('button', { className: 'icon-button', title: 'Fermer', onclick: fermer }, ico('close'))),
+      el('div', { className: 'corps-mj' },
+        el('p', { className: 'aide' }, 'Völva sauvegarde la campagne à l\'ouverture (au plus toutes les 6 heures) et à la fin de chaque séance, et garde les 20 dernières. Les fichiers des médias n\'y sont pas : ils sont repris de la campagne.'),
+        liste),
+      el('footer', {},
+        el('button', { className: 'button', onclick: () => api.montrerSauvegardes().catch(erreur) }, ico('folder-opened'), 'Montrer le dossier'),
+        el('button', { className: 'button primary pousse-droite', onclick: async () => { try { ecrire.maintenant(); await new Promise((ok) => setTimeout(ok, 300)); await api.sauvegarder(); await remplir(); notify('Sauvegarde faite.', 'success', 2000); } catch (err) { erreur(err); } } }, ico('save'), 'Sauvegarder maintenant'))));
+    voile.addEventListener('mousedown', (ev) => { if (ev.target === voile) fermer(); });
+    $('#modal-root').append(voile);
   }
 
   const ACCENTS = ['#a78bfa', '#5ad1e6', '#ff7a3d', '#e0a526', '#ff7aa8', '#4ade80', '#f5f5f5'];
@@ -1106,7 +1332,9 @@ const App = (() => {
     });
     for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
     $('#btn-fermer').addEventListener('click', () => fermer());
+    $('#btn-retour').addEventListener('click', () => { if (etat.retour) ouvrir(etat.retour.dossier).catch(erreur); });
     $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
+    $('#btn-sauvegardes').addEventListener('click', () => fenetreSauvegardes().catch(erreur));
     $('#btn-exporter').addEventListener('click', async () => {
       try {
         ecrire.maintenant();

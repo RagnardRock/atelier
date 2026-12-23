@@ -47,6 +47,9 @@ const MAX_BOITES = 40;                    // les joueurs d'une campagne
 const MAX_PROPOSITIONS = 60, MAX_PROPOSITION = 32 * 1024;
 const OUBLI = 400 * 86400e3;              // une campagne sans séance depuis plus d'un an s'efface
 const ID_CAMPAGNE = /^[A-Za-z0-9_-]{16,32}$/;
+// Völva 0.8 : le nom court d'une campagne (https://<relais>/<nom>, au lieu de /p/<id>/).
+const NOM_COURT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
+const NOMS_PRIS = new Set(['p', 'campagne', 'hote', 'sante', 'compagnon', 'saga', 'web', 'r', 'codicons', 'commun', 'favicon.ico', 'robots.txt']);
 const MAX_CORPS_AMI = 64 * 1024;          // une demande d'un ami (POST /action, /rejoindre)
 const MAX_CORPS_HOTE = 48 * 1024 * 1024;  // une réponse de l'hôte (le jeu peut peser lourd)
 const MAX_EN_COURS = 200;                 // requêtes en cours par salle
@@ -123,6 +126,18 @@ function proprietaire(id, secret, creer = false) {
   }
   return egal(c.empreinte, empreinte(secret)) ? c : false;
 }
+// Le nom court demandé, ou nom-2, nom-3… s'il est déjà à une autre campagne de ce relais.
+function nommer(id, c, voulu) {
+  const v = String(voulu || '').toLowerCase();
+  if (!NOM_COURT.test(v) || NOMS_PRIS.has(v)) return;
+  if (c.nom === v) return;
+  const pris = new Set(Object.entries(campagnes).filter(([k]) => k !== id).map(([, x]) => x.nom).filter(Boolean));
+  for (let i = 1; i <= 50; i++) {
+    const n = i === 1 ? v : `${v.slice(0, 36)}-${i}`;
+    if (!pris.has(n)) { c.nom = n; journal('campagne nommée', id, n); return; }
+  }
+}
+const parNom = (nom) => Object.keys(campagnes).find((k) => campagnes[k].nom === nom);
 function poids(id) {
   let n = 0;
   try { for (const f of fs.readdirSync(dossierDe(id))) n += fs.statSync(path.join(dossierDe(id), f)).size; } catch { /* vide */ }
@@ -161,6 +176,7 @@ function ouvrirFlux(req, res, url) {
     if (c === false) return fin(res, 403, 'Cette campagne appartient à un autre MJ sur ce relais.');
     if (!c) return fin(res, 503, 'Le relais ne peut pas garder de nouvelle campagne (plein, ou identifiant invalide).');
     c.vu = Date.now();
+    nommer(idCampagne, c, url.searchParams.get('nom') || '');
     garderCampagnes();
   }
   // Reprendre sa salle après une coupure (même id, même secret), sinon en ouvrir une.
@@ -177,7 +193,7 @@ function ouvrirFlux(req, res, url) {
   clearTimeout(salle.fin);
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   salle.flux = res;
-  envoyer(salle, 'salle', { salle: salle.id, secret: salle.secret });
+  envoyer(salle, 'salle', { salle: salle.id, secret: salle.secret, ...(idCampagne && campagnes[idCampagne]?.nom ? { nom: campagnes[idCampagne].nom } : {}) });
   const ping = setInterval(() => res.write(': ping\n\n'), 20e3);
   ping.unref?.();
   req.on('close', () => {
@@ -237,10 +253,10 @@ async function ami(req, res, url) {
   // Saga 1.38 : le lien d'une campagne sert à chaque séance ; entre deux, il le dit.
   // Saga 1.38.1 : entre deux séances, la page de la partie mène au compagnon (celui d'un PC ou d'un
   // téléphone déjà relié s'ouvre de son cache, hors séance).
-  if (!salle?.flux && m && campagnes[m[1]] && req.method === 'GET' && (!m[2] || m[2] === '/')) { res.writeHead(302, { Location: `/p/${m[1]}/compagnon/`, 'Cache-Control': 'no-store' }); return res.end(); }
+  if (!salle?.flux && m && campagnes[m[1]] && req.method === 'GET' && (!m[2] || m[2] === '/')) { res.writeHead(302, { Location: `${m[2] ? '' : `${m[1]}/`}compagnon/`, 'Cache-Control': 'no-store' }); return res.end(); }
   if (!salle && m && campagnes[m[1]]) return fin(res, 503, 'La séance n\'est pas ouverte : reviens quand ton MJ la lance (le lien reste le même).');
   if (!salle) return fin(res, 404, 'Cette partie n\'existe pas ou est finie.');
-  if (!m[2]) { res.writeHead(301, { Location: `/p/${salle.id}/${url.search}` }); return res.end(); }
+  if (!m[2]) { res.writeHead(301, { Location: `${salle.id}/${url.search}` }); return res.end(); }
   if (!salle.flux) return fin(res, 503, 'L\'hôte s\'est déconnecté, réessaie dans un instant.');
   if (!['GET', 'POST'].includes(req.method)) return fin(res, 405);
   const chemin = m[2] + url.search;
@@ -275,8 +291,16 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
   if (req.method === 'POST' && p === '/hote/reponse') return suite(reponses(req, res, url));
   if (p.startsWith('/p/')) return suite(ami(req, res, url));
   if (p.startsWith('/campagne/')) return suite(coffre(req, res, url));
+  // Völva 0.8 : https://<relais>/<nom> mène à la campagne qui porte ce nom court.
+  const court = req.method === 'GET' && p.match(/^\/([a-z0-9-]{3,40})(\/?)$/);
+  if (court && !NOMS_PRIS.has(court[1])) {
+    const id = parNom(court[1]);
+    if (!id) return fin(res, 404, 'Cette campagne n\'existe pas sur ce relais.');
+    res.writeHead(302, { Location: `${court[2] ? '../' : ''}p/${id}/${url.search}`, 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   if (req.method === 'GET' && p === '/') return fin(res, 200, 'Relais de Saga. Ouvre le lien que ton MJ t\'a donné.');
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 2 }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 3 }));
   return fin(res, 404);
 });
 

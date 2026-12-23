@@ -112,8 +112,8 @@ async function ecrireAtomique(chemin, texte) {
 
 // --- Campagnes ---
 const SOUS_DOSSIERS = ['fiches', 'notes', 'tables', 'medias', 'cartes', 'scenes', 'seances', 'tableaux'];
-// Les fichiers seuls d'une campagne (règles, modèle de fiche, macros).
-const FICHIERS_SEULS = ['regles', 'modeles', 'macros'];
+// Les fichiers seuls d'une campagne (règles, modèle de fiche, macros, suivi : quêtes, factions, calendrier).
+const FICHIERS_SEULS = ['regles', 'modeles', 'macros', 'suivi'];
 const ID = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
 let campagne = null; // le dossier de la campagne ouverte (le seul où l'on écrit)
 
@@ -233,7 +233,11 @@ handle('campagne:ouvrir', async (_e, dossier) => {
   const c = await lireCampagne(full);
   campagne = full;
   claude.setProjet(full);
-  if (!c.meta.bibliotheque) await ajouterRecent(full);
+  if (!c.meta.bibliotheque) {
+    await ajouterRecent(full);
+    // Une sauvegarde au plus toutes les 6 heures, à l'ouverture (sans faire attendre la fenêtre).
+    sauvegarder(full, { siPlusVieilleQue: 6 * 3600 * 1000 }).catch((err) => log('warn', `Sauvegarde : ${err.message}`));
+  }
   return c;
 });
 
@@ -396,7 +400,7 @@ handle('campagne:exporter', async (event) => {
 });
 // Ce qu'un .volva peut contenir : campagne.json, les fichiers seuls, et un niveau dans les sous-dossiers.
 const CHEMIN_PERMIS = new RegExp(`^(campagne\\.json|(${FICHIERS_SEULS.join('|')})\\.json|(${SOUS_DOSSIERS.join('|')})/[^/\\\\:*?"<>|\\x00-\\x1f]+)$`);
-async function importerCampagne(fichier) {
+async function importerCampagne(fichier, { nom = '', mediasDe = '' } = {}) {
   const config = await readConfig();
   const zip = await JSZip.loadAsync(await fs.readFile(fichier));
   const entrees = Object.values(zip.files).filter((f) => !f.dir);
@@ -406,6 +410,7 @@ async function importerCampagne(fichier) {
   const prefixe = racine.name.slice(0, -'campagne.json'.length);
   const meta = JSON.parse(await racine.async('string'));
   if (!meta || typeof meta !== 'object' || meta.bibliotheque) throw new Error('Ce fichier ne contient pas une campagne');
+  if (nom) meta.nom = nom;
   let dossier = path.join(config.dossierCampagnes, nomDeDossier(meta.nom || path.basename(fichier, path.extname(fichier))));
   const base = dossier;
   for (let i = 2; fsSync.existsSync(dossier); i++) dossier = `${base} ${i}`;
@@ -432,11 +437,77 @@ async function importerCampagne(fichier) {
     if (total > 4 * 1024 * 1024 * 1024) throw new Error('Campagne trop grande (plus de 4 Go)');
     await fs.writeFile(path.join(dossier, ...rel.split('/')), octets);
   }
+  // Une sauvegarde n'a pas les médias : on les reprend dans la campagne d'origine.
+  if (mediasDe) {
+    for (const f of await fs.readdir(path.join(mediasDe, 'medias')).catch(() => [])) {
+      if (f === 'medias.json' || f.startsWith('.') || fsSync.existsSync(path.join(dossier, 'medias', f))) continue;
+      await fs.copyFile(path.join(mediasDe, 'medias', f), path.join(dossier, 'medias', f)).catch(() => {});
+    }
+  }
   await ecrireAtomique(fichierCampagne(dossier), JSON.stringify(meta, null, 2));
   await ajouterRecent(dossier);
   if (ignores.length) log('info', `Import de campagne : fichiers ignorés : ${ignores.slice(0, 20).join(', ')}`);
   return dossier;
 }
+// --- Les sauvegardes automatiques ---
+// Un .volva sans les fichiers des médias (gros, et rarement modifiés ; medias.json y est) dans
+// <données>/sauvegardes/<id de la campagne>/. À l'ouverture (au plus toutes les 6 h), à la fin d'une
+// séance, et à la demande. On garde les 20 dernières.
+const GARDER_SAUVEGARDES = 20;
+const dossierSauvegardes = (id) => path.join(app.getPath('userData'), 'sauvegardes', String(id).replace(/[^A-Za-z0-9_-]/g, '_'));
+async function listeSauvegardes(id) {
+  const d = dossierSauvegardes(id);
+  const out = [];
+  for (const f of await fs.readdir(d).catch(() => [])) {
+    if (!f.endsWith('.volva')) continue;
+    const st = await fs.stat(path.join(d, f)).catch(() => null);
+    if (st) out.push({ fichier: f, date: st.mtimeMs, taille: st.size });
+  }
+  return out.sort((a, b) => b.date - a.date);
+}
+async function sauvegarder(dossier, { siPlusVieilleQue = 0 } = {}) {
+  const meta = await lireJson(fichierCampagne(dossier));
+  if (!meta?.id || meta.bibliotheque) return null;
+  const liste = await listeSauvegardes(meta.id);
+  if (siPlusVieilleQue && liste[0] && Date.now() - liste[0].date < siPlusVieilleQue) return null;
+  const zip = new JSZip();
+  for (const f of await fichiersDe(dossier)) {
+    if (f.startsWith('medias/') && f !== 'medias/medias.json') continue;
+    zip.file(f, await fs.readFile(path.join(dossier, f)));
+  }
+  const octets = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } });
+  const d = dossierSauvegardes(meta.id);
+  await fs.mkdir(d, { recursive: true });
+  const nom = `${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.volva`;
+  await ecrireAtomique(path.join(d, nom), octets);
+  for (const vieille of (await listeSauvegardes(meta.id)).slice(GARDER_SAUVEGARDES)) await fs.rm(path.join(d, vieille.fichier), { force: true });
+  return { fichier: nom, taille: octets.length };
+}
+handle('sauvegardes:liste', async () => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  return listeSauvegardes(meta.id || '');
+});
+handle('sauvegardes:faire', async () => { exigerCampagne(); return sauvegarder(campagne); });
+// Restaurer = une COPIE de la campagne telle qu'elle était (la campagne d'aujourd'hui ne bouge pas).
+handle('sauvegardes:restaurer', async (_e, fichier) => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  const nom = path.basename(String(fichier));
+  const p = path.join(dossierSauvegardes(meta.id || ''), nom);
+  if (!nom.endsWith('.volva') || !fsSync.existsSync(p)) throw new Error('Sauvegarde introuvable');
+  const quand = new Date((await fs.stat(p)).mtimeMs);
+  const date = `${String(quand.getDate()).padStart(2, '0')}-${String(quand.getMonth() + 1).padStart(2, '0')} ${String(quand.getHours()).padStart(2, '0')}h${String(quand.getMinutes()).padStart(2, '0')}`;
+  return importerCampagne(p, { nom: `${meta.nom || 'Campagne'} (sauvegarde du ${date})`, mediasDe: campagne });
+});
+handle('sauvegardes:montrer', async () => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  const d = dossierSauvegardes(meta.id || '');
+  await fs.mkdir(d, { recursive: true });
+  await shell.openPath(d);
+});
+
 handle('campagne:importer', async (event) => {
   const r = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
     title: 'Importer une campagne (.volva)', properties: ['openFile'], filters: [{ name: 'Campagne Völva', extensions: ['volva', 'zip'] }],
@@ -532,6 +603,26 @@ handle('seance:relais', async () => {
   const meta = await lireJson(fichierCampagne(campagne), {});
   return seance.relais.ouvrir({ adresse: config.relaisAdresse, cle: config.relaisCle, secretCampagne: await secretSalle(meta.id) });
 });
+// Völva 0.8 : le coffre de la campagne sur le relais (les joueurs entre deux séances, coffre.js).
+const coffre = require('./coffre').creer({ log, donnees: () => app.getPath('userData') });
+async function campagneRelais() {
+  const config = await readConfig();
+  if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne l\'adresse de ton relais dans les Réglages de Völva.');
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  return { base: require('./relais-client').creer().normaliser(config.relaisAdresse), campagne: { id: meta.id, secret: await secretSalle(meta.id) } };
+}
+// { id (la campagne sur le relais), boites: { joueur: { boite, cle } } } : envoyées à chaque joueur en séance.
+handle('coffre:boites', async (_e, joueurs) => {
+  exigerCampagne();
+  const meta = await lireJson(fichierCampagne(campagne), {});
+  return { id: meta.id, boites: coffre.boites(meta.id, Array.isArray(joueurs) ? joueurs.map(String).slice(0, 60) : []) };
+});
+handle('coffre:deposer', async (_e, copies) => {
+  exigerCampagne();
+  const liste = (Array.isArray(copies) ? copies : []).slice(0, 40).filter((x) => x && typeof x.json === 'string' && x.json.length < 8e6).map((x) => ({ joueur: String(x.joueur), nom: String(x.nom || '').slice(0, 40), json: x.json }));
+  return coffre.deposer({ ...(await campagneRelais()), copies: liste });
+});
+handle('coffre:relever', async () => { exigerCampagne(); return coffre.relever(await campagneRelais()); });
 handle('seance:fermer', async () => seance.fermer());
 handle('presse-papiers:ecrire', async (_e, texte) => clipboard.writeText(String(texte).slice(0, 2000)));
 handle('seance:etat', async () => seance.etat());

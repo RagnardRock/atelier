@@ -164,3 +164,26 @@ test('Völva : fiche en HTML (CSS nettoyé, valeurs)', () => {
   const v = H.valeurs({ nom: 'Ysolde', caracs: [{ cle: 'dex', valeur: 16, mod: 3 }], calculees: [{ cle: 'mod_dex', valeur: 3 }], champs: [{ cle: 'or', type: 'nombre', valeur: 12, max: null }] });
   assert.equal(H.remplir('{{nom}} {{mod_dex}} {{or}} {{rien}}', v), 'Ysolde +3 12 ');
 });
+
+test('Völva : le suivi de campagne (quêtes, factions, calendrier) et ce qu\'en voit un joueur', () => {
+  const { Suivi: S } = charger('jdr/renderer', ['suivi.js']);
+  const s = S.norm({
+    quetes: [{ nom: 'Le sceau brisé', etat: 'bidule', visible: 'tous', objectifs: [{ texte: 'Trouver la clé', fait: true }, { texte: 'Le traître', visible: 'mj' }] }, { nom: 'Secret', visible: 'mj' }],
+    factions: [{ nom: 'Garde', attitude: 7, visible: 'tous' }],
+    calendrier: { date: { a: 1203, m: 2, j: 40 }, evenements: [{ a: 1203, m: 3, j: 1, texte: 'Foire', visible: 'tous' }, { a: 1203, m: 1, j: 2, texte: 'Avant', visible: 'tous' }, { texte: '' }] },
+  });
+  assert.equal(s.quetes[0].etat, 'cours');
+  assert.equal(s.factions[0].attitude, 2);
+  assert.deepEqual({ ...s.calendrier.date }, { a: 1203, m: 2, j: 28 });
+  assert.equal(s.calendrier.evenements.length, 2);
+  assert.equal(S.dateTexte(s.calendrier.date, s.calendrier), '28 février 1203');
+  // Avancer passe les mois et les années, reculer aussi.
+  assert.deepEqual({ ...S.avancer({ a: 1203, m: 12, j: 30 }, 3, s.calendrier) }, { a: 1204, m: 1, j: 2 });
+  assert.deepEqual({ ...S.avancer({ a: 1203, m: 3, j: 1 }, -1, s.calendrier) }, { a: 1203, m: 2, j: 28 });
+  assert.equal(S.ecart(s.calendrier.date, { a: 1203, m: 3, j: 1 }, s.calendrier), 1);
+  const j = S.pourJoueur(s);
+  assert.deepEqual([...j.quetes.map((q) => q.nom)], ['Le sceau brisé']);
+  assert.deepEqual([...j.quetes[0].objectifs.map((o) => o.texte)], ['Trouver la clé']);
+  assert.equal(j.factions[0].etiquette, 'Alliée');
+  assert.deepEqual([...j.evenements.map((e) => [e.texte, e.passe, e.dans])].map((x) => [...x]), [['Avant', true, -57], ['Foire', false, 1]]);
+});

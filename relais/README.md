@@ -95,7 +95,7 @@ son téléphone une copie de sa fiche et de ses documents, et peut proposer des 
    - avec le service fourni (`DynamicUser=yes`) : ajouter `StateDirectory=saga-relais` et
      `Environment=DONNEES=/var/lib/saga-relais` (voir `saga-relais.service`), puis `sudo systemctl daemon-reload`.
 3. `sudo systemctl restart saga-relais`.
-4. Vérifier : `/sante` répond avec `"version":2`. Sans cela, Saga prévient que le relais n'est pas à jour
+4. Vérifier : `/sante` répond avec `"version":3` (2 avant les liens courts de Völva 0.8). Sans cela, Saga prévient que le relais n'est pas à jour
    et ouvre une salle ordinaire (un nouveau lien à chaque séance).
 
 ## Avec nginx
@@ -115,6 +115,16 @@ server {
     }
 }
 ```
+
+## Les liens courts (Völva 0.8)
+
+Une campagne de Völva demande un nom court tiré de son nom (« La crypte de Brumeval » →
+`la-crypte-de-brumeval`). Ses joueurs ouvrent alors `https://relais…/la-crypte-de-brumeval`, qui mène à
+`/p/<campagne>/`. Si le nom est déjà pris par une autre campagne du relais, elle reçoit `…-2`, `…-3`.
+L'ancien lien `/p/<campagne>/` marche toujours.
+
+Un même relais peut répondre sous plusieurs adresses (une ligne `server_name` avec les deux noms, et
+`certbot --nginx -d` pour chacun) : Saga et Völva peuvent garder chacun la leur.
 
 ## Comment ça marche
 

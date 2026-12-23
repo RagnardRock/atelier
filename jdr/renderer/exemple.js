@@ -46,7 +46,20 @@ const Exemple = (() => {
       ] },
     ];
     const seances = [{ nom: 'Séance 1 : Brumeval', notes: 'Arrivée au village, rencontre avec Mère Ysolde, première descente dans la crypte.' }];
-    return { fiches, notes, tables, macros, seances };
+    // Le suivi : une quête, une piste, deux factions, le calendrier du monde.
+    const suivi = {
+      quetes: [
+        { nom: 'Le mal sous la chapelle', etat: 'cours', visible: 'tous', texte: 'Mère Ysolde demande au groupe de chasser ce qui hante la crypte. Récompense : 50 po et la gratitude du village.',
+          objectifs: [{ texte: 'Trouver l\'entrée de la crypte', fait: true }, { texte: 'Ouvrir la grille du niveau 2' }, { texte: 'Mère Ysolde ment : découvrir pourquoi', visible: 'mj' }] },
+        { nom: 'La lettre scellée', etat: 'piste', visible: 'mj', texte: 'Qui a écrit la lettre qui a fait venir le groupe ? [[Accroche]]' },
+      ],
+      factions: [
+        { nom: 'Le village de Brumeval', attitude: 1, visible: 'tous', texte: 'Inquiet, accueillant tant que le groupe paie ses chopes.' },
+        { nom: 'Les gardiens du sceau', attitude: -1, visible: 'mj', texte: 'Ceux qui ont scellé la crypte. Ils ne veulent pas qu\'on l\'ouvre.' },
+      ],
+      calendrier: { date: { a: 1203, m: 10, j: 28 }, evenements: [{ a: 1203, m: 10, j: 31, texte: 'Nuit des morts : la crypte s\'éveille', visible: 'mj' }, { a: 1203, m: 11, j: 2, texte: 'Foire d\'automne à Brumeval', visible: 'tous' }] },
+    };
+    return { fiches, notes, tables, macros, seances, suivi };
   }
   return { contenu };
 })();

@@ -49,7 +49,7 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
     const s = session;
     if (!s || typeof q?.rid !== 'string' || !/^\/[^\s]*$/.test(String(q.chemin || ''))) return;
     const corps = q.corps ? Buffer.from(q.corps, 'base64') : null;
-    const entetes = { ...(q.entetes || {}), 'x-relais': s.secretLocal, 'x-relais-ip': String(q.ip || '').slice(0, 64), 'x-relais-racine': `/p/${s.salle}` };
+    const entetes = { ...(q.entetes || {}), 'x-relais': s.secretLocal, 'x-relais-ip': String(q.ip || '').slice(0, 64), 'x-relais-racine': `${new URL(s.base).pathname.replace(/\/+$/, '')}/p/${s.salle}` };
     if (corps) entetes['content-length'] = String(corps.length);
     const req = http.request({ host: '127.0.0.1', port: s.port, method: q.methode === 'POST' ? 'POST' : 'GET', path: q.chemin, headers: entetes }, (res) => {
       const entetes = {};
@@ -67,7 +67,7 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
   // Le flux du relais (server-sent events), lu à la main.
   async function ecouter(s, premier) {
     // Saga 1.38 : une campagne revient toujours dans SA salle (le même lien à chaque séance).
-    const camp = s.campagne ? `&campagne=${encodeURIComponent(s.campagne.id)}&cs=${encodeURIComponent(s.campagne.secret)}` : '';
+    const camp = s.campagne ? `&campagne=${encodeURIComponent(s.campagne.id)}&cs=${encodeURIComponent(s.campagne.secret)}${s.campagne.nom ? `&nom=${encodeURIComponent(s.campagne.nom)}` : ''}` : '';
     const url = `${s.base}/hote/ouvrir?cle=${encodeURIComponent(s.cle)}${camp}${s.salle ? `&salle=${encodeURIComponent(s.salle)}&secret=${encodeURIComponent(s.secret)}` : ''}`;
     s.controle = new AbortController();
     const r = await fetch(url, { headers: { Accept: 'text/event-stream' }, signal: s.controle.signal });
@@ -98,8 +98,8 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
         if (sorte === 'salle') {
           // Revenu trop tard : le relais a donné une nouvelle salle, donc un nouveau lien.
           const change = s.salle && s.salle !== d.salle;
-          s.salle = d.salle; s.secret = d.secret;
-          if (change) lienChange(`${s.base}/p/${s.salle}/`);
+          s.salle = d.salle; s.secret = d.secret; s.nom = typeof d.nom === 'string' && /^[a-z0-9-]{3,40}$/.test(d.nom) ? d.nom : '';
+          if (change) lienChange(lienDe(s));
           premier?.(); premier = null;
         }
         else if (sorte === 'requete') rejouer(d);
@@ -127,15 +127,19 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
     }
   }
 
+  // Le lien court (https://<relais>/<nom>) si le relais l'a donné, sinon /p/<salle>/.
+  const lienDe = (s) => (s.nom && s.campagne && s.salle === s.campagne.id ? `${s.base}/${s.nom}` : `${s.base}/p/${s.salle}/`);
+  // « Les Brumes de l'Ouest » → les-brumes-de-l-ouest
+  const nomCourt = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
   function ouvrir({ adresse, cle = '', port, secretLocal, campagne = null }) {
     fermer();
     const base = normaliser(adresse);
-    const camp = campagne && /^[A-Za-z0-9_-]{16,32}$/.test(String(campagne.id || '')) && String(campagne.secret || '').length >= 20 ? { id: campagne.id, secret: campagne.secret } : null;
+    const camp = campagne && /^[A-Za-z0-9_-]{16,32}$/.test(String(campagne.id || '')) && String(campagne.secret || '').length >= 20 ? { id: campagne.id, secret: campagne.secret, nom: nomCourt(campagne.nom).length >= 3 ? nomCourt(campagne.nom) : '' } : null;
     const s = { base, cle: String(cle || ''), port, secretLocal, campagne: camp, salle: '', secret: '', controle: null, envois: [], minuterie: null, actives: new Map(), arret: false };
     session = s;
     return new Promise((resoudre, rejeter) => {
       const delai = setTimeout(() => { if (!s.salle) { fermer(); rejeter(new Error('Le relais ne répond pas.')); } }, 12000);
-      tenir(s, () => { clearTimeout(delai); log('INFO', `Relais : salle ${s.salle} ouverte sur ${base}`); resoudre({ lien: `${base}/p/${s.salle}/`, fixe: Boolean(s.campagne) && s.salle === s.campagne.id }); },
+      tenir(s, () => { clearTimeout(delai); log('INFO', `Relais : salle ${s.salle} ouverte sur ${base}`); resoudre({ lien: lienDe(s), fixe: Boolean(s.campagne) && s.salle === s.campagne.id }); },
         (err) => { clearTimeout(delai); if (session === s) session = null; rejeter(err); });
     });
   }
@@ -148,7 +152,7 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
     s.controle?.abort();
     for (const r of s.actives.values()) r.destroy();
   }
-  return { ouvrir, fermer, normaliser, get ouverte() { return Boolean(session?.salle); }, get base() { return session?.base || ''; } };
+  return { nomCourt, ouvrir, fermer, normaliser, get ouverte() { return Boolean(session?.salle); }, get base() { return session?.base || ''; } };
 }
 
 module.exports = { creer };

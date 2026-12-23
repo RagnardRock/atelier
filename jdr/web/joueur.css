@@ -42,13 +42,40 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 .cadre-question input { width: 100px; }
 #notifs { position: fixed; z-index: 50; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 6px; }
 #notifs .notification { position: static; animation: pop .2s ease-out; }
+/* La poignée du tiroir : seulement sur téléphone. */
+.poignee { display: none; }
 @media (max-width: 760px) {
+  /* Völva 0.8 : sur téléphone, la carte prend la place ; le panneau est un tiroir (replié, moitié, plein). */
+  html, body { height: 100dvh; }
+  #tete { height: 48px; gap: 6px; padding: 0 6px 0 10px; }
+  .marque { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .marque img { flex-shrink: 0; }
+  #statut-texte { display: none; }
   #table { flex-direction: column; padding: 4px; gap: 4px; }
-  #zone-carte { min-height: 52vh; }
-  #panneau { width: auto; flex: 1; }
+  #zone-carte { flex: 1; min-height: 0; }
+  #panneau { width: auto; flex: 0 0 auto; height: 52dvh; transition: height .22s ease; }
+  body[data-tiroir=replie] #panneau { height: 58px; }
+  body[data-tiroir=plein] #panneau { height: calc(100dvh - 60px); }
+  body[data-tiroir=replie] #panneau > .onglet { display: none; }
+  body.sans-carte #zone-carte { flex: 0 0 auto; }
+  body.sans-carte #sans-scene { position: relative; inset: auto; flex: 0; padding: 10px 14px; gap: 2px; }
+  body.sans-carte #sans-scene > .codicon { font-size: 22px; }
+  body.sans-carte #sans-scene h2 { font-size: 16px; }
+  body.sans-carte #sans-scene .aide { margin: 0; font-size: 12.5px; }
+  body.sans-carte #panneau { flex: 1; height: auto; }
+  body.sans-carte .poignee { display: none; }
+  .poignee { display: flex; justify-content: center; align-items: center; height: 16px; flex-shrink: 0; border: 0; background: transparent; cursor: grab; touch-action: none; }
+  .poignee::before { content: ''; width: 42px; height: 4px; border-radius: 4px; background: var(--muted); opacity: .6; }
+  .onglets button { height: 40px; }
   .onglets button span { display: none; }
   #scene-nom { display: none; }
   .caracs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .des .de { min-width: 44px; height: 40px; }
+  .composeur-des .reglages-des .icon-button { width: 36px; height: 36px; }
+  #message { height: 40px; font-size: 16px; }
+  .barre-outils.flottante .icon-button { width: 40px; height: 40px; }
+  #notifs { left: 8px; right: 8px; bottom: 70px; }
+  .cadre-document { height: 100%; }
 }
 
 /* --- Tableaux blancs du joueur --- */
@@ -66,7 +93,9 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 #tb-barre .barre-outils { flex-wrap: wrap; border: 1px solid var(--plate-border); border-radius: 10px; background: var(--plate); }
 @media (max-width: 760px) {
   .bascule button span, #tb-ajouter span { display: none; }
-  #zone-tableaux { min-height: 60vh; }
+  #zone-tableaux { flex: 1; min-height: 0; }
+  body.mode-tableaux #panneau { flex: 0 0 auto; height: 58px; }
+  body.mode-tableaux #panneau > .onglet, body.mode-tableaux .poignee { display: none; }
   .tb-tete .spacer { display: none; }
 }
 
@@ -75,3 +104,25 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 .cadre-question.large { width: min(640px, 100%); }
 .code-style { width: 100%; min-height: 260px; margin-top: 8px; font-family: var(--mono-font, ui-monospace, monospace); font-size: 12.5px; line-height: 1.5; tab-size: 2; }
 .pied-fiche { display: flex; justify-content: flex-end; padding: 4px 10px 12px; }
+
+/* Völva 0.8 : l'onglet Campagne (quêtes, factions, date du monde) */
+.date-monde-joueur { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(167,139,250,.08); border: 1px solid var(--border); font-size: 15px; }
+.date-monde-joueur .codicon { color: var(--accent); }
+.quetes-joueur { display: flex; flex-direction: column; gap: 6px; }
+.quete-joueur { border: 1px solid var(--border); border-left: 3px solid var(--etat, var(--accent)); border-radius: 10px; padding: 6px 10px; background: rgba(255,255,255,.03); }
+.quete-joueur.etat-cours { --etat: #a78bfa; } .quete-joueur.etat-piste { --etat: #fbbf24; } .quete-joueur.etat-finie { --etat: #4ade80; } .quete-joueur.etat-echec { --etat: #f87171; }
+.quete-joueur summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+.quete-joueur summary::-webkit-details-marker { display: none; }
+.quete-joueur summary b { flex: 1; }
+.quete-joueur summary small { color: var(--etat); }
+.pastille-etat { width: 8px; height: 8px; border-radius: 50%; background: var(--etat); }
+.objectifs-joueur { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 2px; }
+.objectifs-joueur .objectif { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.objectifs-joueur .objectif.fait { color: var(--muted); text-decoration: line-through; }
+.objectifs-joueur .objectif.fait .codicon { color: #4ade80; text-decoration: none; }
+.faction-joueur { padding: 6px 10px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 6px; }
+.faction-joueur small { margin-left: 8px; font-weight: 600; }
+.faction-joueur.att-2 small { color: #f87171; } .faction-joueur.att-1 small { color: #fb923c; } .faction-joueur.att0 small { color: #a1a1aa; } .faction-joueur.att1 small { color: #4ade80; } .faction-joueur.att2 small { color: #38bdf8; }
+.faction-joueur p { margin: 4px 0 0; }
+.evenement-joueur { display: flex; flex-direction: column; padding: 4px 2px; border-bottom: 1px solid var(--border); }
+.evenement-joueur small { color: var(--muted); }

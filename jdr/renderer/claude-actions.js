@@ -83,6 +83,7 @@
           `Séances : ${c.seances.map((s) => `${s.nom} (seances:${s.id}, ${s.date || 'sans date'}, ${s.etat}, scènes ${s.scenes.map(sc).join(' / ') || '—'})`).join(' ; ') || '—'}.`,
           `Cartes : ${c.cartes.map((x) => `${x.nom} (cartes:${x.id})`).join(', ') || '—'}.`,
           `Tableaux : ${c.tableaux.map((t) => `${t.nom} (tableaux:${t.id}${t.proprietaire ? `, de ${Seance.nomJoueur(t.proprietaire)}` : ''})`).join(', ') || '—'}.`,
+          `Suivi : nous sommes le ${Suivi.dateTexte(c.suivi.calendrier.date, c.suivi.calendrier)} ; quêtes ${c.suivi.quetes.map((q) => `${q.nom} (${Suivi.ETIQUETTE[q.etat]}, ${q.visible}${q.objectifs.length ? `, ${q.objectifs.filter((o) => o.fait).length}/${q.objectifs.length} objectifs` : ''})`).join(' ; ') || '—'} ; factions ${c.suivi.factions.map((f) => `${f.nom} (${Suivi.ATTITUDE[f.attitude]})`).join(', ') || '—'} ; événements à venir ${c.suivi.calendrier.evenements.filter((e) => Suivi.comparer(e, c.suivi.calendrier.date) >= 0).map((e) => `${Suivi.dateTexte(e, c.suivi.calendrier)} : ${e.texte}`).join(' ; ') || '—'}.`,
           `Équipe : ${(c.meta.equipe || []).map((x) => `${x.nom}${x.fiche ? ` joue ${c.fiches.find((f) => f.id === x.fiche)?.nom || '?'}` : ''}`).join(', ') || '—'}.`,
           `À l'écran : section ${App.etat.vue}${App.etat.sel ? `, élément ${App.etat.sel}` : ''}${Seance.enCours ? ' — une séance est en cours' : ''}.`,
         ].join('\n');
@@ -143,7 +144,7 @@
 
     creer_fiche: {
       icone: 'person-add', libelle: (a) => `Crée la fiche « ${a.nom} »`,
-      description: 'Crée une fiche (pj, pnj, monstre ou objet). champs : tout ce qu\'une fiche peut avoir — resume, notes, carac { for, dex, con, int, sag, cha, et celles des règles }, pv, pv_max, ca, vitesse, niveau, classe, joueur (PJ), role (PNJ), fp et nombre (monstre), valeurs { cle: valeur } pour les champs du modèle, tags, image (fichier d\'un média), visible (mj | tous).',
+      description: 'Crée une fiche (pj, pnj, monstre ou objet). champs : tout ce qu\'une fiche peut avoir — resume, notes, carac { for, dex, con, int, sag, cha, et celles des règles }, pv, pv_max, ca, vitesse, niveau, classe, joueur (PJ), role (PNJ), fp et nombre (monstre), valeurs { cle: valeur } pour les champs du modèle, tags, image (fichier d\'un média), visible (mj | tous). Objet : prix, poids, jet (dégâts, « 1d8 + @mod_for »). PJ/PNJ/monstre : inventaire [{ ref (id d\'une fiche objet), nom, quantite, equipe }], or, capacites [{ ref (id d\'une note ou fiche), nom, sorte (sort|aptitude|pouvoir|autre), jet, max (utilisations, 0 = illimité), restant, recharge (court|long|"") }].',
       schema: { type: 'object', properties: { sorte: { type: 'string', enum: SORTES_FICHES }, nom: { type: 'string' }, dossier: { type: 'string' }, champs: { type: 'object' } }, required: ['sorte', 'nom'] },
       faire: async (a) => {
         if (!SORTES_FICHES.includes(a.sorte)) throw new Error('sorte : pj, pnj, monstre ou objet.');
@@ -320,6 +321,32 @@
         ctx().sauverObjet('tableaux', t);
         VueTableaux.ouvrir(t.id); App.etat.vue = 'tableaux'; ctx().rafraichir();
         return `Sur « ${t.nom} » (tableaux:${t.id}) : ${poses.length} carte(s), ${liens} lien(s).`;
+      },
+    },
+    suivi: {
+      icone: 'checklist', libelle: () => 'Met à jour le suivi de la campagne',
+      description: 'Le suivi (section Suivi) : quetes [{ nom, etat (cours|piste|finie|echec), texte, objectifs [{ texte, fait, visible }], visible (mj|tous) }] ajoutées, ou modifiées si une quête porte déjà ce nom ; factions [{ nom, attitude (-2 hostile … 2 alliée), texte, visible }] de même ; evenements [{ a, m, j, texte, visible }] ajoutés au calendrier ; date { a, m, j } la date du monde ; avancer (un nombre de jours). Les joueurs voient ce qui est visible « tous ».',
+      schema: { type: 'object', properties: { quetes: { type: 'array' }, factions: { type: 'array' }, evenements: { type: 'array' }, date: { type: 'object' }, avancer: { type: 'number' } } },
+      faire: (a) => {
+        const s = camp().suivi;
+        const fusion = (liste, nouveaux, cle) => {
+          for (const n of nouveaux || []) {
+            const x = liste.find((y) => y.nom.toLowerCase() === String(n?.nom || '').toLowerCase());
+            const propre = Suivi.norm({ [cle]: [{ ...(x || {}), ...n }] })[cle][0];
+            if (x) Object.assign(x, { ...propre, id: x.id }); else liste.push({ ...propre, id: B.uid(propre.nom, new Set(liste.map((y) => y.id))) });
+          }
+        };
+        fusion(s.quetes, a.quetes, 'quetes');
+        fusion(s.factions, a.factions, 'factions');
+        const cal = s.calendrier;
+        for (const e of a.evenements || []) if (e?.texte) cal.evenements.push({ id: B.uid(`ev ${e.texte}`.slice(0, 30), new Set(cal.evenements.map((y) => y.id))), ...Suivi.normDate(e, cal.mois), texte: String(e.texte).slice(0, 300), visible: e.visible === 'tous' ? 'tous' : 'mj' });
+        cal.evenements.sort(Suivi.comparer);
+        if (a.date) cal.date = Suivi.normDate(a.date, cal.mois);
+        if (a.avancer) cal.date = Suivi.avancer(cal.date, a.avancer, cal);
+        ctx().sauverFichier('suivi');
+        Seance.suiviChange?.();
+        App.etat.vue = 'suivi'; ctx().rafraichir();
+        return `Suivi à jour : ${s.quetes.length} quête(s), ${s.factions.length} faction(s), nous sommes le ${Suivi.dateTexte(cal.date, cal)}.`;
       },
     },
     supprimer: {

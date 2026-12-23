@@ -260,3 +260,34 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 button.carac:hover { border-color: var(--accent); }
 button.carac b { color: var(--text-strong); font-size: 14px; }
 .fiche-hote { display: block; }
+
+/* Völva 0.8 : les dés qui roulent à l'écran (les dés de Saga, des-3d.js) */
+.piste-des { position: fixed; z-index: 45; left: 0; right: 0; margin: 0 auto; top: 14%; width: min(560px, calc(100vw - 24px)); height: min(320px, 46vh); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; background: radial-gradient(ellipse at 50% 40%, rgba(46, 40, 72, .82), rgba(14, 14, 22, .9)); box-shadow: 0 24px 60px rgba(0,0,0,.55); backdrop-filter: blur(10px); cursor: pointer; animation: pop .2s ease-out; }
+.piste-des[hidden] { display: none; }
+.piste-des.sort { opacity: 0; transition: opacity .2s; }
+.piste-toile { position: absolute; inset: 0; width: 100%; height: 100%; }
+.piste-titre { position: absolute; left: 16px; right: 16px; top: 12px; display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 13px; pointer-events: none; }
+.piste-titre b { color: var(--text-strong); }
+.piste-titre small { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; }
+.piste-total { position: absolute; right: 18px; top: 6px; font-size: 34px; font-weight: 800; color: #fff; opacity: 0; transform: scale(.6); transition: opacity .2s, transform .25s cubic-bezier(.3,1.6,.5,1); pointer-events: none; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+.piste-des.fini .piste-total { opacity: 1; transform: scale(1); }
+.piste-des.max .piste-total { color: #bbf7d0; text-shadow: 0 0 18px rgba(74,222,128,.8); }
+.piste-des.min .piste-total { color: #fecaca; text-shadow: 0 0 18px rgba(248,113,113,.8); }
+.piste-des.fini .piste-titre small { margin-right: 70px; }
+
+/* Le lanceur de dés */
+.composeur-des { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 0; }
+.composeur-des .des { padding: 0; }
+.composeur-des .de { position: relative; }
+.composeur-des .de.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--text-strong); }
+.composeur-des .de .nb { margin-right: 2px; color: var(--accent); }
+.reglages-des { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.reglages-des .bonus { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: 8px; }
+.reglages-des .bonus span { min-width: 30px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.composeur-des .puce { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: rgba(255,255,255,.04); color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
+.composeur-des .puce.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 25%, transparent); color: var(--text-strong); }
+.lancer-des { justify-content: center; }
+.recents-des { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.recents-des small, .aide-des { color: var(--muted); font-size: 11.5px; }
+.rangee-cases { display: flex; flex-wrap: wrap; gap: 0 12px; }
+@media (max-width: 760px) { .piste-des { top: 8%; height: 38vh; } .composeur-des .puce { height: 34px; } }

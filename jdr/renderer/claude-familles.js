@@ -12,7 +12,7 @@ ClaudePanneau.familles({
     actions: ['creer_macro', 'modifier_macro', 'modifier_regles'],
   },
   preparation: {
-    libelle: 'Préparer des séances et poser des cartes sur les tableaux',
-    actions: ['creer_seance', 'modifier_seance', 'tableau'],
+    libelle: 'Préparer des séances, poser des cartes sur les tableaux, tenir le suivi',
+    actions: ['creer_seance', 'modifier_seance', 'tableau', 'suivi'],
   },
 });
