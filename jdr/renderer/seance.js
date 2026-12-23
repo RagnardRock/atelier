@@ -835,7 +835,13 @@ const Seance = (() => {
   async function copier(t) { await api.copier(t); notify('Lien copié : envoie-le à tes joueurs (Discord…).', 'success', 3000); }
   function lireNote(n) {
     const corps = el('div', { className: 'markdown note-lue' });
-    corps.innerHTML = Biblio.markdown(n.texte);
+    corps.innerHTML = Biblio.markdown(n.texte, Biblio.lienVers(Biblio.elements(camp())));
+    // Un lien vers une autre note l'ouvre à son tour.
+    corps.addEventListener('click', (ev) => {
+      const cle = ev.target.closest('.lien-interne[data-cle]')?.dataset.cle || '';
+      const autre = cle.startsWith('notes:') && camp().notes.find((x) => `notes:${x.id}` === cle);
+      if (autre) lireNote(autre);
+    });
     Dialogs.form({ title: n.nom, okLabel: 'Fermer', width: 620, fields: [{ type: 'element', element: corps }] });
   }
 

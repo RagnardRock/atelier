@@ -8,6 +8,7 @@
   <title>Völva</title>
   <link rel="stylesheet" href="../node_modules/@vscode/codicons/dist/codicon.css">
   <link rel="stylesheet" href="../commun/socle.css">
+  <link rel="stylesheet" href="../commun/claude-panneau.css">
   <link rel="stylesheet" href="partage.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -17,7 +18,7 @@
     <span id="camp-titre" hidden></span>
     <label id="recherche-cadre" hidden title="Chercher dans la bibliothèque (Ctrl+K)">
       <i class="codicon codicon-search"></i>
-      <input id="recherche" type="search" placeholder="Chercher une fiche, une note, une musique…" aria-label="Chercher dans la bibliothèque">
+      <input id="recherche" type="search" placeholder="Chercher un nom, un mot dans les textes, #tag…" aria-label="Chercher dans la bibliothèque">
       <kbd>Ctrl+K</kbd>
     </label>
     <div class="title-actions">
@@ -35,7 +36,9 @@
     <div class="welcome-actions">
       <button id="accueil-nouvelle" class="button primary"><i class="codicon codicon-add"></i> Nouvelle campagne</button>
       <button id="accueil-ouvrir" class="button"><i class="codicon codicon-folder-opened"></i> Ouvrir un dossier</button>
+      <button id="accueil-importer" class="button" title="Une campagne exportée (.volva) par toi ou un autre MJ"><i class="codicon codicon-cloud-download"></i> Importer une campagne</button>
       <button id="accueil-exemple" class="button"><i class="codicon codicon-book"></i> Campagne d'exemple</button>
+      <button id="accueil-mj" class="button" title="Ce qui sert à toutes tes campagnes : PNJ récurrents, monstres, tables, musiques…"><i class="codicon codicon-library"></i> Ma bibliothèque du MJ</button>
     </div>
     <h2 id="campagnes-titre" hidden>Campagnes</h2>
     <div id="campagnes"></div>
@@ -55,6 +58,7 @@
       <button data-vue="macros" class="section"><i class="codicon codicon-symbol-event"></i>Macros</button>
       <button data-vue="joueurs" class="section"><i class="codicon codicon-organization"></i>Joueurs</button>
       <span class="spacer"></span>
+      <button id="btn-exporter" class="section discret" title="Toute la campagne dans un seul fichier .volva, pour la garder ou l'envoyer à un autre MJ"><i class="codicon codicon-package"></i>Exporter</button>
       <button id="btn-dossier" class="section discret" title="Ouvrir le dossier de la campagne dans l'explorateur"><i class="codicon codicon-folder-opened"></i>Dossier</button>
       <button id="btn-fermer" class="section discret" title="Revenir à la liste des campagnes"><i class="codicon codicon-arrow-left"></i>Campagnes</button>
     </nav>
@@ -70,6 +74,7 @@
         <div id="barre">
           <div id="filtres" class="puces"></div>
           <span class="spacer"></span>
+          <button id="btn-mj" class="button small" title="Prendre des éléments dans ta bibliothèque du MJ (commune à tes campagnes)"><i class="codicon codicon-library"></i> Bibliothèque du MJ</button>
           <button id="btn-ajouter" class="button small primary"><i class="codicon codicon-add"></i> Ajouter</button>
         </div>
         <div id="grille" class="defile"></div>
@@ -110,7 +115,12 @@
   <script src="hub-seances.js"></script>
   <script src="hub-joueurs.js"></script>
   <script src="seance.js"></script>
+  <script src="biblio-mj.js"></script>
+  <script src="import-tafl.js"></script>
   <script src="app.js"></script>
   <script src="../commun/mise-a-jour.js" data-api="volva" data-nom="Völva"></script>
+  <script src="../commun/claude-panneau.js" data-outil="Völva" data-bienvenue="Demande un PNJ, une table de rencontres, une macro, une intrigue à poser sur un tableau… ou comment faire quelque chose dans Völva."></script>
+  <script src="claude-actions.js"></script>
+  <script src="claude-familles.js"></script>
 </body>
 </html>

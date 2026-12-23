@@ -45,7 +45,7 @@ const VueCartes = (() => {
         try { const r = await ctx.api.choisirMedias(); if (!r.faits.length) return; await ctx.importerFaits(r); await nouvelle(r.faits[0].fichier); } catch (err) { ctx.erreur(err); }
       } },
       { icone: 'primitive-square', libelle: 'Carte vierge (sans image)', faire: () => nouvelle('').catch(ctx.erreur) },
-      { icone: 'info', libelle: 'Carte Tafl : arrive avec l\'import (0.6)', inactif: true, faire: () => {} },
+      { icone: 'cloud-download', libelle: 'Importer depuis Tafl / Saga…', faire: () => ImportTafl.ouvrir().catch(ctx.erreur) },
     ]);
     const gauche = el('aside', { className: 'panneau liste-cartes' },
       el('div', { className: 'panneau-tete' }, 'Cartes', el('button', { className: 'icon-button', title: 'Nouvelle carte', onclick: menuNouvelle }, ico('add'))),

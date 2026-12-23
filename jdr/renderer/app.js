@@ -95,6 +95,7 @@ const App = (() => {
     sauverFichier, sauverObjet, nouvelObjet, supprimerObjet, executerMacro, lancerFormule, trouverTable,
     ouvrirElement: (cle) => { etat.vue = 'biblio'; etat.sel = cle; rafraichir(); },
     importerFaits: (r) => importer(Promise.resolve(r)),
+    sauverRangement: () => sauverRangement(),
     sauverFiche: (f) => { const e = trouver(`fiches:${f.id}`); if (e) sauver(e); },
     ajouterFiche: (objet) => ajouter('fiches', objet, false),
     nouvelleScene: (carte, seance) => VueSeances.nouvelleScene(ctx, carte, seance),
@@ -126,7 +127,7 @@ const App = (() => {
       fields: [
         { key: 'nom', label: 'Nom', type: 'text', value: exemple ? 'La crypte de Brumeval' : '' },
         { key: 'description', label: 'Description', type: 'textarea', value: exemple ? 'Un village, une prêtresse qui ment, une crypte sous la chapelle.' : '' },
-        { type: 'info', text: 'Règles de départ : D&D 5e (SRD). Tu pourras les dériver dans une prochaine version.' },
+        { type: 'info', text: 'Règles de départ : D&D 5e (SRD), à changer comme tu veux dans la section Règles.' },
       ],
     });
     if (!v || !v.nom.trim()) return;
@@ -163,24 +164,35 @@ const App = (() => {
     const camp = etat.camp;
     camp.regles = Regles.norm(c.regles || Regles.modele5e());
     camp.modeles = Regles.normModeles(c.modeles || Regles.modeleFichesVide(), camp.regles);
-    camp.macros = (Array.isArray(c.macros?.macros) ? c.macros.macros : []).map((m) => ({ ...Macros.norm(m), id: Macros.norm(m).id || B.uid(m.nom || 'macro') }));
+    const idsMacros = new Set();
+    camp.macros = (Array.isArray(c.macros?.macros) ? c.macros.macros : []).map((m) => {
+      const n = Macros.norm(m);
+      const id = n.id && !idsMacros.has(n.id) ? n.id : B.uid(m.nom || 'macro', idsMacros);
+      idsMacros.add(id);
+      return { ...n, id };
+    });
     camp.cartes = (c.cartes || []).map((x) => ({ ...Carte.normCarte(x), id: x.id }));
     camp.scenes = (c.scenes || []).map((x) => ({ ...Carte.normScene(x), id: x.id }));
     camp.seances = (c.seances || []).map((x) => ({ ...Carte.normSeance(x), id: x.id }));
     camp.tableaux = (c.tableaux || []).map((x) => ({ ...Tableau.norm(x), id: x.id }));
-    Object.assign(etat, { vue: 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
+    const bibliotheque = Boolean(camp.meta.bibliotheque);
+    Object.assign(etat, { vue: bibliotheque ? 'biblio' : 'accueil', filtre: 'tout', dans: '', recherche: '', sel: null, tirages: [] });
+    document.body.classList.toggle('biblio-mj', bibliotheque);
+    BiblioMj.oublier();
+    if (!bibliotheque) BiblioMj.lire().then(() => { if (etat.vue === 'biblio' && etat.sel) rafraichir(); }).catch(() => {});
     $('#recherche').value = '';
     $('#accueil').hidden = true;
     $('#hub').hidden = false;
     $('#camp-titre').hidden = false;
     $('#recherche-cadre').hidden = false;
-    $('#btn-seance').hidden = false;
+    $('#btn-seance').hidden = bibliotheque;
     rafraichir();
   }
 
   async function fermer() {
     ecrire.maintenant();
     etat.camp = null;
+    document.body.classList.remove('biblio-mj');
     $('#hub').hidden = true;
     $('#accueil').hidden = false;
     $('#camp-titre').hidden = true;
@@ -223,6 +235,56 @@ const App = (() => {
   }
 
   const idsExistants = (g) => new Set(etat.camp[g].map((x) => x.id));
+  // Le contenu d'un élément tel qu'il s'écrit dans son fichier.
+  function contenu(g, ref) {
+    if (g === 'notes') return B.ecrireNote(ref);
+    const { id: _, ...donnees } = ref;
+    return JSON.stringify(donnees, null, 2);
+  }
+  // Ce qui désigne une fiche, une note… par son identifiant ailleurs que dans un texte : une macro,
+  // une scène (pions, notes), l'équipe, un tableau. Ceux-là ne suivraient pas un changement d'identifiant.
+  function utiliseAilleurs(cle) {
+    const id = cle.slice(cle.indexOf(':') + 1);
+    const c = etat.camp;
+    const motif = new RegExp(`"(?:${groupe(cle)}:)?${id.replace(/[-]/g, '\\-')}"`);
+    return [c.macros, c.scenes, c.seances, c.tableaux, c.meta.equipe || []].some((x) => motif.test(JSON.stringify(x)));
+  }
+  // Changer l'identifiant (ce qu'on écrit dans [[…]]) : les liens des textes suivent.
+  async function changerId(e, voulu, { silencieux = false } = {}) {
+    const g = groupe(e.cle);
+    if (g === 'medias') return false;
+    const ancien = e.ref.id;
+    const nouveau = B.slug(voulu);
+    if (!voulu.trim() || nouveau === ancien) return false;
+    const dire = (m) => { if (!silencieux) notify(m, 'warning', 5000); return false; };
+    if (idsExistants(g).has(nouveau)) return dire(`L'identifiant « ${nouveau} » est déjà pris.`);
+    if (/^(con|prn|aux|nul|com\d|lpt\d)$/.test(nouveau)) return dire(`Windows refuse « ${nouveau} » comme nom de fichier.`);
+    if (utiliseAilleurs(e.cle)) return dire('Une macro, une scène, l\'équipe ou un tableau utilise déjà cet élément : son identifiant ne change plus.');
+    const liste = tous();
+    const citants = B.citePar(liste, e);
+    e.ref.id = nouveau;
+    await api.renommerElement(g, ancien, nouveau, contenu(g, e.ref));
+    // Les liens [[ancien]] ou [[ancien|texte]] des autres éléments.
+    const motif = new RegExp(`\\[\\[\\s*(?:${g}:)?${ancien.replace(/[-]/g, '\\-')}\\s*(\\||\\]\\])`, 'gi');
+    for (const c of citants) {
+      const r = c.ref;
+      const changer = (t) => String(t || '').replace(motif, `[[${nouveau}$1`);
+      if (r.texte !== undefined) r.texte = changer(r.texte);
+      if (r.notes !== undefined) r.notes = changer(r.notes);
+      if (Array.isArray(r.lignes)) for (const l of r.lignes) l.texte = changer(l.texte);
+      sauver(c);
+    }
+    if (etat.sel === `${g}:${ancien}`) etat.sel = `${g}:${nouveau}`;
+    rafraichir();
+    return true;
+  }
+  // Un élément tout neuf garde le nom par défaut (« nouvelle-note », « pnj-2 ») comme identifiant :
+  // quand on lui donne un vrai nom, son identifiant le suit, tant que rien ne l'utilise.
+  function idParDefaut(e) {
+    const g = groupe(e.cle);
+    const defauts = g === 'fiches' ? Object.values(B.SORTES).filter((s) => s.groupe === 'fiches').map((s) => s.libelle) : g === 'notes' ? ['Nouvelle note'] : g === 'tables' ? ['Nouvelle table'] : [];
+    return defauts.some((d) => new RegExp(`^${B.slug(d)}(-\\d+)?$`).test(e.ref.id));
+  }
   async function ajouter(g, objet, choisir = true) {
     const id = B.uid(objet.nom, idsExistants(g));
     let ref;
@@ -540,7 +602,8 @@ const App = (() => {
   function grille(liste) {
     const g = $('#grille');
     g.replaceChildren();
-    const tri = [...liste].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base', numeric: true }));
+    const parNom = (a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base', numeric: true });
+    const tri = [...liste].sort(etat.recherche.trim() ? (a, b) => (b.score || 0) - (a.score || 0) || parNom(a, b) : parNom);
     if (!tri.length) {
       const vide = !tous().length;
       g.append(el('div', { className: 'grille-vide' },
@@ -557,11 +620,19 @@ const App = (() => {
         el('span', { className: 'carte-sorte', style: `color:${s.couleur}` }, s.court, e.ref.visible === 'tous' ? el('i', { className: 'codicon codicon-eye', title: 'Visible par tout le monde' }) : ''),
         el('span', { className: 'carte-nom' }, e.nom),
         e.ligne ? el('span', { className: 'carte-ligne' }, e.ligne) : '',
+        extraitCarte(e),
         e.tags.length ? el('span', { className: 'carte-tags' }, ...e.tags.slice(0, 4).map((t) => el('span', { className: 'tag' }, t))) : '');
       c.addEventListener('dragstart', (ev) => { ev.dataTransfer.setData('text/volva', e.cle); ev.dataTransfer.effectAllowed = 'move'; });
       cartes.append(c);
     }
     g.append(cartes);
+  }
+
+  // Quand la recherche a trouvé le mot dans le texte (notes, lignes d'une table…), un bout autour.
+  function extraitCarte(e) {
+    if (!etat.recherche.trim()) return '';
+    const x = B.extrait(e, etat.recherche);
+    return x ? el('span', { className: 'carte-extrait' }, x[0], el('mark', {}, x[1]), x[2]) : '';
   }
 
   // =========================================================================
@@ -573,6 +644,12 @@ const App = (() => {
   function entree(e, cle, props = {}) {
     const i = el('input', { type: 'text', value: e.ref[cle] ?? '', ...props });
     i.dataset.champ = cle;
+    if (cle === 'nom') {
+      i.addEventListener('change', () => {
+        const frais = trouver(e.cle);
+        if (frais && idParDefaut(frais) && !B.citePar(tous(), frais).length) changerId(frais, frais.nom, { silencieux: true }).catch(erreur);
+      });
+    }
     i.addEventListener('input', () => {
       e.ref[cle] = props.type === 'number' ? (i.value === '' ? '' : Number(i.value)) : i.value;
       if (cle === 'nom') e.nom = i.value;
@@ -626,11 +703,84 @@ const App = (() => {
     else if (g === 'notes') editeurNote(e, corps);
     else if (g === 'tables') editeurTable(e, corps);
     else editeurMedia(e, corps);
+    corps.append(sectionLiens(e));
+    const mj = BiblioMj.boutons(e);
+    if (mj.length > 1) corps.prepend(mj.shift());
     const pied = el('div', { className: 'detail-pied' },
+      ...mj,
       g !== 'medias' ? el('button', { className: 'button small', onclick: () => dupliquer(e).catch(erreur) }, ico('copy'), 'Dupliquer') : el('button', { className: 'button small', onclick: () => api.montrerDossier(e.ref.fichier).catch(erreur) }, ico('folder-opened'), 'Montrer le fichier'),
       el('span', { className: 'spacer' }),
       el('button', { className: 'button small danger', onclick: () => supprimer(e).catch(erreur) }, ico('trash'), 'Supprimer'));
     d.replaceChildren(tete, corps, pied);
+  }
+
+  // Aller à un élément depuis un lien : une table se tire, le reste s'ouvre dans ce panneau.
+  function suivreLien(cle, tirer = true) {
+    const c = trouver(cle);
+    if (!c) return;
+    if (tirer && c.sorte === 'table') { tirage(c.ref); return; }
+    Object.assign(etat, { vue: 'biblio', sel: cle });
+    rafraichir();
+  }
+  const pastilleLien = (c) => el('button', { className: 'puce lien-puce', title: `Ouvrir : ${c.nom}`, onclick: () => suivreLien(c.cle, false) },
+    el('i', { className: `codicon codicon-${B.SORTES[c.sorte].icone}`, style: `color:${B.SORTES[c.sorte].couleur}` }), c.nom);
+  // Son identifiant (pour écrire [[identifiant]] ailleurs), ce vers quoi il mène et ce qui le cite.
+  function sectionLiens(e) {
+    const liste = tous();
+    const id = B.idDe(e);
+    const vers = B.liensDe(liste, e), par = B.citePar(liste, e);
+    const copier = el('button', { className: 'icon-button', title: 'Copier le lien à coller dans une note ou une fiche', onclick: () => {
+      api.copier(`[[${e.ref.id ?? id}]]`).then(() => notify(`Lien copié : [[${e.ref.id ?? id}]]`, 'success', 2500)).catch(erreur);
+    } }, ico('link'));
+    let idZone;
+    if (groupe(e.cle) === 'medias') idZone = el('code', { title: 'À écrire dans une note, une fiche ou une table' }, `[[${id}]]`);
+    else {
+      const champId = el('input', { type: 'text', value: id, spellcheck: false, title: 'L\'identifiant : ce qu\'on écrit dans [[…]]. Le changer met à jour les liens des textes.' });
+      champId.addEventListener('change', () => changerId(e, champId.value).then((ok) => { if (!ok) champId.value = e.ref.id; }).catch(erreur));
+      champId.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') champId.blur(); });
+      idZone = el('span', { className: 'liens-crochets' }, '[[', champId, ']]');
+    }
+    return el('div', { className: 'liens-element' },
+      el('div', { className: 'liens-id' }, el('span', { className: 'champ-nom' }, 'Lien'), idZone, copier),
+      vers.length ? el('div', { className: 'liens-ligne' }, el('span', { className: 'champ-nom' }, 'Mène à'), ...vers.map(pastilleLien)) : '',
+      par.length ? el('div', { className: 'liens-ligne' }, el('span', { className: 'champ-nom' }, 'Cité dans'), ...par.map(pastilleLien)) : '');
+  }
+  // Taper [[ dans un texte propose les éléments de la bibliothèque ; Entrée, Tab ou un clic écrit le lien.
+  function completerLiens(zone) {
+    const menu = el('div', { className: 'completion-liens', hidden: true });
+    let choix = [], i = 0;
+    const debut = () => /\[\[([^\]\n|]{0,40})$/.exec(zone.value.slice(0, zone.selectionStart));
+    const fermer = () => { menu.hidden = true; choix = []; };
+    const dessiner = () => {
+      menu.replaceChildren(...choix.map((c, k) => el('div', { className: `ligne${k === i ? ' on' : ''}`, onmousedown: (ev) => { ev.preventDefault(); i = k; inserer(); } },
+        el('i', { className: `codicon codicon-${B.SORTES[c.sorte].icone}`, style: `color:${B.SORTES[c.sorte].couleur}` }), el('span', { className: 'ligne-nom' }, c.nom), el('small', {}, B.idDe(c)))));
+      menu.hidden = !choix.length;
+    };
+    const inserer = () => {
+      const m = debut(), c = choix[i];
+      if (!m || !c) return fermer();
+      const avant = zone.value.slice(0, zone.selectionStart - m[1].length);
+      const apres = zone.value.slice(zone.selectionStart).replace(/^[^\]\n]*\]\]/, '');
+      const lien = `${B.idDe(c)}]]`;
+      zone.value = avant + lien + apres;
+      zone.selectionStart = zone.selectionEnd = avant.length + lien.length;
+      fermer();
+      zone.dispatchEvent(new Event('input'));
+    };
+    zone.addEventListener('input', () => {
+      const m = debut();
+      if (!m) return fermer();
+      choix = B.filtrer(tous(), { recherche: m[1] }).sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 8);
+      i = 0; dessiner();
+    });
+    zone.addEventListener('keydown', (ev) => {
+      if (menu.hidden) return;
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); i = (i + (ev.key === 'ArrowDown' ? 1 : choix.length - 1)) % choix.length; dessiner(); }
+      else if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); inserer(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); fermer(); }
+    });
+    zone.addEventListener('blur', () => setTimeout(fermer, 100));
+    return el('div', { className: 'avec-completion' }, zone, menu);
   }
 
   function editeurFiche(e, corps) {
@@ -719,7 +869,7 @@ const App = (() => {
     }
     const notes = el('textarea', { value: f.notes || '', rows: 7, placeholder: f.sorte === 'monstre' ? 'Attaques, capacités, tactique…' : 'Ce qu\'il faut savoir…' });
     notes.addEventListener('input', () => { f.notes = notes.value; sauver(e); });
-    corps.append(champ('Notes', notes));
+    corps.append(champ('Notes', completerLiens(notes), 'Tape [[ pour un lien vers un autre élément'));
     corps.append(champsCommuns(e));
   }
 
@@ -727,25 +877,24 @@ const App = (() => {
     const n = e.ref;
     corps.append(champ('Nom', entree(e, 'nom')));
     const lire = el('div', { className: 'markdown' });
-    const ecrireZone = el('textarea', { className: 'zone-note', value: n.texte, rows: 16, placeholder: '# Titre\n\n- une liste\n**gras**, *italique*, [[Nom d\'une table]]' });
+    const ecrireZone = el('textarea', { className: 'zone-note', value: n.texte, rows: 16, placeholder: '# Titre\n\n- une liste\n**gras**, *italique*\n[[epee-longue]] : un lien vers une fiche, une note, une table…' });
     ecrireZone.addEventListener('input', () => { n.texte = ecrireZone.value; sauver(e); });
+    const zoneEtListe = completerLiens(ecrireZone);
     const bascule = el('div', { className: 'seg' });
     const montrer = (mode) => {
       etat.modeNote = mode;
       for (const b of bascule.children) b.classList.toggle('on', b.dataset.mode === mode);
-      if (mode === 'lire') lire.innerHTML = B.markdown(n.texte) || '<p class="aide">Note vide.</p>';
+      if (mode === 'lire') lire.innerHTML = B.markdown(n.texte, B.lienVers(tous())) || '<p class="aide">Note vide.</p>';
       lire.hidden = mode !== 'lire';
-      ecrireZone.hidden = mode === 'lire';
+      zoneEtListe.hidden = mode === 'lire';
     };
     for (const [mode, libelle] of [['ecrire', 'Écrire'], ['lire', 'Lire']]) bascule.append(el('button', { textContent: libelle, onclick: () => montrer(mode) }));
     for (const b of bascule.children) b.dataset.mode = b.textContent === 'Écrire' ? 'ecrire' : 'lire';
-    corps.append(el('div', { className: 'rangee note-barre' }, bascule, el('span', { className: 'champ-aide' }, 'Markdown : # titre, - liste, **gras**')), ecrireZone, lire);
-    // Un lien [[Table]] dans une note lue : on la tire.
+    corps.append(el('div', { className: 'rangee note-barre' }, bascule, el('span', { className: 'champ-aide' }, 'Markdown : # titre, - liste, **gras**, [[lien]]')), zoneEtListe, lire);
+    // Un lien dans une note lue : une table se tire, une fiche ou une note s'ouvre.
     lire.addEventListener('click', (ev) => {
-      const l = ev.target.closest('.lien-interne');
-      if (!l) return;
-      const t = etat.camp.tables.find((x) => B.sansAccents(x.nom).toLowerCase() === B.sansAccents(l.textContent).toLowerCase());
-      if (t) tirage(t);
+      const l = ev.target.closest('.lien-interne[data-cle]');
+      if (l) suivreLien(l.dataset.cle);
     });
     montrer(etat.modeNote || (n.texte ? 'lire' : 'ecrire'));
     corps.append(champsCommuns(e));
@@ -831,6 +980,8 @@ const App = (() => {
     menu.append(el('div', { className: 'menu-sep' }));
     item('file-media', 'Images, musiques, vidéos, PDF…', () => importer(api.choisirMedias()));
     item('new-folder', 'Dossier', () => nouveauDossier());
+    menu.append(el('div', { className: 'menu-sep' }));
+    item('cloud-download', 'Importer depuis Tafl / Saga…', () => ImportTafl.ouvrir());
     document.body.append(menu);
     setTimeout(() => document.addEventListener('mousedown', dehors, true));
   }
@@ -885,6 +1036,7 @@ const App = (() => {
     const blurOk = await api.blurSupported().catch(() => false);
     const version = await api.version().catch(() => '');
     const pastilles = el('div', { className: 'accent-swatches' });
+    const familles = ((await window.claude?.autorisations?.().catch(() => [])) || []).filter((f) => f.gardable);
     const v = await Dialogs.form({
       title: 'Réglages de Völva',
       okLabel: 'Enregistrer',
@@ -898,7 +1050,15 @@ const App = (() => {
         { type: 'info', text: 'Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.' },
         { key: 'relaisAdresse', label: 'Relais des séances en ligne (adresse)', type: 'text', value: config.relaisAdresse || '' },
         { key: 'relaisCle', label: 'Clé du relais (si ton relais en demande une)', type: 'text', value: config.relaisCle || '' },
-        { type: 'info', text: `Le relais (relais/ dans l'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».\n\nVölva ${version}.` },
+        { type: 'info', text: 'Le relais (relais/ dans l\'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».' },
+        { key: 'claudeModel', label: 'Modèle de Loki (propulsé par Claude)', type: 'select', value: config.claudeModel || '', choices: [['', 'Par défaut (celui de Claude Code)'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] },
+        { key: 'claudeCommand', label: 'Commande Claude Code', type: 'text', value: config.claudeCommand || 'claude' },
+        { key: 'claudeCommandes', label: 'Loki peut lancer des commandes (PowerShell, Python…) : plus lent, rarement utile', type: 'checkbox', value: Boolean(config.claudeCommandes) },
+        ...(familles.length ? [
+          { type: 'info', text: 'Loki fait sans me demander la permission, pour de bon :' },
+          ...familles.map((f) => ({ key: `sansDemander-${f.id}`, label: f.libelle, type: 'checkbox', value: f.toujours })),
+        ] : []),
+        { type: 'info', text: `Völva ${version}.` },
       ],
       onInput(values, f) {
         if (!pastilles.childElementCount) for (const c of ACCENTS) pastilles.append(el('button', { type: 'button', className: 'mini-swatch', style: `background:${c}`, onclick: () => f.setValue('accentColor', c) }));
@@ -906,6 +1066,10 @@ const App = (() => {
         document.body.classList.toggle('glass', values.glass);
       },
     });
+    if (v && familles.length) {
+      v.claudeSansDemander = {};
+      for (const f of familles) { if (v[`sansDemander-${f.id}`]) v.claudeSansDemander[f.id] = true; delete v[`sansDemander-${f.id}`]; }
+    }
     const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim(), relaisCle: v.relaisCle.trim() }) : config;
     if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
     if (!etat.camp) listeCampagnes().catch(erreur);
@@ -943,8 +1107,21 @@ const App = (() => {
     for (const b of $$('#sections [data-vue]')) b.addEventListener('click', () => { etat.vue = b.dataset.vue; rafraichir(); });
     $('#btn-fermer').addEventListener('click', () => fermer());
     $('#btn-dossier').addEventListener('click', () => api.montrerDossier().catch(erreur));
+    $('#btn-exporter').addEventListener('click', async () => {
+      try {
+        ecrire.maintenant();
+        await new Promise((ok) => setTimeout(ok, 300)); // laisser finir les dernières écritures
+        const r = await api.exporterCampagne();
+        if (r) notify(`Campagne exportée (${r.nombre} fichiers, ${B.taille(r.taille)}) : ${r.fichier}`, 'success', 7000);
+      } catch (err) { erreur(err); }
+    });
+    $('#accueil-importer').addEventListener('click', async () => {
+      try { const d = await api.importerCampagne(); if (d) { await ouvrir(d); notify('Campagne importée.', 'success'); } } catch (err) { erreur(err); }
+    });
     $('#btn-nouveau-dossier').addEventListener('click', () => nouveauDossier().catch(erreur));
     $('#btn-ajouter').addEventListener('click', (ev) => menuAjouter(ev.currentTarget));
+    $('#btn-mj').addEventListener('click', () => BiblioMj.choisir().catch(erreur));
+    $('#accueil-mj').addEventListener('click', () => BiblioMj.ouvrirBibliotheque().catch(erreur));
     $('#recherche').addEventListener('input', () => {
       // La recherche de la barre de titre porte sur toute la bibliothèque.
       if (!etat.recherche) Object.assign(etat, { dans: '', filtre: 'tout' });
@@ -961,5 +1138,5 @@ const App = (() => {
   }
   init().catch(erreur);
 
-  return { etat, ouvrir, fermer, creer, tirage, avantMiseAJour: () => { ecrire.maintenant(); return true; } };
+  return { etat, ctx, ajouter, sauver, trouver: (cle) => trouver(cle), ouvrir, fermer, creer, tirage, avantMiseAJour: () => { ecrire.maintenant(); return true; } };
 })();
