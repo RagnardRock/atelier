@@ -63,6 +63,12 @@ amis (le code de la partie est dedans). Chaque nouveau joueur attend que le MJ l
 | `DONNEES` | `./donnees` (à côté de `relais.js`) | Le dossier des campagnes (Saga 1.38). Le relais doit pouvoir y écrire |
 | `MAX_CAMPAGNES` | `100` | Les campagnes gardées |
 | `MAX_CAMPAGNE_MO` | `20` | La place d'une campagne (toutes ses copies), en Mo |
+| `MAX_COMPTES` | `500` | Les comptes joueur (Völva 0.12) |
+| `COMPTES_CLE` | vide | La clé qui chiffre les listes des comptes. Vide : une clé tirée au hasard, gardée dans `DONNEES/.cle-comptes` |
+| `SMTP_HOTE`, `SMTP_PORT` | vide, `465` | Le serveur de mail du « mot de passe oublié » (TLS direct). Vide : pas de mail |
+| `SMTP_UTILISATEUR`, `SMTP_MDP`, `SMTP_DE` | vide | Le compte d'envoi (`SMTP_DE` : l'expéditeur, sinon l'utilisateur) |
+| `SMTP_TLS` | `oui` | `non` : un serveur de mail sur la même machine, sans chiffrement |
+| `ADRESSE_PUBLIQUE` | vide | `https://…` du relais, pour le lien du mail (sinon l'en-tête Host, avec `CONFIANCE_PROXY=1`) |
 
 Les limites sont prudentes : 40 requêtes par seconde et par adresse, 64 Ko par demande d'un ami, une
 partie fermée 90 s après que le MJ a perdu le fil (il revient dans la même partie s'il se reconnecte
@@ -95,7 +101,7 @@ son téléphone une copie de sa fiche et de ses documents, et peut proposer des 
    - avec le service fourni (`DynamicUser=yes`) : ajouter `StateDirectory=saga-relais` et
      `Environment=DONNEES=/var/lib/saga-relais` (voir `saga-relais.service`), puis `sudo systemctl daemon-reload`.
 3. `sudo systemctl restart saga-relais`.
-4. Vérifier : `/sante` répond avec `"version":4` (3 : liens courts qui renvoient vers `/p/…` ; 2 : avant Völva 0.8). Sans cela, Saga prévient que le relais n'est pas à jour
+4. Vérifier : `/sante` répond avec `"version":5` (4 : sans les comptes joueur ; 3 : liens courts qui renvoient vers `/p/…` ; 2 : avant Völva 0.8). Sans cela, Saga prévient que le relais n'est pas à jour
    et ouvre une salle ordinaire (un nouveau lien à chaque séance).
 
 ## Avec nginx
@@ -114,6 +120,29 @@ server {
         client_max_body_size 50m;
     }
 }
+```
+
+## Mes parties : les comptes joueur (Völva 0.12, version 5)
+
+`https://<relais>/` ouvre **Mes parties** (`mes-parties.html` et `mes-parties.js`, à copier à côté de
+`relais.js`). Un joueur y crée un compte et retrouve toutes ses campagnes, de tous les MJ qui passent par ce
+relais. La page du joueur y ajoute chaque campagne rejointe.
+
+- Mots de passe : empreinte scrypt avec un sel par compte ; jamais gardés en clair.
+- Liste des parties (avec les jetons) : chiffrée (AES-256-GCM) avec la clé du relais (`COMPTES_CLE`). Une copie
+  de `comptes.json` seule ne dit rien. Un mot de passe oublié ne fait rien perdre.
+- Sessions : un jeton par appareil (120 jours), dont le relais ne garde que l'empreinte.
+- Limites : 8 essais ratés par quart d'heure et par compte, 30 comptes créés par jour et par adresse, 3 mails
+  par heure et par compte.
+- Les identifiants SMTP vont dans le service (`Environment=` ou un `EnvironmentFile=` lisible du seul
+  service), jamais dans le dépôt.
+
+Mettre à jour (sur le VPS, dans le dossier du relais) :
+
+```sh
+cd /home/ubuntu/saga-relais
+for f in relais.js mes-parties.html mes-parties.js; do curl -fsSLO "https://raw.githubusercontent.com/RagnardRock/atelier/main/relais/$f"; done
+sudo systemctl restart saga-relais
 ```
 
 ## Les liens courts (Völva 0.8)

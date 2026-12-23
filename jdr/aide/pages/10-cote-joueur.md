@@ -84,6 +84,12 @@ Tes tableaux blancs : notes, pistes, suspects. Voir [[Tableaux blancs]].
 
 La carte prend l’écran. Le panneau devient un tiroir à trois hauteurs (replié, moitié, plein) : tire la poignée, ou touche l’onglet ouvert pour le replier. Deux doigts zooment. Les boutons sont plus grands.
 
+## Mes parties
+
+Tu suis plusieurs campagnes ? Le bouton compte en haut de la page (ou l’adresse du relais seule) ouvre **Mes parties**. Crée un compte une fois : chaque campagne que tu rejoins s’y ajoute. Sur ton téléphone ou un autre PC, connecte-toi et touche **Ouvrir** : tu reviens à ta place sans retaper ton prénom.
+
+Mot de passe oublié : **Mot de passe oublié ?** envoie un lien à ton e-mail (à donner dans Réglages du compte). Tes parties restent.
+
 ## Entre deux séances
 
 Si ton MJ joue par Internet (relais), rouvre le même lien hors séance : ta fiche, tes macros, tes tableaux, Campagne et Docs sont là. Ce que tu changes part au MJ et s’applique à la prochaine séance. Sans réseau, tes changements attendent dans la page.

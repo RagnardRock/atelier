@@ -26,7 +26,16 @@
 //   DONNEES           le dossier des campagnes (./donnees, à côté de relais.js)
 //   MAX_CAMPAGNES     le nombre de campagnes gardées (100)
 //   MAX_CAMPAGNE_MO   la place d'une campagne dans le coffre, en Mo (20)
+//   MAX_COMPTES       le nombre de comptes joueur (500)
 // Voir README.md pour l'installer.
+//
+// Völva 0.12 (relais v5) : les comptes joueur. https://<relais>/ ouvre « Mes parties » (mes-parties.html et
+// mes-parties.js, à côté de relais.js) : le joueur se connecte (identifiant ou e-mail + mot de passe) et retrouve
+// toutes ses campagnes sur tous ses appareils. Mots de passe : empreinte scrypt ; liste des parties : chiffrée
+// avec la clé du serveur. Mot de passe oublié : un lien par mail (SMTP_* ci-dessus), la liste est gardée.
+//   COMPTES_CLE       la clé qui chiffre les listes (sinon un fichier .cle-comptes dans DONNEES)
+//   SMTP_HOTE, SMTP_PORT (465), SMTP_UTILISATEUR, SMTP_MDP, SMTP_DE    le serveur de mail (TLS direct ; SMTP_TLS=non sinon)
+//   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
 
 'use strict';
 const http = require('node:http');
@@ -49,7 +58,7 @@ const OUBLI = 400 * 86400e3;              // une campagne sans séance depuis pl
 const ID_CAMPAGNE = /^[A-Za-z0-9_-]{16,32}$/;
 // Völva 0.8 : le nom court d'une campagne (https://<relais>/<nom>, au lieu de /p/<id>/).
 const NOM_COURT = /^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/;
-const NOMS_PRIS = new Set(['p', 'campagne', 'hote', 'sante', 'compagnon', 'saga', 'web', 'r', 'codicons', 'commun', 'favicon.ico', 'robots.txt']);
+const NOMS_PRIS = new Set(['p', 'campagne', 'comptes', 'mes-parties', 'hote', 'sante', 'compagnon', 'saga', 'web', 'r', 'codicons', 'commun', 'favicon.ico', 'robots.txt']);
 const MAX_CORPS_AMI = 64 * 1024;          // une demande d'un ami (POST /action, /rejoindre)
 const MAX_CORPS_HOTE = 48 * 1024 * 1024;  // une réponse de l'hôte (le jeu peut peser lourd)
 const MAX_EN_COURS = 200;                 // requêtes en cours par salle
@@ -58,6 +67,7 @@ const GRACE = 90e3;                       // une salle dont l'hôte a perdu le f
 const MAX_CACHE = 40 * 1024 * 1024;       // les fichiers de l'interface gardés par salle
 const PAR_SECONDE = 40, RAFALE = 150;     // requêtes d'une même adresse
 
+const MAX_COMPTES = Number(process.env.MAX_COMPTES) || 500;
 const salles = new Map(); // id → { id, secret, flux, requetes: Map(rid → res), cache: Map, poidsCache, fin }
 const seaux = new Map();  // ip → { jetons, t }
 const journal = (...m) => console.log(new Date().toISOString(), ...m);
@@ -285,6 +295,269 @@ async function ami(req, res, url, court = null) {
   envoyer(salle, 'requete', { rid, methode: req.method, chemin, entetes, ip: ipDe(req), corps: corps.length ? corps.toString('base64') : '', ...(racine ? { racine } : {}) });
 }
 
+// --- Völva 0.12 (relais v5) : les comptes joueur ---
+// comptes.json : identifiant → { sel, empreinte (scrypt du mot de passe), email, parties (chiffrées avec la clé du
+// serveur), sessions: [{ h (sha256 du jeton de session), fin }], reinit: { h, fin }, cree, vu }
+// La clé du serveur : COMPTES_CLE, sinon un fichier .cle-comptes créé à côté des données (lisible par le seul
+// utilisateur du service). Une copie de comptes.json seule ne dit rien des parties, et un mot de passe oublié
+// ne fait rien perdre : le relais rouvre la liste après la réinitialisation par mail.
+const FICHIER_COMPTES = path.join(DONNEES, 'comptes.json');
+const SESSION = 120 * 86400e3, REINIT = 3600e3, MAX_PARTIES = 100, MAX_SESSIONS = 10;
+let comptes = {};
+try { comptes = JSON.parse(fs.readFileSync(FICHIER_COMPTES, 'utf8')) || {}; } catch { comptes = {}; }
+function garderComptes() {
+  fs.mkdirSync(DONNEES, { recursive: true });
+  const tmp = `${FICHIER_COMPTES}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(comptes), { mode: 0o600 });
+  fs.renameSync(tmp, FICHIER_COMPTES);
+}
+let cleServeur = null;
+function cleComptes() {
+  if (cleServeur) return cleServeur;
+  if (process.env.COMPTES_CLE) return (cleServeur = crypto.createHash('sha256').update(process.env.COMPTES_CLE).digest());
+  const f = path.join(DONNEES, '.cle-comptes');
+  try { cleServeur = Buffer.from(fs.readFileSync(f, 'utf8').trim(), 'base64url'); } catch { /* pas encore */ }
+  if (!cleServeur || cleServeur.length !== 32) {
+    cleServeur = crypto.randomBytes(32);
+    fs.mkdirSync(DONNEES, { recursive: true });
+    fs.writeFileSync(f, cleServeur.toString('base64url'), { mode: 0o600 });
+  }
+  return cleServeur;
+}
+function chiffrer(objet) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', cleComptes(), iv);
+  const corps = Buffer.concat([c.update(JSON.stringify(objet), 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), corps]).toString('base64url');
+}
+function dechiffrer(texte) {
+  if (!texte) return [];
+  try {
+    const b = Buffer.from(texte, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', cleComptes(), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return JSON.parse(Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'));
+  } catch { return []; }
+}
+const hacher = (t) => crypto.createHash('sha256').update(String(t)).digest('base64url');
+const empreinteMdp = (mdp, sel) => crypto.scryptSync(String(mdp).normalize('NFC'), Buffer.from(sel, 'base64url'), 32).toString('base64url');
+const ID_COMPTE = /^[a-z0-9][a-z0-9._-]{2,31}$/;
+const EMAIL = /^[^\s@<>"]{1,64}@[^\s@<>"]{1,180}\.[a-z]{2,24}$/i;
+const mdpValide = (m) => typeof m === 'string' && m.length >= 8 && m.length <= 200;
+function compteParEmail(email) { const e = String(email || '').toLowerCase(); return Object.keys(comptes).find((k) => comptes[k].email && comptes[k].email === e) || null; }
+// Les essais : 8 ratés par quart d'heure pour un compte depuis une adresse, 30 par adresse, 30 créations par jour,
+// 3 mails « mot de passe oublié » par heure et par compte.
+const essais = new Map();
+function trop(cle, max, duree) { const t = Date.now(); const l = (essais.get(cle) || []).filter((x) => t - x < duree); essais.set(cle, l); return l.length >= max; }
+const noter = (cle) => { (essais.get(cle) || essais.set(cle, []).get(cle)).push(Date.now()); };
+setInterval(() => { const t = Date.now(); for (const [k, l] of essais) if (!l.some((x) => t - x < 86400e3)) essais.delete(k); }, 600e3).unref();
+function ouvrirSession(c) {
+  const jeton = crypto.randomBytes(32).toString('base64url');
+  const t = Date.now();
+  c.sessions = [...(c.sessions || []).filter((s) => s.fin > t), { h: hacher(jeton), fin: t + SESSION }].slice(-MAX_SESSIONS);
+  c.vu = t;
+  return jeton;
+}
+function compteDeSession(req) {
+  const m = String(req.headers.authorization || '').match(/^Bearer ([A-Za-z0-9_-]{40,60})$/);
+  if (!m) return null;
+  const h = hacher(m[1]);
+  const t = Date.now();
+  for (const [id, c] of Object.entries(comptes)) {
+    const s = (c.sessions || []).find((x) => egal(x.h, h) && x.fin > t);
+    if (s) return { id, c, h };
+  }
+  return null;
+}
+const vueCompte = (id, c) => ({ id, email: c.email || '', parties: dechiffrer(c.parties), mail: Boolean(SMTP.hote) });
+function normPartie(p) {
+  const chemin = String(p?.chemin || '');
+  if (!/^(\/[A-Za-z0-9._-]+)*\/(p\/[A-Za-z0-9_-]{4,32}|[a-z0-9-]{3,40})\/$/.test(chemin)) return null;
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(String(p?.jeton || ''))) return null;
+  const t = (v, n) => String(v ?? '').replace(/[\x00-\x1f]/g, ' ').slice(0, n);
+  return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now() };
+}
+
+// Le mail « mot de passe oublié » : un petit client SMTP (TLS direct, port 465), sans dépendance.
+//   SMTP_HOTE, SMTP_PORT (465), SMTP_UTILISATEUR, SMTP_MDP, SMTP_DE (l'expéditeur) ; ADRESSE_PUBLIQUE (https://…)
+const SMTP = { hote: process.env.SMTP_HOTE || '', port: Number(process.env.SMTP_PORT) || 465, utilisateur: process.env.SMTP_UTILISATEUR || '', mdp: process.env.SMTP_MDP || '', tls: process.env.SMTP_TLS !== 'non', de: process.env.SMTP_DE || process.env.SMTP_UTILISATEUR || '' };
+function envoyerMail(a, sujet, texte) {
+  return new Promise((resoudre, rejeter) => {
+    // SMTP_TLS=non : un serveur de mail sur la même machine, sans chiffrement (sinon TLS direct, le port 465).
+    const s = SMTP.tls ? require('node:tls').connect({ host: SMTP.hote, port: SMTP.port, servername: SMTP.hote }) : require('node:net').connect({ host: SMTP.hote, port: SMTP.port });
+    s.setTimeout(20e3, () => { s.destroy(); rejeter(new Error('SMTP : délai dépassé')); });
+    const b64 = (x) => Buffer.from(x, 'utf8').toString('base64');
+    const corps = [
+      `From: Völva <${SMTP.de}>`, `To: <${a}>`, `Subject: =?UTF-8?B?${b64(sujet)}?=`, `Date: ${new Date().toUTCString()}`,
+      `Message-ID: <${crypto.randomBytes(12).toString('hex')}@${SMTP.de.split('@')[1] || 'volva'}>`,
+      'MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '',
+      b64(texte).replace(/.{76}/g, '$&\r\n'),
+    ].join('\r\n');
+    const etapes = [
+      [220, () => `EHLO ${SMTP.de.split('@')[1] || 'volva'}`], [250, () => 'AUTH LOGIN'], [334, () => b64(SMTP.utilisateur)], [334, () => b64(SMTP.mdp)],
+      [235, () => `MAIL FROM:<${SMTP.de}>`], [250, () => `RCPT TO:<${a}>`], [250, () => 'DATA'], [354, () => `${corps}\r\n.`], [250, () => 'QUIT'],
+    ];
+    let tampon = '', i = 0;
+    s.on('data', (d) => {
+      tampon += d.toString('utf8');
+      const lignes = tampon.split('\r\n');
+      tampon = lignes.pop();
+      for (const l of lignes) {
+        if (/^\d{3}-/.test(l)) continue; // une réponse sur plusieurs lignes : on attend la dernière
+        const code = Number(l.slice(0, 3));
+        if (i >= etapes.length) { s.end(); resoudre(); return; }
+        if (code !== etapes[i][0]) { s.destroy(); rejeter(new Error(`SMTP : ${l.slice(0, 120)}`)); return; }
+        s.write(`${etapes[i][1]()}\r\n`);
+        i += 1;
+      }
+    });
+    s.on('error', rejeter);
+    s.on('end', () => resoudre());
+  });
+}
+function adressePublique(req) {
+  if (process.env.ADRESSE_PUBLIQUE) return process.env.ADRESSE_PUBLIQUE.replace(/\/+$/, '');
+  // Derrière Caddy (CONFIANCE_PROXY=1) l'en-tête Host est celui du site ; sinon on ne s'y fie pas.
+  if (CONFIANCE_PROXY && /^[a-z0-9.-]+(:\d+)?$/i.test(String(req.headers.host || ''))) return `https://${req.headers.host}`;
+  return '';
+}
+
+let fichiersPage = {};
+function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom] = fs.readFileSync(path.join(__dirname, nom)); } catch { fichiersPage[nom] = null; } } return fichiersPage[nom]; }
+//   GET  /  (et /mes-parties)  la page « Mes parties » ; GET /comptes/page.js son code
+//   GET  /comptes/etat                    { comptes: true, mail } : ce relais connaît les comptes
+//   POST /comptes/creer      { id, mdp, email? }      → { session, compte }
+//   POST /comptes/connexion  { id (ou e-mail), mdp }  → { session, compte }
+//   POST /comptes/oubli      { id (ou e-mail) }       → 200 toujours (un mail part si le compte a un e-mail)
+//   POST /comptes/reinit     { jeton, mdp }           → { session, compte }
+//   (avec Authorization: Bearer <session>)
+//   GET  /comptes/moi                                 → { compte }
+//   POST /comptes/parties    { ajouter } | { oublier: chemin }   → { compte }
+//   POST /comptes/reglages   { mdp (l'actuel), email?, nouveau? }
+//   POST /comptes/deconnexion · POST /comptes/supprimer { mdp }
+async function routeComptes(req, res, url) {
+  const p = url.pathname;
+  const ip = ipDe(req);
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 5 });
+  if (req.method === 'GET' && p === '/comptes/page.js') {
+    const f = lireFichier('mes-parties.js');
+    if (!f) return fin(res, 404);
+    res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+    return res.end(f);
+  }
+  if (req.method === 'GET' && p === '/comptes/moi') {
+    const s = compteDeSession(req);
+    return s ? json(res, 200, { compte: vueCompte(s.id, s.c) }) : fin(res, 401, 'Connecte-toi.');
+  }
+  const m = p.match(/^\/comptes\/(creer|connexion|oubli|reinit|parties|reglages|deconnexion|supprimer)$/);
+  if (!m || req.method !== 'POST') return fin(res, 404);
+  const corps = await lire(req, 16 * 1024);
+  let d = {};
+  try { d = corps && corps.length ? JSON.parse(corps.toString('utf8')) : {}; } catch { return fin(res, 400); }
+  if (!d || typeof d !== 'object') return fin(res, 400);
+  const quel = (x) => { const v = String(x || '').trim().toLowerCase(); return v.includes('@') ? compteParEmail(v) : v; };
+
+  if (m[1] === 'creer') {
+    const id = String(d.id || '').trim().toLowerCase();
+    const email = String(d.email || '').trim().toLowerCase();
+    if (!ID_COMPTE.test(id)) return fin(res, 400, 'Identifiant : 3 à 32 lettres minuscules, chiffres, point, tiret.');
+    if (!mdpValide(d.mdp)) return fin(res, 400, 'Mot de passe : 8 caractères au moins.');
+    if (email && !EMAIL.test(email)) return fin(res, 400, 'Adresse e-mail mal écrite.');
+    if (comptes[id]) return fin(res, 409, 'Cet identifiant est déjà pris.');
+    if (email && compteParEmail(email)) return fin(res, 409, 'Cette adresse e-mail a déjà un compte.');
+    if (Object.keys(comptes).length >= MAX_COMPTES) return fin(res, 507, 'Ce relais n\'accepte plus de nouveaux comptes.');
+    if (trop(`creer|${ip}`, 30, 86400e3)) return fin(res, 429, 'Trop de comptes créés depuis cette adresse aujourd\'hui.');
+    noter(`creer|${ip}`);
+    const sel = crypto.randomBytes(16).toString('base64url');
+    const c = comptes[id] = { sel, empreinte: empreinteMdp(d.mdp, sel), email, parties: chiffrer([]), sessions: [], cree: Date.now(), vu: Date.now() };
+    const session = ouvrirSession(c);
+    garderComptes();
+    journal('compte créé', id);
+    return json(res, 201, { session, compte: vueCompte(id, c) });
+  }
+  if (m[1] === 'connexion') {
+    const id = quel(d.id);
+    if (trop(`rate|${id}|${ip}`, 8, 900e3) || trop(`rate|${ip}`, 30, 900e3)) return fin(res, 429, 'Trop d\'essais : réessaie dans un quart d\'heure.');
+    const c = id && comptes[id];
+    if (!c || !egal(empreinteMdp(d.mdp || '', c.sel), c.empreinte)) { noter(`rate|${id}|${ip}`); noter(`rate|${ip}`); return fin(res, 401, 'Identifiant ou mot de passe incorrect.'); }
+    const session = ouvrirSession(c);
+    garderComptes();
+    return json(res, 200, { session, compte: vueCompte(id, c) });
+  }
+  if (m[1] === 'oubli') {
+    if (!SMTP.hote) return fin(res, 503, 'Ce relais n\'envoie pas de mail : demande à ton MJ.');
+    const base = adressePublique(req);
+    if (!base) return fin(res, 503, 'Adresse publique du relais inconnue (ADRESSE_PUBLIQUE).');
+    const id = quel(d.id);
+    const c = id && comptes[id];
+    // Même réponse que le compte existe ou non : la page ne dit pas qui a un compte.
+    if (c?.email && !trop(`oubli|${id}`, 3, 3600e3) && !trop(`oubli|${ip}`, 10, 3600e3)) {
+      noter(`oubli|${id}`); noter(`oubli|${ip}`);
+      const jeton = crypto.randomBytes(32).toString('base64url');
+      c.reinit = { h: hacher(jeton), fin: Date.now() + REINIT };
+      garderComptes();
+      envoyerMail(c.email, 'Völva : nouveau mot de passe',
+        `Bonjour,\n\nQuelqu'un (sans doute toi) a demandé un nouveau mot de passe pour le compte « ${id} ».\nPour le choisir, ouvre ce lien dans l'heure :\n\n${base}/?reinit=${jeton}\n\nSi ce n'est pas toi, ne fais rien : ton mot de passe ne change pas.\n\nVölva`)
+        .then(() => journal('mail de réinitialisation envoyé', id)).catch((err) => journal('mail', err.message));
+    }
+    return json(res, 200, { ok: true });
+  }
+  if (m[1] === 'reinit') {
+    if (!mdpValide(d.mdp)) return fin(res, 400, 'Mot de passe : 8 caractères au moins.');
+    if (trop(`reinit|${ip}`, 20, 3600e3)) return fin(res, 429, 'Trop d\'essais.');
+    const h = hacher(String(d.jeton || ''));
+    const id = Object.keys(comptes).find((k) => comptes[k].reinit && egal(comptes[k].reinit.h, h) && comptes[k].reinit.fin > Date.now());
+    if (!id) { noter(`reinit|${ip}`); return fin(res, 410, 'Ce lien n\'est plus valable : redemande un mail.'); }
+    const c = comptes[id];
+    c.sel = crypto.randomBytes(16).toString('base64url');
+    c.empreinte = empreinteMdp(d.mdp, c.sel);
+    delete c.reinit;
+    c.sessions = [];
+    const session = ouvrirSession(c);
+    garderComptes();
+    journal('mot de passe réinitialisé', id);
+    return json(res, 200, { session, compte: vueCompte(id, c) });
+  }
+  // La suite demande une session.
+  const s = compteDeSession(req);
+  if (!s) return fin(res, 401, 'Connecte-toi.');
+  const { id, c } = s;
+  if (m[1] === 'parties') {
+    let parties = dechiffrer(c.parties);
+    if (d.ajouter) {
+      const n = normPartie(d.ajouter);
+      if (!n) return fin(res, 400, 'Partie mal formée.');
+      const avant = parties.find((x) => x.chemin === n.chemin);
+      parties = [{ ...avant, ...n, perso: n.perso || avant?.perso || '', campagne: n.campagne || avant?.campagne || '' }, ...parties.filter((x) => x.chemin !== n.chemin)].slice(0, MAX_PARTIES);
+    } else if (typeof d.oublier === 'string') parties = parties.filter((x) => x.chemin !== d.oublier);
+    c.parties = chiffrer(parties);
+    garderComptes();
+    return json(res, 200, { compte: vueCompte(id, c) });
+  }
+  if (m[1] === 'deconnexion') { c.sessions = (c.sessions || []).filter((x) => x.h !== s.h); garderComptes(); return json(res, 200, { ok: true }); }
+  // Changer ses réglages ou supprimer son compte : le mot de passe actuel d'abord.
+  if (trop(`rate|${id}|${ip}`, 8, 900e3)) return fin(res, 429, 'Trop d\'essais : réessaie dans un quart d\'heure.');
+  if (!egal(empreinteMdp(d.mdp || '', c.sel), c.empreinte)) { noter(`rate|${id}|${ip}`); return fin(res, 401, 'Mot de passe actuel incorrect.'); }
+  if (m[1] === 'supprimer') { delete comptes[id]; garderComptes(); journal('compte supprimé', id); return json(res, 200, { ok: true }); }
+  if (m[1] === 'reglages') {
+    if ('email' in d) {
+      const email = String(d.email || '').trim().toLowerCase();
+      if (email && !EMAIL.test(email)) return fin(res, 400, 'Adresse e-mail mal écrite.');
+      if (email && compteParEmail(email) && compteParEmail(email) !== id) return fin(res, 409, 'Cette adresse e-mail a déjà un compte.');
+      c.email = email;
+    }
+    if (d.nouveau) {
+      if (!mdpValide(d.nouveau)) return fin(res, 400, 'Nouveau mot de passe : 8 caractères au moins.');
+      c.sel = crypto.randomBytes(16).toString('base64url');
+      c.empreinte = empreinteMdp(d.nouveau, c.sel);
+      c.sessions = (c.sessions || []).filter((x) => x.h === s.h);
+    }
+    garderComptes();
+    return json(res, 200, { compte: vueCompte(id, c) });
+  }
+  return fin(res, 404);
+}
+
 const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, maxHeaderSize: 8192 }, (req, res) => {
   const url = new URL(req.url, 'http://relais');
   if (!permis(ipDe(req))) return fin(res, 429, 'Doucement !');
@@ -294,6 +567,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
   if (req.method === 'POST' && p === '/hote/reponse') return suite(reponses(req, res, url));
   if (p.startsWith('/p/')) return suite(ami(req, res, url));
   if (p.startsWith('/campagne/')) return suite(coffre(req, res, url));
+  if (p.startsWith('/comptes/')) return suite(routeComptes(req, res, url));
   // Völva 0.8 : https://<relais>/<nom> mène à la campagne qui porte ce nom court.
   // Relais v4 : la partie se joue sous ce nom (plus de renvoi vers /p/<id>/ : l'adresse reste courte).
   const court = p.match(/^\/([a-z0-9-]{3,40})(\/.*)?$/);
@@ -302,8 +576,14 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
     if (!id) return fin(res, 404, 'Cette campagne n\'existe pas sur ce relais.');
     return suite(ami(req, res, url, { id, nom: court[1], suite: court[2] || '' }));
   }
-  if (req.method === 'GET' && p === '/') return fin(res, 200, 'Relais de Saga. Ouvre le lien que ton MJ t\'a donné.');
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 4 }));
+  if (req.method === 'GET' && (p === '/' || p === '/mes-parties')) {
+    const pageMesParties = lireFichier('mes-parties.html');
+    if (!pageMesParties) return fin(res, 200, 'Relais de Saga. Ouvre le lien que ton MJ t\'a donné.');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
+    return res.end(pageMesParties);
+  }
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 5, comptes: Object.keys(comptes).length }));
   return fin(res, 404);
 });
 
