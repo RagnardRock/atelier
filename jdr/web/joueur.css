@@ -130,6 +130,9 @@ body.joueur { display: flex; flex-direction: column; margin: 0; overflow: hidden
 .evenement-joueur small { color: var(--muted); }
 /* Völva 0.9 : le panneau à gauche (le séparateur suit, voir panneaux.js) */
 body.panneau-gauche #panneau { order: -2; }
+.onglets > button[hidden] { display: none; }
+body.panneau-vide #panneau, body.panneau-vide #table > .separateur { display: none; }
+.flottant > .flottant-corps > .onglet { padding-top: 4px; }
 body.panneau-gauche #table > .separateur { order: -1; }
 @media (max-width: 760px) { .onglets .outil-onglets { display: none; } }
 

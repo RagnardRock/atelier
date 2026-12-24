@@ -448,10 +448,58 @@
   }
   placerPanneau();
   placerDes();
+
+  // --- Völva 0.12.14 : chaque onglet se détache dans sa fenêtre, comme chez le MJ (pas sur téléphone) ---
+  const ONGLETS = ['fiche', 'chat', 'initiative', 'campagne', 'docs'];
+  const boutonOnglet = (o) => $(`.onglets [data-onglet="${o}"]`);
+  const nomOnglet = (o) => boutonOnglet(o).querySelector('span').textContent;
+  const detaches = () => (telephone.matches ? [] : (Panneaux.lire('joueur-detaches') || []).filter((o) => ONGLETS.includes(o)));
+  function choisirOnglet(o) {
+    etat.onglet = o;
+    boutonOnglet(o)?.classList.remove('nouveau');
+    for (const x of $$('.onglets [data-onglet]')) x.classList.toggle('on', x.dataset.onglet === o);
+    const dehors = detaches();
+    for (const x of ONGLETS) $(`#onglet-${x}`).hidden = x !== o && !dehors.includes(x);
+    if (o === 'chat') $('#chat').scrollTop = 1e9;
+  }
+  function placerOnglets() {
+    const dehors = detaches();
+    for (const o of ONGLETS) {
+      const fenetre = $(`.flottant[data-fenetre="joueur-onglet-${o}"]`);
+      if (!dehors.includes(o)) {
+        boutonOnglet(o).hidden = false;
+        $('#panneau').append($(`#onglet-${o}`));
+        fenetre?.remove();
+        continue;
+      }
+      boutonOnglet(o).hidden = true;
+      if (fenetre) continue;
+      const n = dehors.indexOf(o);
+      document.body.append(Panneaux.flottant({ cle: `joueur-onglet-${o}`, titre: nomOnglet(o), icone: boutonOnglet(o).querySelector('.codicon').className.replace(/.*codicon-/, ''), corps: $(`#onglet-${o}`),
+        defaut: { x: window.innerWidth - 420 - 40 * n, y: 90 + 40 * n, w: 380, h: 460 },
+        raccrocher: () => { Panneaux.ecrire('joueur-detaches', detaches().filter((x) => x !== o)); placerOnglets(); choisirOnglet(o); } }));
+    }
+    // Tout est détaché : plus de panneau, la carte prend la place.
+    const vide = ONGLETS.every((o) => dehors.includes(o));
+    document.body.classList.toggle('panneau-vide', vide);
+    choisirOnglet(!vide && dehors.includes(etat.onglet) ? ONGLETS.find((o) => !dehors.includes(o)) : etat.onglet || 'fiche');
+    window.dispatchEvent(new Event('resize'));
+  }
+  const detacherOnglet = (o) => { Panneaux.ecrire('joueur-detaches', [...new Set([...detaches(), o])]); placerOnglets(); };
+  for (const o of ONGLETS) {
+    boutonOnglet(o).addEventListener('contextmenu', (ev) => {
+      if (telephone.matches) return;
+      ev.preventDefault();
+      ouvrirMenu(ev.currentTarget, [{ icone: 'link-external', libelle: 'Détacher dans une fenêtre', faire: () => detacherOnglet(o) }]);
+    });
+  }
+  telephone.addEventListener('change', placerOnglets);
   $('.onglets').append(el('button', { className: 'outil-onglets', title: 'Disposition du panneau', onclick: (ev) => ouvrirMenu(ev.currentTarget, [
+    ...(telephone.matches ? [] : ONGLETS.filter((o) => !detaches().includes(o)).map((o) => ({ icone: 'link-external', libelle: `Détacher ${nomOnglet(o)}`, faire: () => detacherOnglet(o) }))),
     { icone: 'arrow-swap', libelle: document.body.classList.contains('panneau-gauche') ? 'Mettre le panneau à droite' : 'Mettre le panneau à gauche', faire: () => { Panneaux.ecrire('joueur-panneau-gauche', !document.body.classList.contains('panneau-gauche') || null); placerPanneau(); } },
-    { icone: 'discard', libelle: 'Largeur d\'origine', faire: () => { Panneaux.ecrire('largeur:joueur-panneau', null); $('#panneau').style.width = ''; window.dispatchEvent(new Event('resize')); } },
+    { icone: 'discard', libelle: 'Disposition d\'origine', faire: () => { for (const c of ['largeur:joueur-panneau', 'joueur-detaches']) Panneaux.ecrire(c, null); $('#panneau').style.width = ''; placerOnglets(); } },
   ]) }, ico('layout')));
+  placerOnglets();
 
   // --- Onglets ---
   for (const b of $$('.onglets [data-onglet]')) {
@@ -462,11 +510,7 @@
         if (b.classList.contains('on') && document.body.dataset.tiroir !== 'replie') { tiroir('replie'); return; }
         if (document.body.dataset.tiroir === 'replie') tiroir('moitie');
       }
-      etat.onglet = b.dataset.onglet;
-      b.classList.remove('nouveau');
-      for (const x of $$('.onglets [data-onglet]')) x.classList.toggle('on', x === b);
-      for (const o of ['fiche', 'chat', 'initiative', 'campagne', 'docs']) $(`#onglet-${o}`).hidden = o !== etat.onglet;
-      if (etat.onglet === 'chat') $('#chat').scrollTop = 1e9;
+      choisirOnglet(b.dataset.onglet);
     });
   }
 
