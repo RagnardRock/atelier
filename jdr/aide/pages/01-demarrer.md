@@ -39,7 +39,7 @@ Tout s’enregistre seul, un instant après chaque changement. Il n’y a pas de
 | Verre dépoli | L’effet glassmorphism de l’Atelier. |
 | Flou de Windows 11 | Floute le bureau derrière la fenêtre. Actif au prochain démarrage. |
 | Dossier des campagnes | Même chose que « Changer » sur l’écran des campagnes. |
-| Relais (adresse, clé) | L’adresse de ton relais pour jouer par Internet. Voir [[Accueillir les joueurs]]. |
+| Relais (adresse, compte) | L’adresse de ton relais pour jouer par Internet. Voir [[Accueillir les joueurs]]. |
 | Modèle de Loki | Par défaut, Opus, Sonnet ou Haiku. |
 | Commande Claude Code | `claude` en général. |
 | Loki peut lancer des commandes | Rarement utile, plus lent. |

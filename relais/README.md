@@ -69,7 +69,7 @@ amis (le code de la partie est dedans). Chaque nouveau joueur attend que le MJ l
 | `SMTP_UTILISATEUR`, `SMTP_MDP`, `SMTP_DE` | vide | Le compte d'envoi (`SMTP_DE` : l'expéditeur, sinon l'utilisateur) |
 | `SMTP_TLS` | `oui` | `non` : un serveur de mail sur la même machine, sans chiffrement |
 | `ADRESSE_PUBLIQUE` | vide | `https://…` du relais, pour le lien du mail (sinon l'en-tête Host, avec `CONFIANCE_PROXY=1`) |
-| `RELAIS_ADMIN` | vide | L'identifiant du compte administrateur (Völva 0.12.5). Avec lui, plus d'ouverture sans clé ni compte MJ |
+| `RELAIS_ADMIN` | vide | L'identifiant du compte administrateur, qui peut couper un compte (facultatif) |
 
 Les limites sont prudentes : 40 requêtes par seconde et par adresse, 64 Ko par demande d'un ami, une
 partie fermée 90 s après que le MJ a perdu le fil (il revient dans la même partie s'il se reconnecte
@@ -146,26 +146,17 @@ for f in relais.js mes-parties.html mes-parties.js; do curl -fsSLO "https://raw.
 sudo systemctl restart saga-relais
 ```
 
-## Les comptes MJ (Völva 0.12.5, version 6)
+## Les comptes et Völva (Völva 0.12.10, version 11)
 
-Un MJ ouvre ses tables avec son compte « Mes parties » au lieu de la clé partagée (Réglages de Völva ›
-**Compte MJ**). L'administrateur du relais est le compte nommé dans `RELAIS_ADMIN` : dans **Mon compte**, le
-bloc **MJ du relais** liste les comptes, **Faire MJ**, **Retirer MJ**, **Couper** (ses tables se ferment tout
-de suite, son coffre ne reçoit plus rien) et **Rétablir**.
+Plus de différence entre MJ et joueur : tout compte « Mes parties » peut ouvrir une table. **Völva doit être
+connecté** (Réglages › **Se connecter**, qui ouvre la page du relais) : la clé ne lui sert plus. La clé
+(`RELAIS_CLE`) reste pour Saga.
 
-- Avec `RELAIS_ADMIN`, sans `RELAIS_CLE` : seuls les comptes MJ ouvrent une table.
-- Avec les deux : la clé marche encore (Saga, un MJ sans compte), sauf pour les campagnes d'un MJ coupé.
-- `/sante` donne `"mj"` : le nombre de comptes MJ.
+`RELAIS_ADMIN` (facultatif) nomme le compte administrateur : dans **Mon compte**, le bloc **Comptes du relais**
+liste les comptes et permet d'en **Couper** un (ses tables se ferment, son coffre ne reçoit plus rien) ou de le
+**Rétablir**. Rien à faire pour chaque nouveau MJ.
 
-Mettre en place sur un relais déjà installé :
-
-```sh
-cd /home/ubuntu/saga-relais
-for f in relais.js mes-parties.html mes-parties.js; do curl -fsSLO "https://raw.githubusercontent.com/RagnardRock/atelier/main/relais/$f"; done
-sudo systemctl edit saga-relais    # ajouter : [Service] puis Environment=RELAIS_ADMIN=<ton identifiant>
-sudo systemctl restart saga-relais
-curl -s http://127.0.0.1:8790/sante   # "version":6
-```
+Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":11`.
 
 ## « La table est ouverte » sur le téléphone (Völva 0.12.9, version 10)
 
@@ -192,7 +183,7 @@ Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondr
 
 ## Le bilan du MJ (Völva 0.12.6, version 7)
 
-Völva connecté avec un compte MJ envoie les statistiques de chaque campagne (`POST /comptes/mj-stats`, au plus
+Völva connecté envoie les statistiques de chaque campagne (`POST /comptes/mj-stats`, au plus
 toutes les 10 minutes et à la fin d'une séance). Elles sont chiffrées avec le compte. Mes parties montre un
 bandeau MJ (préparation, jeu, séances, campagnes) et le bilan de l'année sous `#bilan/<année>`.
 Mettre à jour : les trois fichiers comme plus haut, puis `/sante` doit répondre `"version":7`.

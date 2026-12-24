@@ -69,7 +69,7 @@ function creer({ log = () => {}, perdu = () => {}, lienChange = () => {} } = {})
   async function ecouter(s, premier) {
     // Saga 1.38 : une campagne revient toujours dans SA salle (le même lien à chaque séance).
     const camp = s.campagne ? `&campagne=${encodeURIComponent(s.campagne.id)}&cs=${encodeURIComponent(s.campagne.secret)}${s.campagne.nom ? `&nom=${encodeURIComponent(s.campagne.nom)}` : ''}` : '';
-    const url = `${s.base}/hote/ouvrir?cle=${encodeURIComponent(s.cle)}${camp}${s.salle ? `&salle=${encodeURIComponent(s.salle)}&secret=${encodeURIComponent(s.secret)}` : ''}`;
+    const url = `${s.base}/hote/ouvrir?client=volva${camp}${s.salle ? `&salle=${encodeURIComponent(s.salle)}&secret=${encodeURIComponent(s.secret)}` : ''}`;
     s.controle = new AbortController();
     const r = await fetch(url, { headers: { Accept: 'text/event-stream', ...(s.sessionMj ? { Authorization: `Bearer ${s.sessionMj}` } : {}) }, signal: s.controle.signal });
     if (!r.ok) {

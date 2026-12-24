@@ -602,7 +602,9 @@ handle('seance:relais', async () => {
   const config = await readConfig();
   if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne l\'adresse de ton relais dans les Réglages de Völva.');
   const meta = await lireJson(fichierCampagne(campagne), {});
-  return seance.relais.ouvrir({ adresse: config.relaisAdresse, cle: config.relaisCle, session: config.relaisSession, secretCampagne: await secretSalle(meta.id) });
+  // Völva 0.12.10 : il faut un compte du relais (Réglages › Se connecter) ; la clé reste pour Saga.
+  if (!config.relaisSession) throw new Error('Connecte-toi d\'abord : Réglages › Se connecter.');
+  return seance.relais.ouvrir({ adresse: config.relaisAdresse, session: config.relaisSession, secretCampagne: await secretSalle(meta.id) });
 });
 // Völva 0.12.5 : le compte MJ sur le relais (Mes parties). La session sert à ouvrir la salle à la place de la clé.
 async function appelCompte(route, corps, session = '') {
@@ -624,6 +626,35 @@ handle('relais:connexion', async (_e, id, mdp) => {
   const r = await appelCompte('connexion', { id: String(id || ''), mdp: String(mdp || '') });
   await modifierConfig((c) => { c.relaisCompte = r.compte.id; c.relaisSession = r.session; });
   return { id: r.compte.id, mj: r.compte.mj, admin: r.compte.admin };
+});
+// Völva 0.12.10 : se connecter sur la page du relais (Mes parties), dans une fenêtre de Völva ; sa session revient ici.
+handle('relais:connexionWeb', async (event, adresse) => {
+  if (String(adresse || '').trim()) await modifierConfig((c) => { c.relaisAdresse = String(adresse).trim(); });
+  const config = await readConfig();
+  if (!String(config.relaisAdresse || '').trim()) throw new Error('Donne d\'abord l\'adresse de ton relais.');
+  const base = require('./relais-client').creer().normaliser(config.relaisAdresse);
+  const parent = BrowserWindow.fromWebContents(event.sender);
+  const w = new BrowserWindow({ width: 980, height: 760, parent, modal: false, autoHideMenuBar: true, backgroundColor: '#0e0f16', title: 'Se connecter',
+    webPreferences: { partition: `connexion-${Date.now()}`, contextIsolation: true, nodeIntegration: false, sandbox: true } });
+  w.webContents.setUserAgent(`${w.webContents.getUserAgent()} Volva/${app.getVersion()}`);
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  await w.loadURL(`${base}/`).catch(() => {});
+  return new Promise((resoudre) => {
+    let fini = false;
+    const finir = (r) => { if (fini) return; fini = true; clearInterval(t); if (!w.isDestroyed()) w.close(); resoudre(r); };
+    const t = setInterval(async () => {
+      if (w.isDestroyed()) return finir(null);
+      let s = null;
+      try { s = JSON.parse(await w.webContents.executeJavaScript("localStorage.getItem('volva-compte')") || 'null'); } catch { /* page en cours */ }
+      if (!s?.session) return;
+      try {
+        const r = await appelCompte('moi', null, s.session);
+        await modifierConfig((c) => { c.relaisCompte = r.compte.id; c.relaisSession = s.session; c.relaisCle = ''; });
+        finir({ id: r.compte.id, admin: r.compte.admin });
+      } catch { /* session pas encore valide */ }
+    }, 700);
+    w.on('closed', () => finir(null));
+  });
 });
 handle('relais:compte', async () => {
   const config = await readConfig();

@@ -190,6 +190,16 @@
     .plaque.succes > .i { width: 26px; height: 26px; flex: none; color: var(--accent-2); }
     .plaque.succes b { display: block; color: var(--text-strong); font-weight: 600; font-size: 13px; }
     .plaque.succes small { color: var(--muted); font-size: 11px; }
+    .plaque.succes.verrou { opacity: .45; }
+    .plaque.succes.verrou > .i { color: var(--muted); }
+    .titre-succes { display: flex; align-items: center; gap: 14px; }
+    .titre-succes .titre-section { margin-right: auto; }
+    .completion { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+    .completion b { color: var(--text-strong); font-weight: 600; }
+    .jauge { display: inline-block; width: 120px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+    .jauge i { display: block; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+    .succes-campagne { margin-bottom: 18px; }
+    .succes-tete { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; color: var(--text); font-size: 13px; }
     .badge-mj { margin-left: 10px; padding: 2px 8px; border-radius: 999px; background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: var(--accent-text); font-size: 12px; font-weight: 700; vertical-align: middle; }
     .campagnes-mj { display: flex; flex-direction: column; gap: 12px; }
     .campagne-mj { display: flex; gap: 16px; padding: 12px; }
