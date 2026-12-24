@@ -27,7 +27,7 @@ test('Relais : page du MJ, MJ de la partie, succès gardés avec la partie', asy
   const h = await fetch(`${BASE}/hote/ouvrir?campagne=campagneDDDDDDDDDDDD&cs=${'s'.repeat(24)}&nom=la-tour`, { signal: controle.signal, headers: { Authorization: `Bearer ${mj.session}` } });
   assert.equal(h.status, 200);
   await post('mj-stats', { campagne: 'campagneDDDDDDDDDDDD', nom: 'La Tour noire', prep: 1, joue: 7200e3, des: 3, seances: [{ debut: Date.now() - 86400e3, duree: 7200e3, des: 3 }], jours: {} }, mj.session);
-  const succes = [{ id: 'premier-20', nom: 'Le premier 20', obtenu: 1700000000000 }, { id: '../x', nom: 'non' }];
+  const succes = [{ id: 'premier-20', nom: 'Le premier 20', texte: 'Faire un 20 naturel.', obtenu: 1700000000000 }, { id: '../x', nom: 'non' }];
   let moi = (await post('parties', { ajouter: { chemin: '/la-tour/', jeton: 'jetonjetonjeton1', campagne: 'La Tour noire', perso: 'Karruk', succes } }, karruk.session)).compte;
   assert.deepEqual(moi.parties[0].mj, { id: 'ragna', avatar: '' });
   assert.equal(JSON.stringify(moi.parties[0].succes), JSON.stringify([succes[0]]));
