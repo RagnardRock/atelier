@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('volva', {
   seanceRelais: () => ipcRenderer.invoke('seance:relais'),
   // Völva 0.12.5 : le compte MJ sur le relais.
   relaisConnexion: (id, mdp) => ipcRenderer.invoke('relais:connexion', id, mdp),
+  relaisConnexionWeb: (adresse) => ipcRenderer.invoke('relais:connexionWeb', adresse),
   relaisCompte: () => ipcRenderer.invoke('relais:compte'),
   relaisDeconnexion: () => ipcRenderer.invoke('relais:deconnexion'),
   relaisStats: (d) => ipcRenderer.invoke('relais:stats', d),

@@ -44,6 +44,7 @@ test('Relais : page du MJ, MJ de la partie, succès gardés avec la partie', asy
   assert.equal(JSON.stringify(page.campagnes[0].joueurs.map((j) => [j.id, j.perso])), JSON.stringify([['karruk', 'Karruk']]));
   assert.equal(page.joueurs, 1);
   assert.equal((await get('mj?id=ragna', autre.session)).status, 404);
-  assert.equal((await get('mj?id=karruk', karruk.session)).status, 404);
+  // karruk ne mène aucune table : sa page n'a rien à montrer à ragna, qui ne joue pas chez lui.
+  assert.equal((await get('mj?id=karruk', mj.session)).status, 404);
   assert.equal((await get('mj?id=ragna', mj.session)).status, 200);
 });

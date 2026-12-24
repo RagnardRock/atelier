@@ -38,6 +38,8 @@
 //   ADRESSE_PUBLIQUE  https://… pour le lien du mail (sinon l'en-tête Host, avec CONFIANCE_PROXY=1)
 //   FUSEAU            le fuseau horaire des mails de rappel (Europe/Paris)
 //
+// Völva 0.12.10 (relais v11) : tout compte peut ouvrir une table ; Völva doit se connecter (client=volva), la clé
+// reste pour Saga. L'administrateur (RELAIS_ADMIN, facultatif) peut seulement couper un compte.
 // Völva 0.12.9 (relais v10) : « La table est ouverte » en notification sur le téléphone (Web Push : /comptes/push,
 // /comptes/sw.js, /comptes/manifest.json) ; clés VAPID_PUBLIQUE / VAPID_PRIVEE, sinon .vapid.json dans DONNEES.
 // Völva 0.12.8 (relais v9) : la page d'un MJ vue par ses joueurs (GET /comptes/mj?id=), le MJ de chaque partie,
@@ -198,8 +200,10 @@ function ouvrirFlux(req, res, url) {
   if (req.headers.authorization && !s) return fin(res, 403, 'Session MJ finie : reconnecte-toi dans les Réglages de Völva.');
   if (s?.c.coupe) return fin(res, 403, 'Ton accès MJ à ce relais est coupé.');
   const parCompte = Boolean(s) && estMj(s.id, s.c);
+  // Völva 0.12.10 : Völva ouvre toujours avec un compte (client=volva) ; la clé ne sert plus qu'à Saga.
+  if (url.searchParams.get('client') === 'volva' && !parCompte) return fin(res, 403, 'Connecte-toi d\'abord : Réglages de Völva › Se connecter.');
   const parCle = CLE ? egal(url.searchParams.get('cle') || '', CLE) : !ADMIN;
-  if (!parCompte && !parCle) return fin(res, 403, s ? 'Ce compte n\'est pas un compte MJ sur ce relais.' : CLE ? 'Mauvaise clé de relais.' : 'Ce relais demande un compte MJ.');
+  if (!parCompte && !parCle) return fin(res, 403, CLE ? 'Mauvaise clé de relais.' : 'Ce relais demande un compte.');
   // Saga 1.38 : une campagne ouvre toujours la même salle (son id), prouvée par son secret.
   const idCampagne = url.searchParams.get('campagne') || '';
   if (idCampagne) {
@@ -592,7 +596,8 @@ async function envoyerRappels() {
 }
 setInterval(() => { envoyerRappels().catch(() => {}); }, Number(process.env.RAPPELS_INTERVALLE) || 10 * 60e3).unref();
 // Völva 0.12.5 : MJ = l'administrateur, ou un compte qu'il a fait MJ ; un MJ coupé ne l'est plus.
-const estMj = (id, c) => Boolean(c) && !c.coupe && (id === ADMIN || Boolean(c.mj));
+// Völva 0.12.10 : plus de différence entre MJ et joueur, tout compte peut mener (sauf s'il est coupé).
+const estMj = (id, c) => Boolean(c) && !c.coupe;
 const campagnesDe = (id) => Object.entries(campagnes).filter(([, x]) => x.compte === id).map(([k, x]) => ({ nom: x.nom || '', vu: x.vu || 0, direct: Boolean(salles.get(k)?.flux) }));
 // Couper un MJ : ses salles ouvertes se ferment tout de suite.
 function couperMj(id) { for (const [k, x] of Object.entries(campagnes)) if (x.compte === id && salles.get(k)) fermerSalle(salles.get(k), 'MJ coupé'); }
@@ -687,7 +692,7 @@ function lireFichier(nom) { if (!(nom in fichiersPage)) { try { fichiersPage[nom
 async function routeComptes(req, res, url) {
   const p = url.pathname;
   const ip = ipDe(req);
-  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 10 });
+  if (req.method === 'GET' && p === '/comptes/etat') return json(res, 200, { comptes: true, mail: Boolean(SMTP.hote), version: 11 });
   if (req.method === 'GET' && p === '/comptes/page.js') {
     const f = lireFichier('mes-parties.js');
     if (!f) return fin(res, 404);
@@ -944,7 +949,7 @@ const serveur = http.createServer({ headersTimeout: 15e3, requestTimeout: 0, max
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'" });
     return res.end(pageMesParties);
   }
-  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 10, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
+  if (req.method === 'GET' && p === '/sante') return fin(res, 200, JSON.stringify({ ok: true, salles: salles.size, cle: Boolean(CLE), campagnes: Object.keys(campagnes).length, version: 11, comptes: Object.keys(comptes).length, mj: Object.keys(comptes).filter((k) => estMj(k, comptes[k])).length }));
   return fin(res, 404);
 });
 

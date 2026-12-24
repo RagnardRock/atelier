@@ -517,7 +517,7 @@
     async function majMjs(corps = {}) {
       const l = (await api('admin', corps)).comptes;
       mjs.replaceChildren(...l.map((x) => el('div', { className: 'ligne' },
-        el('span', { className: 'texte' }, el('b', {}, x.id, x.admin ? el('span', { className: 'ici' }, 'admin') : x.coupe ? el('span', { className: 'ici coupe' }, 'coupé') : x.mj ? el('span', { className: 'ici' }, 'MJ') : ''),
+        el('span', { className: 'texte' }, el('b', {}, x.id, x.admin ? el('span', { className: 'ici' }, 'admin') : x.coupe ? el('span', { className: 'ici coupe' }, 'coupé') : ''),
           el('small', {}, [x.campagnes.length ? x.campagnes.map((k) => k.nom || '?').join(', ') : '', `vu ${depuis(x.vu)}`].filter(Boolean).join(' · '))),
         ...boutonsMj(x))));
     }
@@ -528,7 +528,7 @@
       } }, texte);
       if (x.admin) return [];
       if (x.coupe) return [b('Rétablir', { coupe: false })];
-      return x.mj ? [b('Retirer MJ', { mj: false }), b('Couper', { coupe: true }, 'danger')] : [b('Faire MJ', { mj: true })];
+      return [b('Couper', { coupe: true }, 'danger')];
     }
     if (c.admin) majMjs().catch(() => {});
 
@@ -537,7 +537,7 @@
       el('div', { className: 'entete' }, el('h1', {}, 'Mon compte')),
       el('div', { className: 'infos-compte' },
         el('span', {}, 'Identifiant ', el('b', {}, c.id)),
-        c.mj ? el('span', {}, el('b', {}, c.admin ? 'Administrateur' : 'MJ'), ' du relais') : '',
+        c.admin ? el('span', {}, el('b', {}, 'Administrateur'), ' du relais') : '',
         el('span', {}, 'Créé ', el('b', {}, depuis(c.cree))),
         el('span', {}, el('b', {}, String(c.parties.length)), ` partie${c.parties.length > 1 ? 's' : ''}`)),
       el('div', { className: 'compte-grille' },
@@ -547,7 +547,7 @@
         bloc('cloche', 'Notifications', '', notifications),
         c.mail ? bloc('horloge', 'Rappels', c.email ? '' : 'Ajoute un e-mail pour les recevoir.', rappels) : '',
         bloc('archive', 'Parties retirées', '', listeRetirees),
-        c.admin ? bloc('mj', 'MJ du relais', '', mjs) : '',
+        c.admin ? bloc('mj', 'Comptes du relais', '', mjs) : '',
         bloc('corbeille', 'Supprimer le compte', '', suppression))));
   }
   function route() {

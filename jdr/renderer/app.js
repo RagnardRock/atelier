@@ -1421,8 +1421,6 @@ const App = (() => {
         { type: 'info', text: 'Les nouvelles campagnes y sont créées, et Völva y cherche les campagnes existantes.' },
         { key: 'relaisAdresse', label: 'Relais des séances en ligne (adresse)', type: 'text', value: config.relaisAdresse || '' },
         { type: 'element', element: compteMj },
-        { key: 'relaisCle', label: 'Clé du relais (sans compte MJ)', type: 'text', value: config.relaisCle || '' },
-        { type: 'info', text: 'Le relais (relais/ dans l\'Atelier, posé sur ton serveur) donne à chaque campagne un lien fixe pour les joueurs, sans ouvrir de port chez toi. Sans relais, les joueurs du même réseau passent par le lien « maison ».' },
         { key: 'claudeModel', label: 'Modèle de Loki (propulsé par Claude)', type: 'select', value: config.claudeModel || '', choices: [['', 'Par défaut (celui de Claude Code)'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] },
         { key: 'claudeCommand', label: 'Commande Claude Code', type: 'text', value: config.claudeCommand || 'claude' },
         { key: 'claudeCommandes', label: 'Loki peut lancer des commandes (PowerShell, Python…) : plus lent, rarement utile', type: 'checkbox', value: Boolean(config.claudeCommandes) },
@@ -1443,38 +1441,23 @@ const App = (() => {
       v.claudeSansDemander = {};
       for (const f of familles) { if (v[`sansDemander-${f.id}`]) v.claudeSansDemander[f.id] = true; delete v[`sansDemander-${f.id}`]; }
     }
-    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim(), relaisCle: v.relaisCle.trim() }) : config;
+    const c = v ? await api.writeConfig({ ...v, dossierCampagnes: v.dossierCampagnes.trim() || config.dossierCampagnes, relaisAdresse: v.relaisAdresse.trim() }) : config;
     if (await appliquerTheme(c)) notify('Le flou de Windows 11 sera actif au prochain démarrage de Völva.', 'info', 6000);
     if (!etat.camp) listeCampagnes().catch(erreur);
   }
 
-  // Völva 0.12.5 : le compte MJ sur le relais (celui de Mes parties, fait MJ par l'administrateur du relais).
+  // Völva 0.12.10 : le compte du relais (celui de Mes parties). Il faut être connecté pour ouvrir une table en ligne.
   function blocCompteMj(adresse) {
     const zone = el('div', { className: 'compte-mj' });
     const erreurMj = el('small', { className: 'erreur-mj' });
-    function connecte(c) {
-      zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'),
-        el('div', { className: 'compte-mj-etat' },
-          el('b', {}, `@${c.id}`),
-          c.hors ? el('small', {}, c.hors) : el('small', { className: c.mj ? 'ok' : 'erreur-mj' }, c.admin ? 'administrateur' : c.mj ? 'MJ' : 'pas MJ sur ce relais'),
-          el('span', { className: 'spacer' }),
-          el('button', { type: 'button', className: 'button small', onclick: async () => { await api.relaisDeconnexion().catch(erreur); deconnecte(); } }, 'Se déconnecter')));
-    }
-    function deconnecte() {
-      const id = el('input', { type: 'text', placeholder: 'identifiant', autocomplete: 'username' });
-      const mdp = el('input', { type: 'password', placeholder: 'mot de passe', autocomplete: 'current-password' });
-      const aller = async () => {
-        erreurMj.textContent = '';
-        try {
-          await api.writeConfig({ relaisAdresse: String(adresse() || '').trim() });
-          connecte(await api.relaisConnexion(id.value.trim(), mdp.value));
-        } catch (err) { erreurMj.textContent = cleanError(err); }
-      };
-      for (const i of [id, mdp]) i.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); aller(); } });
-      zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'),
-        el('div', { className: 'compte-mj-form' }, id, mdp, el('button', { type: 'button', className: 'button small primary', onclick: aller }, 'Se connecter'), erreurMj));
-    }
-    zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte MJ'), el('small', {}, '…'));
+    const ligne = (...enfants) => zone.replaceChildren(el('span', { className: 'field-label' }, 'Compte'), el('div', { className: 'compte-mj-etat' }, ...enfants, erreurMj));
+    const connecte = (c) => ligne(el('b', {}, `@${c.id}`), c.hors ? el('small', {}, c.hors) : '', el('span', { className: 'spacer' }),
+      el('button', { type: 'button', className: 'button small', onclick: async () => { await api.relaisDeconnexion().catch(erreur); deconnecte(); } }, 'Se déconnecter'));
+    const deconnecte = () => ligne(el('button', { type: 'button', className: 'button small primary', onclick: async () => {
+      erreurMj.textContent = '';
+      try { const c = await api.relaisConnexionWeb(String(adresse() || '').trim()); if (c) connecte(c); } catch (err) { erreurMj.textContent = cleanError(err); }
+    } }, 'Se connecter'));
+    ligne(el('small', {}, '…'));
     api.relaisCompte().then((c) => (c ? connecte(c) : deconnecte())).catch(() => deconnecte());
     return zone;
   }

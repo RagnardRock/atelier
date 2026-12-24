@@ -44,7 +44,7 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${BASE}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
   const post = (route, corps, session) => fetch(`${BASE}/comptes/${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session}` } : {}) }, body: JSON.stringify(corps) });
 
-  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 10 });
+  assert.deepEqual(await (await fetch(`${BASE}/comptes/etat`)).json(), { comptes: true, mail: true, version: 11 });
   assert.match(await (await fetch(`${BASE}/`)).text(), /Mes parties/);
   assert.equal((await post('creer', { id: 'Ka', mdp: 'motdepasse' })).status, 400);
   assert.equal((await post('creer', { id: 'karruk', mdp: 'court' })).status, 400);
@@ -132,12 +132,12 @@ test('Relais : comptes, liste chiffrée, mot de passe oublié par mail', async (
   assert.equal(JSON.parse(Buffer.from(q.corps, 'base64').toString()).compte, undefined);
 });
 
-test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', async (t) => {
+test('Relais : comptes (tout compte ouvre une salle, Völva doit se connecter, couper)', async (t) => {
   const port = PORT + 1;
   const base = `http://127.0.0.1:${port}`;
   const donnees = fs.mkdtempSync(path.join(os.tmpdir(), 'relais-'));
   const relais = spawn(process.execPath, [path.join(__dirname, '..', '..', 'relais', 'relais.js')], {
-    env: { ...process.env, PORT: String(port), HOTE: '127.0.0.1', DONNEES: donnees, COMPTES_CLE: 'cle-essai', RELAIS_ADMIN: 'ragna', RELAIS_CLE: '' }, stdio: 'ignore' });
+    env: { ...process.env, PORT: String(port), HOTE: '127.0.0.1', DONNEES: donnees, COMPTES_CLE: 'cle-essai', RELAIS_ADMIN: 'ragna', RELAIS_CLE: 'cle-de-saga-123' }, stdio: 'ignore' });
   const controles = [];
   t.after(() => { for (const c of controles) c.abort(); relais.kill(); fs.rmSync(donnees, { recursive: true, force: true }); });
   for (let i = 0; i < 50; i++) { try { if ((await fetch(`${base}/sante`)).ok) break; } catch { /* pas encore */ } await attendre(100); }
@@ -148,18 +148,17 @@ test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', 
   const joueur = await creer('ael');
   assert.equal(admin.compte.mj, true);
   assert.equal(admin.compte.admin, true);
-  assert.equal(mj.compte.mj, false);
-  // Ouvrir une salle : sans clé ni compte, refusé (il y a un administrateur) ; un compte joueur, refusé.
-  const ouvrir = (session, camp = 'campagneBBBBBBBBBBBB') => {
+  assert.equal(mj.compte.mj, true);
+  // Völva 0.12.10 : Völva (client=volva) doit avoir un compte, même avec la clé ; Saga passe avec la clé.
+  const ouvrir = (session, camp = 'campagneBBBBBBBBBBBB', suite = '&client=volva') => {
     const c = new AbortController(); controles.push(c);
-    return fetch(`${base}/hote/ouvrir?campagne=${camp}&cs=${'s'.repeat(24)}&nom=la-tour`, { signal: c.signal, headers: session ? { Authorization: `Bearer ${session}` } : {} });
+    return fetch(`${base}/hote/ouvrir?campagne=${camp}&cs=${'s'.repeat(24)}&nom=${camp === 'campagneSAGASAGASAGA' ? 'saga' : 'la-tour'}${suite}`, { signal: c.signal, headers: session ? { Authorization: `Bearer ${session}` } : {} });
   };
   assert.equal((await ouvrir('')).status, 403);
-  assert.equal((await ouvrir(mj.session)).status, 403);
-  // L'administrateur en fait un MJ : il ouvre sa salle ; la campagne est à lui.
-  assert.equal((await post('admin', { id: 'bjorn', mj: true }, joueur.session)).status, 403);
-  const liste = (await (await post('admin', { id: 'bjorn', mj: true }, admin.session)).json()).comptes;
-  assert.equal(liste.find((x) => x.id === 'bjorn').mj, true);
+  assert.equal((await ouvrir('', 'campagneBBBBBBBBBBBB', '&client=volva&cle=cle-de-saga-123')).status, 403);
+  assert.equal((await ouvrir('', 'campagneSAGASAGASAGA', '&cle=cle-de-saga-123')).status, 200);
+  assert.equal((await ouvrir('', 'campagneSAGASAGASAGA', '&cle=mauvaise')).status, 403);
+  assert.equal((await post('admin', { id: 'bjorn', coupe: true }, joueur.session)).status, 403);
   const h = await ouvrir(mj.session);
   assert.equal(h.status, 200);
   await h.body.getReader().read();
@@ -180,7 +179,6 @@ test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', 
   assert.equal((await post('admin', { id: 'ragna', coupe: true }, admin.session)).status, 400);
   // Völva 0.12.6 : les chiffres d'une campagne suivent le compte MJ (pas celui d'un joueur).
   const chiffres = { campagne: 'campagneBBBBBBBBBBBB', nom: 'La tour', prep: 3600e3, joue: 7200e3, des: 140, critiques: 6, joueurs: 4, seances: [{ debut: Date.parse('2026-03-01T20:00'), duree: 7200e3, des: 140 }], jours: { '2026-03-01': { prep: 1000, joue: 7200e3, des: 140, critiques: 6 }, mauvais: { prep: 1 } } };
-  assert.equal((await post('mj-stats', chiffres, joueur.session)).status, 403);
   assert.equal((await post('mj-stats', { ...chiffres, campagne: '../x' }, mj.session)).status, 400);
   assert.equal((await post('mj-stats', chiffres, mj.session)).status, 200);
   const st = (await (await fetch(`${base}/comptes/moi`, { headers: { Authorization: `Bearer ${mj.session}` } })).json()).compte.statsMj;
@@ -188,5 +186,5 @@ test('Relais : comptes MJ (ouvrir une salle par son compte, faire MJ, couper)', 
   assert.equal(st[0].des, 140);
   assert.equal(st[0].seances.length, 1);
   assert.deepEqual(Object.keys(st[0].jours), ['2026-03-01']);
-  assert.equal((await (await fetch(`${base}/sante`)).json()).mj, 2);
+  assert.equal((await (await fetch(`${base}/sante`)).json()).mj, 3);
 });
