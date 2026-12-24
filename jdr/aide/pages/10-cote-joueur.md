@@ -24,6 +24,9 @@ Si la séance n’a pas commencé, tu vois déjà ta fiche, ou tu peux créer to
 - **En haut** : le nom de la campagne, **Table** et **Tableaux** pour passer de l’un à l’autre, « Hors ligne » si la connexion est coupée, le son.
 - **La carte** : ce que ton personnage voit. Le reste est dans le noir.
 - **Le panneau** : les onglets Fiche, Chat, Tour, Campagne, Docs. Son bord se tire ; il passe à gauche ou à droite (bouton de disposition).
+- Chaque onglet se **détache** dans une fenêtre (clic droit sur l’onglet, ou bouton de disposition). La fenêtre se déplace par sa barre et s’agrandit par son coin ; l’épingle la raccroche. Tout détaché, le panneau disparaît et la carte prend la place. **Disposition d’origine** remet tout. Pas sur téléphone.
+
+![Chat et Tour détachés](360-joueur-detache.webp)
 
 ## Sur la carte
 
