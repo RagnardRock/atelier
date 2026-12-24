@@ -49,7 +49,8 @@ const VueJoueurs = (() => {
         x.fiche = choix.value;
         if (choix.value && !x.fiches.includes(choix.value)) x.fiches.push(choix.value);
         sauver();
-        if (en) ctx.api.seanceAttribuer(en.id, choix.value).catch(ctx.erreur);
+        // L'état de la séance n'arrive qu'un peu après : on le met à jour ici pour que la carte suive tout de suite.
+        if (en) { en.fiche = choix.value; ctx.api.seanceAttribuer(en.id, choix.value).catch(ctx.erreur); }
         ctx.rafraichir();
       });
       const note = el('textarea', { rows: 2, value: x.note || '', placeholder: 'Tes notes : disponibilités, préférences, ce qu\'il aime dans le jeu…' });

@@ -195,6 +195,8 @@ function creer({ log = () => {}, versMj = () => {}, dossiers, cheminMedia, donne
       if (compte) {
         const k = Object.keys(connus).find((x) => connus[x].compte === compte.id);
         if (k) jeton = k;
+        // Le jeton gardé par ce navigateur est celui d'un AUTRE compte (on a changé de compte) : il ne compte pas.
+        else if (jeton && (connus[jeton]?.compte || [...attente.values()].find((x) => x.jeton === jeton)?.compte || [...clients.values()].find((x) => x.jeton === jeton)?.compte)) jeton = '';
       }
       // Déjà dans la séance (la page rechargée, le Wi-Fi coupé) : il retrouve sa place.
       const deja = jeton ? [...clients.values()].find((c) => egal(c.jeton, jeton)) : null;
