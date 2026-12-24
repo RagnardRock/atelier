@@ -50,6 +50,8 @@ const VueMacros = (() => {
       const fiche = el('select', {}, el('option', { value: '', textContent: 'Toute la campagne', selected: !macro.fiche }),
         ...c.fiches.filter((f) => f.sorte !== 'objet').map((f) => el('option', { value: f.id, textContent: f.nom, selected: f.id === macro.fiche })));
       fiche.addEventListener('change', () => { macro.fiche = fiche.value; sauver(); ctx.rafraichir(); });
+      const resultat = el('select', {}, ...Macros.VUES.map(([v, l]) => el('option', { value: v, textContent: l, selected: (macro.resultat || '') === v })));
+      resultat.addEventListener('change', () => { if (resultat.value) macro.resultat = resultat.value; else delete macro.resultat; sauver(); });
       const joueurs = el('input', { type: 'checkbox', checked: macro.joueurs });
       joueurs.addEventListener('change', () => { macro.joueurs = joueurs.checked; sauver(); ctx.rafraichir(); });
       const icone = el('button', { className: 'button small', title: 'Icône', onclick: (ev) => ouvrirMenu(ev.currentTarget, ICONES.map((i) => ({ icone: i, libelle: i, faire: () => { macro.icone = i; sauver(); ctx.rafraichir(); } }))) }, ico(macro.icone), 'Icône');
@@ -72,7 +74,7 @@ const VueMacros = (() => {
         macro.auteur === 'joueur' ? el('div', { className: 'alerte' }, ico('account'),
           el('span', { className: 'spacer' }, 'Écrite ou retouchée par le joueur : elle ne lit que ce qu\'il voit, ne tire que les tables visibles et ne change que ce qu\'il peut changer.'),
           el('button', { className: 'button small', title: 'La macro a alors les mêmes droits que les tiennes', onclick: () => { delete macro.auteur; sauver(); ctx.rafraichir(); } }, ico('check'), 'Lui faire confiance')) : '',
-        el('div', { className: 'rangee' }, ctx.champ('Pour', fiche), el('label', { className: 'champ case' }, joueurs, el('span', {}, 'Le joueur la voit et la lance')), icone),
+        el('div', { className: 'rangee' }, ctx.champ('Pour', fiche), ctx.champ('Résultat', resultat), el('label', { className: 'champ case' }, joueurs, el('span', {}, 'Le joueur la voit et la lance')), icone),
         el('div', { className: 'colonnes-macro' },
           el('div', { className: 'blocs-racine defile' }, editeurBlocs(macro.blocs, ctx, sauver, ficheDe(macro)?.sorte || 'pj')),
           el('aside', { className: 'panneau essai-macro' },

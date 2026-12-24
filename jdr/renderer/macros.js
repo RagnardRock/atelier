@@ -1,6 +1,6 @@
 // Völva : les macros, en blocs (sans code).
 //
-// Une macro : { id, nom, icone, fiche ('' = macro de campagne), joueurs (visible des joueurs), blocs }
+// Une macro : { id, nom, icone, fiche ('' = macro de campagne), joueurs (visible des joueurs), resultat ('' | lanceur | mj), blocs }
 // Les blocs :
 //   { type: 'jet', libelle, formule, variable }           lance une formule, garde le total dans @variable
 //   { type: 'annonce', texte }                             un message (« {1d6} dégâts à @cible »)
@@ -79,6 +79,8 @@ const Macros = (() => {
       joueurs: d.joueurs !== false,
       // Écrite (ou retouchée) par le joueur de la fiche : elle ne lit ni ne change que ce qu'il a le droit de voir.
       ...(d.auteur === 'joueur' ? { auteur: 'joueur' } : {}),
+      // Qui voit le résultat : tout le monde (par défaut), le lanceur et le MJ, ou le MJ seul.
+      ...(d.resultat === 'lanceur' || d.resultat === 'mj' ? { resultat: d.resultat } : {}),
       blocs: normBlocs(d.blocs),
     };
   }
@@ -150,7 +152,9 @@ const Macros = (() => {
     return { sorties, variables: locales };
   }
 
-  return { SORTES, bloc, simple, norm, normBlocs, verifier, executer };
+  // Qui voit le résultat d'une macro ou d'un jet des règles.
+  const VUES = [['', 'Tout le monde'], ['lanceur', 'Lanceur et MJ'], ['mj', 'MJ seul']];
+  return { SORTES, VUES, bloc, simple, norm, normBlocs, verifier, executer };
 })();
 
 if (typeof module !== 'undefined') module.exports = Macros;

@@ -77,7 +77,7 @@ Trois onglets : **Règles**, **Modèle de fiche**, **Fiche des joueurs**. Le tit
 | --- | --- |
 | Caractéristiques | Nom, nom court (affiché sur la fiche), variable. |
 | Variables calculées | Nom, variable, formule. Ex. `@mod_for = plancher((@for - 10) / 2)`. |
-| Jets de la campagne | Les jets proposés à tous en séance. Le bouton lecture les essaie sur la fiche d’essai. |
+| Jets de la campagne | Les jets proposés à tous en séance. Le bouton lecture les essaie sur la fiche d’essai. La liste à droite dit qui voit le résultat : tout le monde, le lanceur et le MJ, ou le MJ seul (une Perception, par exemple). |
 | Initiative | La formule lancée pour chaque pion (5e : `1d20 + @init`). |
 | États | Nom et couleur, posés sur les pions en séance. |
 | Vérification | Liste les formules mal écrites et les variables inconnues, pendant qu’on tape. |

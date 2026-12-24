@@ -81,7 +81,9 @@ const VueRegles = (() => {
       for (const x of r.variables) variables.append(el('div', { className: 'ligne-regle' }, nomAuto(x, r.variables), el('code', {}, `@${x.cle}`), formule(x, 'formule', sauver), supprimer(r.variables, x, sauver)));
       const jets = el('div', { className: 'lignes-regles' });
       for (const x of r.jets) {
-        jets.append(el('div', { className: 'ligne-regle deux' }, texte(x, 'nom', sauver), formule(x, 'formule', sauver),
+        const vue = el('select', { title: 'Qui voit le résultat' }, ...Macros.VUES.map(([v, l]) => el('option', { value: v, textContent: l, selected: (x.resultat || '') === v })));
+        vue.addEventListener('change', () => { if (vue.value) x.resultat = vue.value; else delete x.resultat; sauver(); });
+        jets.append(el('div', { className: 'ligne-regle jets' }, texte(x, 'nom', sauver), formule(x, 'formule', sauver), vue,
           el('button', { className: 'icon-button', title: 'Lancer sur la fiche d\'essai', onclick: () => ctx.lancerFormule(x.nom, x.formule, c.fiches.find((f) => f.id === essai) || c.fiches.find((f) => f.sorte === 'pj')) }, ico('debug-start')),
           supprimer(r.jets, x, sauver)));
       }

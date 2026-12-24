@@ -142,6 +142,7 @@
 .lignes-regles { display: flex; flex-direction: column; gap: 4px; }
 .ligne-regle { display: grid; grid-template-columns: minmax(120px, 1fr) 130px minmax(200px, 2fr) 28px; gap: 6px; align-items: start; }
 .ligne-regle.trois { grid-template-columns: minmax(120px, 1fr) 80px 130px 28px; }
+.ligne-regle.jets { grid-template-columns: minmax(120px, 1fr) minmax(180px, 2fr) 128px 28px 28px; }
 .ligne-regle.deux { grid-template-columns: minmax(120px, 1fr) minmax(200px, 2fr) 28px 28px; }
 .ligne-regle.tete { color: var(--muted); font-size: 11px; padding: 0 2px; }
 .ligne-regle > code, .code-champ { align-self: center; color: var(--accent); font-size: 12px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
