@@ -335,12 +335,21 @@
         p.portrait ? el('img', { src: p.portrait, alt: '' }) : el('span', { className: 'initiale', style: `--t:${teinte(p.perso)}` }, p.perso[0].toUpperCase()),
         el('b', {}, p.perso), el('small', {}, nomDe(p))))));
   }
+  // Les succès de chaque campagne : tous, ceux à débloquer grisés, et la complétion.
   function succesDe(parties) {
-    const l = parties.flatMap((p) => (p.succes || []).map((x) => ({ ...x, campagne: nomDe(p) }))).sort((a, b) => b.obtenu - a.obtenu);
+    const l = parties.filter((p) => p.succes?.length);
     if (!l.length) return '';
-    return el('div', {}, titreSection('Tes succès', l.length),
-      el('div', { className: 'succes-profil' }, ...l.map((x) => el('div', { className: 'plaque succes', title: x.obtenu ? `Le ${new Date(x.obtenu).toLocaleDateString('fr-FR')}` : '' },
-        ico('medaille'), el('div', {}, el('b', {}, x.nom), el('small', {}, x.campagne))))));
+    const tous = l.flatMap((p) => p.succes);
+    const faits = tous.filter((x) => x.obtenu).length;
+    const barre = (n, total) => el('span', { className: 'completion' }, el('span', { className: 'jauge' }, el('i', { style: `width:${total ? Math.round((n / total) * 100) : 0}%` })), el('b', {}, `${n}/${total}`), ` · ${total ? Math.round((n / total) * 100) : 0} %`);
+    return el('div', {}, el('div', { className: 'titre-succes' }, titreSection('Tes succès', faits), barre(faits, tous.length)),
+      ...l.map((p) => {
+        const s = [...p.succes].sort((a, b) => Number(Boolean(b.obtenu)) - Number(Boolean(a.obtenu)) || b.obtenu - a.obtenu);
+        return el('div', { className: 'succes-campagne' },
+          l.length > 1 ? el('div', { className: 'succes-tete' }, el('b', {}, nomDe(p)), barre(s.filter((x) => x.obtenu).length, s.length)) : '',
+          el('div', { className: 'succes-profil' }, ...s.map((x) => el('div', { className: `plaque succes${x.obtenu ? '' : ' verrou'}`, title: x.obtenu ? `Le ${new Date(x.obtenu).toLocaleDateString('fr-FR')}` : 'À débloquer' },
+            ico('medaille'), el('div', {}, el('b', {}, x.nom), el('small', {}, x.texte || nomDe(p)))))));
+      }));
   }
   // La page d'un MJ, vue par ses joueurs : ses campagnes, leurs tables, ses chiffres.
   async function ecranMj(id) {

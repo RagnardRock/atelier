@@ -626,7 +626,7 @@ function normPartie(p) {
   // Les vignettes (couverture de la campagne, portrait du personnage) : de petites images que la page a réduites.
   const img = (v, n) => (typeof v === 'string' && new RegExp(`^data:image/(webp|jpeg);base64,[A-Za-z0-9+/=]{20,${n}}$`).test(v) ? v : undefined);
   // Völva 0.12.8 : ses succès dans la campagne (pour son profil), tels que la page les a reçus.
-  const succes = Array.isArray(p.succes) ? p.succes.slice(0, 40).filter((x) => /^[a-z0-9-]{2,40}$/.test(String(x?.id))).map((x) => ({ id: x.id, nom: t(x.nom, 60), obtenu: Math.max(0, Math.round(Number(x.obtenu)) || 0) })) : undefined;
+  const succes = Array.isArray(p.succes) ? p.succes.slice(0, 40).filter((x) => /^[a-z0-9-]{2,40}$/.test(String(x?.id))).map((x) => ({ id: x.id, nom: t(x.nom, 60), texte: t(x.texte, 120), obtenu: Math.max(0, Math.round(Number(x.obtenu)) || 0) })) : undefined;
   return { chemin, jeton: String(p.jeton), campagne: t(p.campagne, 80), perso: t(p.perso, 60), joueur: t(p.joueur, 24), vu: Date.now(), couverture: img(p.couverture, 40000), portrait: img(p.portrait, 12000), succes };
 }
 

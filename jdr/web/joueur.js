@@ -779,7 +779,7 @@
     if (!etat.jeton) return;
     const partie = { chemin: location.pathname, jeton: etat.jeton, campagne: etat.jeu?.campagne || document.title.replace(/ · Völva$/, ''), perso: etat.fiche?.nom || '', joueur: etat.nom || '',
       couverture: await vignette('couverture', etat.jeu?.couverture, 480, 200), portrait: await vignette('portrait', etat.fiche?.image, 96, 96),
-      ...(etat.succes ? { succes: etat.succes.filter((x) => x.obtenu).map((x) => ({ id: x.id, nom: x.nom, obtenu: x.obtenu })) } : {}) };
+      ...(etat.succes ? { succes: etat.succes.map((x) => ({ id: x.id, nom: x.nom, texte: x.texte, obtenu: x.obtenu || 0 })) } : {}) };
     const enSeance = Boolean(etat.jeu?.enSeance);
     const cle = JSON.stringify([partie, enSeance]);
     if (cle === compte.envoye) return;
