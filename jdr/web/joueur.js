@@ -722,7 +722,7 @@
       $('#lien-parties').href = `${racineRelais()}/`;
       $('#lien-compte').href = `${racineRelais()}/?retour=${encodeURIComponent(location.pathname)}`;
       $('#lien-parties').hidden = false;
-      montrerCompte();
+      await montrerCompte();
     }
     return compte.relais;
   }
@@ -790,7 +790,9 @@
     fetch(`${racineRelais()}/comptes/parties`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session}` }, body: JSON.stringify({ ajouter: partie, enSeance }) })
       .then((r) => { if (r.status === 401) localStorage.removeItem('volva-compte'); }).catch(() => { compte.envoye = ''; });
   }
-  relaisComptes();
+  // Connecté : pas de champ prénom, même un instant, le temps que le relais confirme le compte.
+  if (lireJson('volva-compte')?.session) { $('#nom').hidden = true; $('#nom').required = false; $('#aide-prenom').hidden = true; }
+  const comptePret = relaisComptes();
   const deB64 = (t) => Uint8Array.from(atob(String(t).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
   const b64 = (o) => { let t = ''; for (let i = 0; i < o.length; i += 0x8000) t += String.fromCharCode(...o.subarray(i, i + 0x8000)); return btoa(t).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
   const cleAes = (h) => crypto.subtle.importKey('raw', deB64(h.cle), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -945,5 +947,5 @@
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // Revenir tout seul si on a déjà un jeton.
-  if (etat.jeton) rejoindre(etat.nom); else ecran('rejoindre');
+  if (etat.jeton) rejoindre(etat.nom); else comptePret.finally(() => ecran('rejoindre'));
 })();
