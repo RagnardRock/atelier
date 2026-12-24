@@ -2,7 +2,7 @@
 // d'une fiche, utilisées par les formules et les macros.
 //
 // regles  : { base, caracs: [{ cle, nom, court }], variables: [{ cle, nom, formule }],
-//             jets: [{ nom, formule }], etats: [{ nom, couleur }], initiative, des }
+//             jets: [{ nom, formule, resultat? }], etats: [{ nom, couleur }], initiative, des }
 // modeles : { champs: [{ cle, nom, type, defaut, formule, max, pour: ['pj','pnj','monstre'], modif, visible, bloc }], mise: { html, css, stylesJoueurs, ficheJoueurs, macrosJoueurs } }
 // Partagé par l'appli du MJ et la page des joueurs (Formules seulement).
 
@@ -71,7 +71,7 @@ const Regles = (() => {
       nom: texte(d.nom || (d.base === 'mesure' ? 'Règles sur mesure' : 'D&D 5e (SRD)'), 60),
       caracs,
       variables,
-      jets: (Array.isArray(d.jets) ? d.jets : []).map((j) => ({ nom: texte(j.nom || 'Jet', 60), formule: texte(j.formule || '1d20') })),
+      jets: (Array.isArray(d.jets) ? d.jets : []).map((j) => ({ nom: texte(j.nom || 'Jet', 60), formule: texte(j.formule || '1d20'), ...(j.resultat === 'lanceur' || j.resultat === 'mj' ? { resultat: j.resultat } : {}) })),
       etats: (Array.isArray(d.etats) ? d.etats : []).map((e) => ({ nom: texte(e.nom || 'État', 40), couleur: /^#[0-9a-f]{6}$/i.test(e.couleur) ? e.couleur : '#a78bfa' })),
       initiative: texte(d.initiative || '1d20'),
     };

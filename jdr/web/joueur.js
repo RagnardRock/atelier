@@ -178,8 +178,8 @@
     if (!f) { z.replaceChildren(etat.jeu?.creation ? creation(etat.jeu.creation) : el('p', { className: 'aide' }, 'Le MJ ne t\'a pas encore donné de fiche.')); return; }
     const mise = f.mise || {};
     const agir = {
-      jet: (nom, formule) => envoyer({ type: 'jet', nom: nom.slice(0, 80), formule: formule.slice(0, 200) }),
-      macro: (nom) => { const m = f.macros.find((x) => x.nom.toLowerCase() === nom.toLowerCase() || x.id === nom); if (m) envoyer({ type: 'macro', id: m.id }); else message(`Pas d'action « ${nom} » sur ta fiche.`, 'error'); },
+      jet: (nom, formule) => envoyer({ type: 'jet', nom: nom.slice(0, 80), formule: formule.slice(0, 200), mj: $('#au-mj').checked }),
+      macro: (nom) => { const m = f.macros.find((x) => x.nom.toLowerCase() === nom.toLowerCase() || x.id === nom); if (m) envoyer({ type: 'macro', id: m.id, mj: $('#au-mj').checked }); else message(`Pas d'action « ${nom} » sur ta fiche.`, 'error'); },
       champ: (cle, valeur) => envoyer({ type: 'fiche', champ: cle, valeur }),
       capacite: (i, lancer) => envoyer({ type: 'capacite', i, lancer }),
       equiper: (i, oui) => envoyer({ type: 'equiper', i, oui }),

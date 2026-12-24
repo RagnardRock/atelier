@@ -52,6 +52,7 @@ La liste range les macros de la campagne, puis celles de chaque fiche. Une icôn
 | --- | --- |
 | Nom, icône | Ce qu’affiche le bouton (16 icônes : flamme, cœur, bouclier, éclair…). |
 | Pour | Toute la campagne, ou une fiche précise. |
+| Résultat | Tout le monde ; Lanceur et MJ (les autres joueurs ne voient rien) ; MJ seul (le lanceur lit « résultat pour le MJ »). |
 | Le joueur la voit et la lance | Décoché : réservée au MJ. |
 
 Dupliquer et Supprimer sont en haut à droite.
@@ -84,7 +85,8 @@ Le panneau **Essai** lance la macro sur la fiche choisie, dans le hub. Les quest
 
 - **MJ** : les macros d’un pion sont dans l’onglet Fiche de la table. Elles agissent sur la fiche du pion. Pour un PNJ ou un monstre, un changement de PV touche le pion (chaque gobelin a ses PV).
 - **Joueur** : il voit les macros de campagne cochées « visible » et celles de sa fiche. Les questions s’affichent sur sa page.
-- Jets et messages partent dans le chat. Si le MJ a coché « Jets et messages cachés », ses macros ne s’affichent que chez lui.
+- Jets et messages partent dans le chat, selon le réglage **Résultat** de la macro. Si le MJ a coché « Jets et messages cachés », ses macros ne s’affichent que chez lui.
+- Un joueur qui coche « Seulement au MJ » envoie ses jets et ses macros au MJ seul ; il les voit aussi.
 
 ## Les macros des joueurs
 

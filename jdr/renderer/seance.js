@@ -209,7 +209,7 @@ const Seance = (() => {
       },
     };
   }
-  const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id));
+  const chatPour = (c) => S.chat.filter((e) => e.pour === 'tous' || e.pour === c.id || (e.client === c.id && !e.secret));
   // L'image de couverture de la campagne (accueil de Völva) : la page « Mes parties » du joueur la montre.
   const couverture = () => { const f = camp().meta.couverture; return f && camp().medias.some((m) => m.fichier === f) ? f : ''; };
   function etatJeu(c) {
@@ -282,7 +282,8 @@ const Seance = (() => {
     const e = { id: Carte.id(), t: Date.now(), pour: 'tous', ...entree };
     S.chat.push(e);
     if (S.chat.length > 500) S.chat.shift();
-    for (const c of clientsListe()) if (c.connecte && (e.pour === 'tous' || e.pour === c.id || e.client === c.id)) api.seanceEnvoyer(c.id, 'chat+', e);
+    for (const c of clientsListe()) if (c.connecte && (e.pour === 'tous' || e.pour === c.id || (e.client === c.id && !e.secret))) api.seanceEnvoyer(c.id, 'chat+', e);
+    if (e.rappel) return; // le mot au lanceur d'un jet secret : rien d'autre à faire
     if (S.seance && e.pour !== 'mj') journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte, e.detail || '');
     else if (S.seance) journal(e.sorte === 'jet' ? 'jet' : 'chat', e.de, `(caché) ${e.sorte === 'jet' ? `${e.texte} : ${Formules.joli(e.total)}` : e.texte}`, e.detail || '');
     if (S.onglet === 'chat' || detachesOnglets().includes('chat')) majPanneau('chat');
@@ -291,7 +292,8 @@ const Seance = (() => {
       piste().montrer(e);
       const joueur = joueurDuClient(e.client);
       ctx.noterStats?.((st) => Stats.jet(st, { seance: S.seance.id, joueur, des: e.des, critique: e.critique }));
-      verifierSucces(joueur);
+      // Un jet caché ne débloque rien à voix haute : ce serait trahir son résultat.
+      if (e.pour === 'tous') verifierSucces(joueur);
     }
   }
   // Völva 0.12 : à qui compter un jet (le joueur derrière un client).
@@ -331,13 +333,23 @@ const Seance = (() => {
     return Regles.contexte(f || {}, camp().regles, camp().modeles, { nom: f?.nom || '', ...extra });
   }
   // Un jet : « /r 1d20+3 », une formule de la fiche, ou un jet des règles.
-  function lancer(formule, { nom = '', fiche = null, de = 'MJ', client: cl = '', pour = 'tous' } = {}) {
+  // Qui voit un résultat. resultat : '' (tout le monde), 'lanceur' (le lanceur et le MJ), 'mj' (le MJ seul, même pas le lanceur).
+  // auMj : le joueur a coché « Au MJ ». Le MJ, lui, suit sa case « Jets et messages cachés ».
+  function vue(resultat, cl, auMj = false) {
+    if (!cl) return { pour: S.cacheJets || resultat ? 'mj' : 'tous' };
+    if (resultat === 'mj') return { pour: 'mj', secret: true };
+    return { pour: resultat === 'lanceur' || auMj ? 'mj' : 'tous' };
+  }
+  // Le lanceur d'un jet secret sait que le MJ l'a reçu, sans le résultat.
+  const prevenirSecret = (cl, de, texte) => dire({ sorte: 'info', de, texte: `${texte} : résultat pour le MJ`, pour: cl, rappel: true });
+  function lancer(formule, { nom = '', fiche = null, de = 'MJ', client: cl = '', pour = 'tous', secret = false } = {}) {
     try {
       const v = contexteFiche(fiche);
       const r = Formules.evaluer(formule, { variable: (n) => v.variable(n) });
       // Les dés eux-mêmes (pour qu'ils roulent à l'écran, chez le MJ et chez les joueurs).
       const des = r.des.slice(0, 12).map((x) => ({ faces: x.faces, valeurs: x.valeurs.slice(0, 40), gardes: x.gardes.slice(0, 40) }));
-      dire({ sorte: 'jet', de, client: cl, texte: nom || formule, total: r.total, detail: r.detail, critique: Formules.naturel(r), pour, des });
+      dire({ sorte: 'jet', de, client: cl, texte: nom || formule, total: r.total, detail: r.detail, critique: Formules.naturel(r), pour, des, ...(secret ? { secret: true } : {}) });
+      if (secret && cl) prevenirSecret(cl, de, nom || 'Jet');
       return r;
     } catch (err) {
       if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${nom || formule} : ${err.message}` });
@@ -355,7 +367,7 @@ const Seance = (() => {
     dire({ sorte: 'chat', de, client: cl, texte: t, pour: pourMj ? 'mj' : 'tous' });
   }
   // Une macro, lancée par le MJ (sur le pion choisi) ou par un joueur (sur sa fiche).
-  async function macro(m, { fiche, pion = null, de, client: cl = '' }) {
+  async function macro(m, { fiche, pion = null, de, client: cl = '', auMj = false }) {
     const demander = (q) => new Promise((resoudre) => {
       const qid = Carte.id();
       const temps = setTimeout(() => { S.questions.delete(qid); resoudre(null); }, 120e3);
@@ -381,10 +393,12 @@ const Seance = (() => {
           changeScene();
         },
       });
+      const v = vue(m.resultat, cl, auMj);
       for (const x of r.sorties) {
-        if (x.sorte === 'jet') dire({ sorte: 'jet', de, client: cl, texte: `${m.nom} · ${x.texte}`, total: x.total, detail: x.detail, critique: x.critique, des: x.des, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
-        else dire({ sorte: x.sorte === 'fiche' ? 'info' : 'chat', de, client: cl, texte: x.texte, pour: S.cacheJets && !cl ? 'mj' : 'tous' });
+        if (x.sorte === 'jet') dire({ sorte: 'jet', de, client: cl, texte: `${m.nom} · ${x.texte}`, total: x.total, detail: x.detail, critique: x.critique, des: x.des, ...v });
+        else dire({ sorte: x.sorte === 'fiche' ? 'info' : 'chat', de, client: cl, texte: x.texte, ...v });
       }
+      if (v.secret && r.sorties.length) prevenirSecret(cl, de, m.nom);
     } catch (err) {
       if (cl) api.seanceEnvoyer(cl, 'erreur', { texte: `${m.nom} : ${err.message}` }); else notify(`${m.nom} : ${err.message}`, 'error');
     }
@@ -497,10 +511,17 @@ const Seance = (() => {
     const scene = sceneDuClient(c.id);
     switch (a.type) {
       case 'chat': texteChat(a.texte, { de, fiche, client: c.id, pourMj: Boolean(a.mj) }); break;
-      case 'jet': if (typeof a.formule === 'string') lancer(a.formule.slice(0, 200), { nom: nomCourt(a.nom, 80), fiche, de, client: c.id, pour: a.mj ? 'mj' : 'tous' }); break;
+      case 'jet': {
+        if (typeof a.formule !== 'string') break;
+        const formule = a.formule.slice(0, 200);
+        // Un jet des règles garde sa visibilité, même lancé depuis la fiche.
+        const regle = camp().regles.jets.find((j) => j.nom === a.nom && j.formule === formule);
+        lancer(formule, { nom: nomCourt(a.nom, 80), fiche, de, client: c.id, ...vue(regle?.resultat, c.id, Boolean(a.mj)) });
+        break;
+      }
       case 'macro': {
         const m = camp().macros.find((x) => x.id === a.id && x.joueurs && (!x.fiche || x.fiche === c.fiche));
-        if (m) await macro(m, { fiche, de, client: c.id });
+        if (m) await macro(m, { fiche, de, client: c.id, auMj: Boolean(a.mj) });
         break;
       }
       case 'reponse': { const q = S.questions.get(String(a.qid)); if (q && q.client === c.id) q.resoudre(a.valeur === null ? null : Number(a.valeur)); break; }
@@ -1345,7 +1366,7 @@ const Seance = (() => {
   }
   function entreeChat(e) {
     const h = new Date(e.t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    const cache = e.pour === 'mj' ? el('span', { className: 'cache' }, ico('eye-closed'), 'MJ') : e.pour !== 'tous' ? el('span', { className: 'cache' }, ico('mail'), client(e.pour)?.nom || 'privé') : '';
+    const cache = e.pour === 'mj' ? el('span', { className: 'cache' }, ico('eye-closed'), e.secret ? 'MJ seul' : 'MJ') : e.pour !== 'tous' ? el('span', { className: 'cache' }, ico('mail'), client(e.pour)?.nom || 'privé') : '';
     if (e.sorte === 'jet') return el('div', { className: `msg jet${e.critique ? ` ${e.critique}` : ''}` }, el('div', { className: 'msg-tete' }, el('b', {}, e.de), cache, el('small', {}, h)), el('div', { className: 'jet-ligne' }, el('span', {}, e.texte), el('strong', {}, Formules.joli(e.total))), e.detail ? el('small', { className: 'detail' }, e.detail) : '');
     if (e.sorte === 'info') return el('div', { className: 'msg info' }, el('span', {}, e.texte), cache);
     return el('div', { className: 'msg' }, el('div', { className: 'msg-tete' }, el('b', {}, e.de || 'MJ'), cache, el('small', {}, h)), el('div', {}, e.texte));
@@ -1371,7 +1392,7 @@ const Seance = (() => {
       raccrocher: () => { Panneaux.ecrire('des-detache', null); S.onglet = detachesOnglets().includes('chat') ? S.onglet : 'chat'; construire(); } });
   }
   function panneauChat() {
-    const liste = el('div', { className: 'defile chat' }, ...S.chat.slice(-200).map(entreeChat));
+    const liste = el('div', { className: 'defile chat' }, ...S.chat.filter((e) => !e.rappel).slice(-200).map(entreeChat));
     const champ = el('input', { type: 'text', placeholder: 'Message, ou /r 1d20+5', 'aria-label': 'Message' });
     const cache = el('input', { type: 'checkbox', checked: S.cacheJets });
     cache.addEventListener('change', () => { S.cacheJets = cache.checked; });
@@ -1427,7 +1448,7 @@ const Seance = (() => {
       f ? el('div', { className: 'sous-titre' }, 'Jets et macros') : '',
       f ? el('div', { className: 'boutons-macros' },
         ...macros.map((m) => el('button', { className: `button small${m.fiche ? ' primary' : ''}`, onclick: () => macro(m, { fiche: f, pion: p, de: p.nom }) }, ico(m.icone), m.nom)),
-        ...camp().regles.jets.map((j) => el('button', { className: 'button small', onclick: () => lancer(j.formule, { nom: j.nom, fiche: f, de: p.nom, pour: S.cacheJets || p.cache ? 'mj' : 'tous' }) }, ico('symbol-event'), j.nom))) : '',
+        ...camp().regles.jets.map((j) => el('button', { className: 'button small', onclick: () => lancer(j.formule, { nom: j.nom, fiche: f, de: p.nom, pour: S.cacheJets || p.cache || j.resultat ? 'mj' : 'tous' }) }, ico('symbol-event'), j.nom))) : '',
       f?.notes ? el('div', { className: 'notes-fiche' }, f.notes) : '',
       f ? el('button', { className: 'button small', onclick: () => { afficherVue(false); ctx.ouvrirElement(`fiches:${f.id}`); notify('Fiche ouverte dans la bibliothèque. « Retour à la table » en haut pour revenir.', 'info', 5000); } }, ico('edit'), 'Modifier la fiche') : '');
   }
