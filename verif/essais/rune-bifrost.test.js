@@ -88,3 +88,10 @@ test('Rune Bifrost : insérer un bloc (préfixes, chemins relatifs, feuille)', (
   assert.equal(F.placeFeuille(page, '../assets/style.css'), null);
   assert.equal(F.indenter('<a>\n<b>\n</a>', '  '), '<a>\n  <b>\n  </a>');
 });
+
+test('Rune Bifrost : case à cocher (Bifrost 0.28)', () => {
+  const a = F.analyser('<span class="tag on" data-bf="affiliation.jedi" data-bf-type="case" data-bf-classe="on">Jedi</span>');
+  assert.equal(a.champs[0].type, 'case');
+  assert.equal(a.erreurs.length, 0);
+  assert.match(F.analyser('<p data-bf="x" data-bf-type="bouton">x</p>').erreurs[0].message, /lien ou case/);
+});

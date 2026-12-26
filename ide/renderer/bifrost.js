@@ -237,7 +237,9 @@ const bifrostPanel = (() => {
       h += flags.map(([n, v]) => `<div class="bf-ligne bf-sous"><i class="codicon codicon-tag"></i><span>${esc(n)}${v === '' || v === true ? '' : ` = ${esc(v)}`}</span></div>`).join('');
       if (e.attrs['data-bf'] !== undefined) {
         const type = BifrostFlags.typeDe({ tag: e.tag, attrs: e.attrs });
-        h += `<p class="hint">Le client pourra modifier ce ${type === 'image' ? 'visuel' : type === 'lien' ? 'lien' : 'texte'}${type === 'riche' ? ' avec sa mise en forme' : ''}.</p>`;
+        h += type === 'case'
+          ? `<p class="hint">Le client pourra cocher ou décocher cet élément (classe « ${esc(e.attrs['data-bf-classe'] || 'coche')} »).</p>`
+          : `<p class="hint">Le client pourra modifier ce ${type === 'image' ? 'visuel' : type === 'lien' ? 'lien' : 'texte'}${type === 'riche' ? ' avec sa mise en forme' : ''}.</p>`;
       }
     } else h += '<p class="hint">Pas de flag : le client ne peut pas modifier cet élément.</p>';
     const boutons = ACTIONS_CHOIX.filter(([, , , ok]) => ok(e.attrs, e.tag))
