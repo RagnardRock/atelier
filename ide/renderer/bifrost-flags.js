@@ -94,7 +94,8 @@ const BifrostFlags = (() => {
     const erreurs = [];
     const signaler = (b, gravite, message) => erreurs.push({ ligne: b.ligne, col: b.col, gravite, message });
     const listeDe = (b) => [...b.parents].reverse().find((p) => 'data-bf-liste' in p.attrs) || null;
-    const elementDe = (b) => [...b.parents].reverse().find((p) => 'data-bf-element' in p.attrs) || null;
+    // un élément de liste peut être lui-même le champ (<img data-bf-element data-bf="image">)
+    const elementDe = (b) => ('data-bf-element' in b.attrs ? b : null) || [...b.parents].reverse().find((p) => 'data-bf-element' in p.attrs) || null;
     const dansRiche = (b) => b.parents.some((p) => p.attrs['data-bf-type'] === 'riche');
 
     const listes = [];

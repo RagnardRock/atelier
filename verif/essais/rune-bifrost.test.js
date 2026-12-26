@@ -95,3 +95,9 @@ test('Rune Bifrost : case à cocher (Bifrost 0.28)', () => {
   assert.equal(a.erreurs.length, 0);
   assert.match(F.analyser('<p data-bf="x" data-bf-type="bouton">x</p>').erreurs[0].message, /lien ou case/);
 });
+
+test('Rune Bifrost : un élément de liste qui est lui-même le champ', () => {
+  const a = F.analyser('<div data-bf-liste="vues"><img data-bf-element data-bf="image" src="a.png" alt=""><img data-bf-element data-bf="image" src="b.png" alt=""></div>');
+  assert.equal(a.erreurs.length, 0, JSON.stringify(a.erreurs));
+  assert.equal(a.champs[0].liste, 'vues');
+});
