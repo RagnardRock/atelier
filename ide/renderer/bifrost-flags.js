@@ -3,6 +3,7 @@
 // La convention est celle de Bifrost (docs/flags.md du dépôt Bifrost) :
 //   data-bf="cle"              zone modifiable (img → image, a → lien, sinon texte)
 //   data-bf-type="riche"       texte mis en forme
+//   data-bf-type="case"        case à cocher : un clic pose ou retire une classe (data-bf-classe, « coche » par défaut)
 //   data-bf-liste="nom"        liste répétable, dont chaque élément porte data-bf-element
 //   data-bf-limite="N"         la liste n'affiche que les N premiers éléments
 //   data-bf-page="nom"         la page sert de modèle aux nouveaux éléments de la liste « nom »
@@ -11,7 +12,7 @@
 const BifrostFlags = (() => {
   const VIDES = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
   const BRUTS = new Set(['script', 'style', 'textarea', 'title']);
-  const TYPES = new Set(['texte', 'riche', 'image', 'lien']);
+  const TYPES = new Set(['texte', 'riche', 'image', 'lien', 'case']);
   const NOM_FORMULAIRE = /^[a-z0-9][a-z0-9_-]{0,39}$/i;
   const CLE = /^[\w.-]+$/;
   const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
@@ -125,7 +126,7 @@ const BifrostFlags = (() => {
       if (!cle) signaler(b, 'erreur', 'Zone modifiable sans nom : data-bf="accueil.titre", par exemple');
       else if (!CLE.test(cle)) signaler(b, 'erreur', `Nom « ${cle} » : lettres, chiffres, points, tirets seulement`);
       const t = b.attrs['data-bf-type'];
-      if (t !== undefined && !TYPES.has(t)) signaler(b, 'erreur', `data-bf-type="${t}" inconnu (riche, texte, image ou lien)`);
+      if (t !== undefined && !TYPES.has(t)) signaler(b, 'erreur', `data-bf-type="${t}" inconnu (riche, texte, image, lien ou case)`);
       if (c.type === 'image' && b.tag !== 'img') signaler(b, 'attention', `« ${cle} » est une image, mais la balise est <${b.tag}>`);
       if (c.riche && !(liste && dansRiche(liste))) signaler(b, 'attention', `« ${cle} » est dans un texte riche : le client ne le verra pas à part`);
       if (liste && !element) signaler(b, 'erreur', `« ${cle} » est dans la liste « ${c.liste} » mais hors d'un élément (data-bf-element)`);
