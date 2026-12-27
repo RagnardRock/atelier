@@ -30,10 +30,10 @@
 | Gabarit | G | Cercle (rayon), cône, ligne, cube. 12 au plus ; clic droit sur la carte pour les effacer. |
 | Révéler une zone | F | Glisser un rectangle. |
 | Recacher |  | Recache les zones révélées dans un rectangle. |
-| Brouillard |  | Le couper ou le remettre. |
+| Brouillard |  | Le couper ou le remettre. Clic droit : son intensité chez les joueurs (100 % noir, moins : la carte en gris). |
 | Vision |  | La vision des pions (arrêtée par les murs). |
 | Révéler une pièce |  | Liste des pièces à montrer ou recacher. |
-| Calques |  | Montrer ou cacher un calque de décors. |
+| Calques |  | Ouvre l’onglet Calques. |
 | Annuler | Ctrl+Z | Ctrl+Y ou Ctrl+Maj+Z refait. |
 
 Le MJ voit tout. Le brouillard est assombri chez lui, opaque chez les joueurs.
@@ -49,7 +49,7 @@ Le MJ voit tout. Le brouillard est assombri chez lui, opaque chez les joueurs.
 - États… : ceux des Règles, en couleur sur le pion ; « Retirer tous les états » ;
 - Aura… : un cercle coloré de N mètres autour du pion ;
 - Ajouter à l’initiative / Retirer ;
-- Calque du MJ (le pion n’est vu que du MJ) ;
+- Calque… : aucun, ou un calque de la carte (le pion suit le calque) ;
 - Fiche ; Retirer de la scène (Suppr).
 
 Les PV d’un PJ sont ceux de sa fiche. Les PV d’un PNJ ou d’un monstre sont ceux du pion. Les joueurs voient leurs PV ; pour les autres pions, un mot : Indemne, Égratigné, Blessé, En sang, À terre.
@@ -80,6 +80,19 @@ L’initiative est facultative : rien n’oblige à jouer au tour par tour.
 ## Fiche
 
 Le pion choisi : portrait, PV et bouton Dégâts / soins, caractéristiques et modificateurs, CA, vitesse, états, boutons des macros et des jets de la campagne, notes. « Modifier » ouvre la fiche dans la bibliothèque.
+
+## Calques
+
+L’onglet **Calques** liste les calques de la carte, du haut vers le bas, avec leurs décors et leurs pions.
+
+| Colonne | Effet |
+| --- | --- |
+| Joueurs | Montrer ou cacher le calque aux joueurs, décors et pions ensemble. Le journal le note. « MJ seulement » ne se montre jamais. |
+| Moi | Ta vue seule : masquer un calque chez toi ne change rien chez les joueurs. Gardé sur ce PC, carte par carte. |
+
+Pour une embuscade : pose les monstres sur un calque masqué (clic droit › Calque…), puis montre le calque au bon moment. Un pion seul en sort par clic droit › Calque… › Aucun calque.
+
+![L’onglet Calques](370-mj-calques.webp)
 
 ## Musique
 

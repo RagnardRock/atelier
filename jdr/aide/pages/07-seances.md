@@ -45,6 +45,7 @@ Le centre montre la carte. Outils : Déplacer (pions et vue), Révéler une zone
 | --- | --- |
 | Nom, Carte, En bref | Le résumé s’affiche à gauche pendant la partie. |
 | Brouillard | Les joueurs ne voient que ce qui est révélé. Activé par défaut. |
+| Intensité (côté joueurs) | 100 % : noir. Moins : la carte reste visible en gris dans le brouillard, sans décors ni pions. |
 | Vision des pions | Chaque PJ voit autour de lui, arrêté par les murs. Activé par défaut. |
 | Pièces révélées au départ | Les pièces visibles dès le lancement. |
 | Pions | Glisser une fiche sur la carte, ou cliquer une fiche (posée au centre). |
@@ -56,7 +57,7 @@ Le centre montre la carte. Outils : Déplacer (pions et vue), Révéler une zone
 
 Couleurs par défaut : PJ bleu, PNJ vert, monstre rouge, objet jaune.
 
-**Un pion** (clic) : nom, PV, PV max, taille en cases (0,5 à 8), couleur, « Caché aux joueurs au départ », lien vers sa fiche. Clic droit : cacher ou montrer, calque du MJ, dupliquer, retirer. Double-clic : ouvre la fiche.
+**Un pion** (clic) : nom, PV, PV max, taille en cases (0,5 à 8), couleur, « Caché aux joueurs au départ », lien vers sa fiche. Clic droit : cacher ou montrer, calque (aucun, ou un calque de la carte), dupliquer, retirer. Double-clic : ouvre la fiche.
 
 En bas : **Dupliquer** fait une scène « (suite) » juste après dans la même séance ; Supprimer (la carte reste).
 

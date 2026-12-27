@@ -7,7 +7,7 @@
 const Seance = (() => {
   let ctx = null;
   // Les onglets du panneau de la séance : [id, icône, titre].
-  const ONGLETS = [['chat', 'comment-discussion', 'Chat et jets'], ['initiative', 'list-ordered', 'Initiative'], ['fiche', 'person', 'Fiche'], ['musique', 'music', 'Musique'], ['biblio', 'library', 'Bibliothèque'], ['joueurs', 'organization', 'Joueurs'], ['journal', 'history', 'Journal']];
+  const ONGLETS = [['chat', 'comment-discussion', 'Chat et jets'], ['initiative', 'list-ordered', 'Initiative'], ['fiche', 'person', 'Fiche'], ['calques', 'layers', 'Calques'], ['musique', 'music', 'Musique'], ['biblio', 'library', 'Bibliothèque'], ['joueurs', 'organization', 'Joueurs'], ['journal', 'history', 'Journal']];
   const S = {
     ouvert: false, reseau: null, // l'état du serveur (liens, joueurs, demandes)
     seance: null, scene: null, // la séance et la scène jouées (null hors séance)
@@ -23,6 +23,8 @@ const Seance = (() => {
   const api = window.volva;
   let plateau = null, zonePlateau = null, audio = null;
   const camp = () => ctx.etat.camp;
+  // Völva 0.13 : les calques que le MJ masque pour lui seul, par carte (gardé sur ce PC, pas dans la campagne).
+  const masquesMoi = (carte) => (carte && Panneaux.lire(`calques-moi:${carte.id}`)) || [];
   const carteDe = (scene) => (scene ? camp().cartes.find((c) => c.id === scene.carte) || null : null);
   const clientsListe = () => (S.reseau?.clients || []);
   const client = (id) => clientsListe().find((c) => c.id === id) || null;
@@ -165,7 +167,8 @@ const Seance = (() => {
   }
   // La vue partagée : la vision vient des pions des PJ (le groupe voit ce que voit chacun de ses membres).
   function pionsQuiVoient(scene) {
-    return scene.pions.filter((p) => !p.cache && p.calque !== 'mj' && ficheDe(p.fiche)?.sorte === 'pj');
+    const carte = carteDe(scene);
+    return scene.pions.filter((p) => !Carte.pionCache(p, carte) && ficheDe(p.fiche)?.sorte === 'pj');
   }
   function vuePour(c) {
     const scene = sceneDuClient(c.id);
@@ -989,7 +992,7 @@ const Seance = (() => {
       let valeur = 0;
       try { valeur = Formules.evaluer(camp().regles.initiative || '1d20', { variable: (n) => contexteFiche(f).variable(n) }).total; } catch { valeur = Formules.evaluer('1d20').total; }
       i.liste.push({ pion: p.id, valeur });
-      dire({ sorte: 'jet', de: p.nom, texte: 'Initiative', total: valeur, detail: '', pour: p.cache || p.calque === 'mj' ? 'mj' : 'tous' });
+      dire({ sorte: 'jet', de: p.nom, texte: 'Initiative', total: valeur, detail: '', pour: Carte.pionCache(p, carteDe(S.scene)) ? 'mj' : 'tous' });
     }
     i.liste.sort((a, b) => b.valeur - a.valeur);
     if (!i.actif) { i.actif = true; i.tour = 0; i.round = 1; }
@@ -1072,13 +1075,11 @@ const Seance = (() => {
     const barre = el('div', { className: 'barre-outils flottante' },
       ...outils.map(([id, i, t]) => el('button', { className: `icon-button${S.outil === id ? ' on' : ''}`, title: t, onclick: (ev) => choisirOutil(id, ev.currentTarget) }, ico(i))),
       el('span', { className: 'sep' }),
-      el('button', { className: `icon-button${scene?.brouillard.actif ? ' on' : ''}`, title: 'Brouillard', onclick: () => { if (!scene) return; instantane(); scene.brouillard.actif = !scene.brouillard.actif; changeScene(); construire(); } }, ico('cloud')),
+      el('button', { className: `icon-button${scene?.brouillard.actif ? ' on' : ''}`, title: 'Brouillard (clic droit : intensité)', oncontextmenu: (ev) => { ev.preventDefault(); if (scene) menuIntensite(ev.currentTarget); }, onclick: () => { if (!scene) return; instantane(); scene.brouillard.actif = !scene.brouillard.actif; changeScene(); construire(); } }, ico('cloud')),
       el('button', { className: `icon-button${scene?.brouillard.vision ? ' on' : ''}`, title: 'Vision des pions (arrêtée par les murs)', onclick: () => { if (!scene) return; instantane(); scene.brouillard.vision = !scene.brouillard.vision; changeScene(); construire(); } }, ico('eye-watch')),
       el('button', { className: 'icon-button', title: 'Révéler une pièce…', onclick: (ev) => menuPieces(ev.currentTarget) }, ico('primitive-square')),
-      // Völva 0.10.1 : montrer ou cacher un calque de la carte, en direct (le toit d'une maison, la trappe secrète…).
-      carte && carte.decors.length ? el('button', { className: 'icon-button', title: 'Calques de la carte', onclick: (ev) => ouvrirMenu(ev.currentTarget, [{ titre: 'Calques (montrés aux joueurs)' },
-        ...[...(carte.calques || Carte.CALQUES_BASE)].reverse().map((k) => ({ icone: k.visible ? 'eye' : 'eye-closed', libelle: `${k.nom}${k.mj ? ' (MJ)' : ''}${k.place === 'dessus' ? ' · au-dessus' : ''}`,
-          faire: () => { if (!carte.calques) carte.calques = Carte.normCalques(); const x = carte.calques.find((y) => y.id === k.id); if (!x) return; x.visible = !x.visible; ctx.sauverObjet('cartes', carte); journal('info', '', `Calque « ${x.nom} » ${x.visible ? 'montré' : 'caché'}.`); changeScene(); } }))]) }, ico('layers')) : '',
+      // Völva 0.13 : les calques ont leur onglet (montrés aux joueurs, et la vue du MJ).
+      carte ? el('button', { className: `icon-button${S.onglet === 'calques' ? ' on' : ''}`, title: 'Calques de la carte', onclick: () => { if (detachesOnglets().includes('calques')) $('.flottant[data-fenetre="seance-calques"]')?.devant?.(); else { S.onglet = 'calques'; construire(); } } }, ico('layers')) : '',
       el('span', { className: 'sep' }),
       el('button', { className: 'icon-button', title: 'Annuler (Ctrl+Z)', onclick: annuler }, ico('discard')),
       el('button', { className: 'icon-button', title: 'Tout voir', onclick: () => plateau?.centrer() }, ico('screen-full')));
@@ -1169,7 +1170,8 @@ const Seance = (() => {
     const carte = carteDe(S.scene);
     if (!carte) return;
     const zones = Carte.zonesVisibles(S.scene, carte, pionsQuiVoient(S.scene));
-    plateau.afficher({ carte, pions: S.scene.pions.map((p) => ({ ...p, etats: p.etats.map((e) => ({ nom: e, couleur: camp().regles.etats.find((x) => x.nom === e)?.couleur || '#a78bfa' })) })),
+    const masques = masquesMoi(carte);
+    plateau.afficher({ carte, masques, pions: S.scene.pions.filter((p) => !masques.includes(p.calque)).map((p) => ({ ...p, etats: p.etats.map((e) => ({ nom: e, couleur: camp().regles.etats.find((x) => x.nom === e)?.couleur || '#a78bfa' })) })),
       brouillard: zones === null ? null : { zones }, pieces: carte.pieces, revelees: S.scene.brouillard.revele, selection: S.selection, actif: actifInitiative()?.id || '', gabarits: S.gabarits, regles: Object.entries(S.regles).filter(([k]) => k !== 'mj').map(([, r]) => r) });
   }
   // Clic droit : un pion (cacher, PV, états…), ou une porte, ou la carte.
@@ -1199,7 +1201,7 @@ const Seance = (() => {
       { icone: 'tag', libelle: 'États…', faire: () => menuEtats(pos, cibles) },
       { icone: 'circle-large-outline', libelle: p.aura ? 'Retirer l\'aura' : 'Aura…', faire: () => (p.aura ? tous((q) => { q.aura = null; }) : dialogueAura(cibles)) },
       { icone: 'list-ordered', libelle: dansInit ? 'Retirer de l\'initiative' : 'Ajouter à l\'initiative', faire: () => { if (dansInit) { instantane(); S.scene.initiative.liste = S.scene.initiative.liste.filter((x) => !S.selection.includes(x.pion)); changeScene(); } else lancerInitiative(cibles); } },
-      { icone: 'layers', libelle: p.calque === 'mj' ? 'Mettre sur le calque des pions' : 'Mettre sur le calque du MJ', faire: () => tous((q) => { q.calque = p.calque === 'mj' ? 'pions' : 'mj'; }) },
+      { icone: 'layers', libelle: 'Calque…', faire: () => ouvrirMenu(pos, Carte.menuCalque(carte, p.calque, (k) => tous((q) => { q.calque = k; }))) },
       p.fiche ? { icone: 'person', libelle: 'Fiche', faire: () => { S.onglet = 'fiche'; construire(); } } : null,
       '-',
       { icone: 'trash', libelle: 'Retirer de la scène', raccourci: 'Suppr', danger: true, faire: () => supprimerSelection() },
@@ -1228,7 +1230,7 @@ const Seance = (() => {
       const f = ficheDe(p.fiche);
       if (f?.sorte === 'pj') changerFiche(f, 'pv', Math.min(f.pv_max || Infinity, (Number(f.pv) || 0) - n));
       else if (p.pv !== null) p.pv = Math.min(p.pv_max ?? Infinity, p.pv - n);
-      dire({ sorte: 'info', de: '', texte: `${p.nom} : ${n >= 0 ? `${n} dégâts` : `${-n} PV rendus`}`, pour: p.cache || p.calque === 'mj' ? 'mj' : 'tous' });
+      dire({ sorte: 'info', de: '', texte: `${p.nom} : ${n >= 0 ? `${n} dégâts` : `${-n} PV rendus`}`, pour: Carte.pionCache(p, carteDe(S.scene)) ? 'mj' : 'tous' });
     }
     changeScene();
   }
@@ -1358,6 +1360,7 @@ const Seance = (() => {
     else if (o === 'initiative') contenu = panneauInitiative();
     else if (o === 'fiche') contenu = panneauFiche();
     else if (o === 'musique') contenu = panneauMusique();
+    else if (o === 'calques') contenu = panneauCalques();
     else if (o === 'biblio') contenu = panneauBiblio();
     else if (o === 'joueurs') contenu = VueJoueurs.contenu(ctx);
     else contenu = el('div', { className: 'defile journal' }, ...(S.seance.journal.slice(-300).map(VueSeances.ligneJournal)));
@@ -1451,6 +1454,49 @@ const Seance = (() => {
         ...camp().regles.jets.map((j) => el('button', { className: 'button small', onclick: () => lancer(j.formule, { nom: j.nom, fiche: f, de: p.nom, pour: S.cacheJets || p.cache || j.resultat ? 'mj' : 'tous' }) }, ico('symbol-event'), j.nom))) : '',
       f?.notes ? el('div', { className: 'notes-fiche' }, f.notes) : '',
       f ? el('button', { className: 'button small', onclick: () => { afficherVue(false); ctx.ouvrirElement(`fiches:${f.id}`); notify('Fiche ouverte dans la bibliothèque. « Retour à la table » en haut pour revenir.', 'info', 5000); } }, ico('edit'), 'Modifier la fiche') : '');
+  }
+  // Völva 0.13 : les calques de la carte, du haut vers le bas. Joueurs = ce qu'ils voient (enregistré, noté au journal) ;
+  // Moi = la vue du MJ seul (sur ce PC). Un calque « MJ seulement » n'est jamais montré aux joueurs.
+  function menuIntensite(ancre) {
+    const b = S.scene.brouillard;
+    ouvrirMenu(ancre, [{ titre: 'Intensité (côté joueurs)' }, ...[100, 85, 70, 55, 40].map((n) => ({ icone: Math.round(b.intensite * 100) === n ? 'check' : 'blank', libelle: n === 100 ? '100 % (noir)' : `${n} % (carte en gris)`,
+      faire: () => { instantane(); b.intensite = n / 100; changeScene(); } }))]);
+  }
+  function panneauCalques() {
+    const carte = carteDe(S.scene);
+    if (!carte) return el('p', { className: 'aide' }, 'Pas de carte dans cette scène.');
+    if (!carte.calques?.length) carte.calques = Carte.normCalques();
+    const moi = masquesMoi(carte);
+    const basculerJoueurs = (k) => {
+      k.visible = !k.visible;
+      ctx.sauverObjet('cartes', carte);
+      journal('info', '', `Calque « ${k.nom} » ${k.visible ? 'montré' : 'caché'}.`);
+      changeScene();
+      majPanneau('calques');
+    };
+    const basculerMoi = (k) => {
+      const m = masquesMoi(carte);
+      const n = m.includes(k.id) ? m.filter((x) => x !== k.id) : [...m, k.id];
+      Panneaux.ecrire(`calques-moi:${carte.id}`, n.length ? n : null);
+      // Un pion masqué pour soi ne reste pas choisi (on ne le voit plus).
+      S.selection = S.selection.filter((id) => !n.includes(S.scene.pions.find((p) => p.id === id)?.calque));
+      dessiner();
+      majPanneau('calques');
+    };
+    const lignes = [...carte.calques].reverse().map((k) => {
+      const decors = carte.decors.filter((o) => o.calque === k.id).length;
+      const pions = S.scene.pions.filter((p) => p.calque === k.id).length;
+      const cache = moi.includes(k.id);
+      return el('div', { className: `ligne-calque-seance${k.visible && !k.mj ? '' : ' cache-joueurs'}` },
+        el('span', { className: 'nom-calque' }, k.nom, k.place === 'dessus' ? el('small', {}, 'au-dessus') : ''),
+        el('small', { className: 'compte-calque', title: 'Décors · pions' }, `${decors} · ${pions}`),
+        k.mj ? el('span', { className: 'icon-button inerte', title: 'MJ seulement : jamais montré aux joueurs' }, ico('shield'))
+          : el('button', { className: `icon-button${k.visible ? ' on' : ''}`, title: k.visible ? 'Montré aux joueurs (clic : cacher)' : 'Caché aux joueurs (clic : montrer)', onclick: () => basculerJoueurs(k) }, ico(k.visible ? 'organization' : 'eye-closed')),
+        el('button', { className: `icon-button${cache ? '' : ' on'}`, title: cache ? 'Masqué pour toi (clic : voir)' : 'Tu le vois (clic : masquer pour toi seul)', onclick: () => basculerMoi(k) }, ico(cache ? 'eye-closed' : 'eye')));
+    });
+    return el('div', { className: 'defile calques-seance' },
+      el('div', { className: 'ligne-calque-seance tete' }, el('span', {}, 'Calque'), el('span', {}, ''), el('span', {}, 'Joueurs'), el('span', {}, 'Moi')),
+      ...lignes);
   }
   function panneauMusique() {
     const m = S.musique;

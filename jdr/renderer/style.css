@@ -417,6 +417,15 @@ a.lien-interne { text-decoration: none; }
 
 /* --- Völva 0.10.1 : les calques d'une carte --- */
 .calques-carte { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
+.calques-seance { display: flex; flex-direction: column; gap: 4px; padding: 8px; }
+.ligne-calque-seance { display: grid; grid-template-columns: minmax(0, 1fr) auto 48px 40px; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 8px; background: rgba(255, 255, 255, .025); }
+.ligne-calque-seance.tete { background: none; color: var(--muted); font-size: 11px; padding-top: 0; padding-bottom: 0; }
+.ligne-calque-seance.tete span:nth-child(n+3) { text-align: center; }
+.ligne-calque-seance > .icon-button { justify-self: center; }
+.ligne-calque-seance .nom-calque { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne-calque-seance .nom-calque small { margin-left: 6px; color: var(--muted); }
+.ligne-calque-seance.cache-joueurs .nom-calque { color: var(--muted); }
+.compte-calque { color: var(--muted); font-variant-numeric: tabular-nums; }
 .ligne-calque { display: flex; align-items: center; gap: 2px; padding: 2px 4px; border: 1px solid transparent; border-radius: 8px; background: rgba(255, 255, 255, .025); cursor: pointer; }
 .ligne-calque:hover { border-color: var(--plate-border); }
 .ligne-calque.actif { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
