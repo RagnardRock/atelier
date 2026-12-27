@@ -178,7 +178,7 @@ const VueSeances = (() => {
       if (!p) return;
       ouvrirMenu({ x: ev.clientX, y: ev.clientY }, [
         { icone: p.cache ? 'eye' : 'eye-closed', libelle: p.cache ? 'Montrer aux joueurs' : 'Cacher aux joueurs', faire: () => { p.cache = !p.cache; sauver(); afficher(); panneau(); } },
-        { icone: 'layers', libelle: p.calque === 'mj' ? 'Calque des pions' : 'Calque du MJ', faire: () => { p.calque = p.calque === 'mj' ? 'pions' : 'mj'; sauver(); afficher(); } },
+        { icone: 'layers', libelle: 'Calque…', faire: () => ouvrirMenu({ x: ev.clientX, y: ev.clientY }, Carte.menuCalque(carte, p.calque, (k) => { p.calque = k; sauver(); afficher(); })) },
         { icone: 'copy', libelle: 'Dupliquer', faire: () => { scene.pions.push({ ...structuredClone(p), id: Carte.id(), x: p.x + carte.grille.taille }); sauver(); afficher(); } },
         '-',
         { icone: 'trash', libelle: 'Retirer de la scène', danger: true, faire: () => { scene.pions.splice(scene.pions.indexOf(p), 1); selPion = null; sauver(); afficher(); panneau(); } },
@@ -230,6 +230,8 @@ const VueSeances = (() => {
         brouillard.addEventListener('change', () => { scene.brouillard.actif = brouillard.checked; sauver(); afficher(); });
         const vision = el('input', { type: 'checkbox', checked: scene.brouillard.vision });
         vision.addEventListener('change', () => { scene.brouillard.vision = vision.checked; sauver(); afficher(); });
+        const intensite = el('input', { type: 'range', min: 30, max: 100, step: 5, value: Math.round(scene.brouillard.intensite * 100), title: `${Math.round(scene.brouillard.intensite * 100)} %` });
+        intensite.addEventListener('input', () => { scene.brouillard.intensite = Number(intensite.value) / 100; intensite.title = `${intensite.value} %`; intensite.nextSibling.textContent = `${intensite.value} %`; sauver(); });
         const resume = el('textarea', { rows: 3, value: scene.resume, placeholder: 'Ce qui se passe ici, en deux lignes…' });
         resume.addEventListener('input', () => { scene.resume = resume.value; sauver(); });
         const pieces = carte ? carte.pieces.map((pc) => {
@@ -244,6 +246,7 @@ const VueSeances = (() => {
           el('div', { className: 'sous-titre' }, 'Brouillard'),
           el('label', { className: 'champ case' }, brouillard, el('span', {}, 'Brouillard sur la carte (les joueurs ne voient que ce qui est révélé)')),
           el('label', { className: 'champ case' }, vision, el('span', {}, 'Vision des pions : chaque PJ voit autour de lui, arrêté par les murs')),
+          el('div', { className: 'champ' }, el('span', { className: 'champ-nom' }, 'Intensité (côté joueurs)'), el('div', { className: 'rangee curseur-intensite' }, intensite, el('span', {}, `${Math.round(scene.brouillard.intensite * 100)} %`))),
           pieces.length ? el('div', { className: 'champ' }, el('span', { className: 'champ-nom' }, 'Pièces révélées au départ'), ...pieces) : '',
           el('div', { className: 'sous-titre' }, `Pions (${scene.pions.length})`),
           el('p', { className: 'aide' }, 'Glisse une fiche sur la carte, ou :'),
@@ -270,7 +273,7 @@ const VueSeances = (() => {
     const centre = el('div', { className: 'centre-plateau' },
       barre,
       carte ? zone : el('div', { className: 'vide-centre' }, ico('map'), el('p', {}, 'Choisis une carte pour cette scène (à droite).')),
-      el('div', { className: 'aide-outil' }, seance ? `Séance : ${seance.nom}` : 'Scène sans séance', ' · Clic droit sur un pion : cacher, calque du MJ, dupliquer'));
+      el('div', { className: 'aide-outil' }, seance ? `Séance : ${seance.nom}` : 'Scène sans séance', ' · Clic droit sur un pion : cacher, calque, dupliquer'));
     return [centre, droit];
   }
 

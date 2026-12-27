@@ -67,7 +67,9 @@ Cliquer un calque le rend actif : les nouveaux décors y vont. Un calque masqué
 
 ![Le panneau des calques](230-mj-calques.webp)
 
-En séance, le bouton **Calques** de la barre de la carte montre ou cache un calque en direct (le toit d’une maison quand le groupe entre). Le journal le note.
+Un pion peut aussi aller sur un calque (clic droit › Calque…, dans la scène ou en séance) : il est caché aux joueurs tant que le calque est masqué ou « MJ seulement ».
+
+En séance, l’onglet **Calques** montre ou cache un calque en direct (le toit d’une maison quand le groupe entre, une embuscade). Le journal le note. Voir Mener la séance.
 
 ## Taille de la carte
 

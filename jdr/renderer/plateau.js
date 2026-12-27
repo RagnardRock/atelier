@@ -50,11 +50,13 @@ const Plateau = (() => {
       for (let i = d.pions.length - 1; i >= 0; i--) { const p = d.pions[i]; if (Math.hypot(p.x - x, p.y - y) <= rayon(p)) return p; }
       return null;
     }
+    // Völva 0.13 : les calques que le MJ a masqués pour lui seul (sa vue, pas celle des joueurs).
+    const masqueMoi = (k) => mj && (d.masques || []).includes(k.id);
     function decorA(x, y) {
       // Le décor du dessus d'abord ; un calque verrouillé ou masqué ne se prend pas.
       if (!d.carte) return null;
       const r = Carte.decorsRanges(d.carte);
-      const liste = [...r.dessous, ...r.dessus].filter(({ k }) => !k.verrou && k.visible);
+      const liste = [...r.dessous, ...r.dessus].filter(({ k }) => !k.verrou && k.visible && !masqueMoi(k));
       for (let i = liste.length - 1; i >= 0; i--) { const { o } = liste[i]; if (x >= o.x && x <= o.x + o.l && y >= o.y && y <= o.y + o.h) return o; }
       return null;
     }
@@ -156,6 +158,17 @@ const Plateau = (() => {
         gb.clearRect(0, 0, brume.width, brume.height);
         gb.fillStyle = mj ? 'rgba(8, 6, 20, 0.55)' : '#050508';
         gb.fillRect(0, 0, brume.width, brume.height);
+        // Völva 0.13 : un brouillard moins dense laisse voir la carte, en gris, sans ses décors ni ses pions.
+        const k = d.brouillard.intensite ?? 1;
+        if (!mj && k < 1 && pret(fond)) {
+          gb.setTransform(dpr * vue.s, 0, 0, dpr * vue.s, dpr * vue.x, dpr * vue.y);
+          gb.filter = 'grayscale(1)';
+          gb.drawImage(fond, 0, 0, c.largeur, c.hauteur);
+          gb.filter = 'none';
+          gb.setTransform(1, 0, 0, 1, 0, 0);
+          gb.fillStyle = `rgba(5, 5, 8, ${k})`;
+          gb.fillRect(0, 0, brume.width, brume.height);
+        }
         gb.setTransform(dpr * vue.s, 0, 0, dpr * vue.s, dpr * vue.x, dpr * vue.y);
         gb.globalCompositeOperation = 'destination-out';
         gb.fillStyle = '#000';
@@ -191,6 +204,7 @@ const Plateau = (() => {
     }
     function dessinerDecors(liste) {
       for (const { o, k } of liste) {
+        if (masqueMoi(k)) continue;
         const m = media(o.media);
         if (m?.tagName === 'VIDEO') anime = true;
         // Chez le MJ : un calque MJ en demi-teinte, un calque masqué à peine visible.
@@ -215,7 +229,7 @@ const Plateau = (() => {
       const r = rayon(p);
       const choisi = d.selection.includes(p.id);
       g.save();
-      if (p.cache || p.calque === 'mj') g.globalAlpha = 0.5;
+      if (p.cache || (C && C.pionCache(p, d.carte))) g.globalAlpha = 0.5;
       if (p.id === d.actif) { g.shadowColor = accent(); g.shadowBlur = 22; }
       g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2);
       g.fillStyle = p.couleur; g.fill();
@@ -235,7 +249,7 @@ const Plateau = (() => {
       }
       g.lineWidth = (choisi ? 4 : 2.5) / vue.s;
       g.strokeStyle = choisi ? accent() : p.moi ? '#facc15' : 'rgba(255,255,255,.85)';
-      if (p.cache || p.calque === 'mj') g.setLineDash([5 / vue.s, 4 / vue.s]);
+      if (p.cache || (C && C.pionCache(p, d.carte))) g.setLineDash([5 / vue.s, 4 / vue.s]);
       g.beginPath(); g.arc(p.x, p.y, r, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
       g.restore();
       // États : de petites pastilles en haut à droite
